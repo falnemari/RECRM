@@ -655,6 +655,44 @@
                         </div>
                     </div>
 
+                    <!-- Project & Building Assignment (Optional) -->
+                    <div class="form-row" id="lead-proj-bld-row">
+                        <div class="form-group">
+                            <label data-i18n="lbl_project">المشروع المطلوب (اختياري)</label>
+                            <select id="lead-project" onchange="onLeadProjectChange('add')">
+                                <option value="">-- كل المشاريع / غير محدد --</option>
+                            </select>
+                        </div>
+                        <div class="form-group" id="lead-building-group">
+                            <label data-i18n="lbl_building">المبنى / العمارة (اختياري)</label>
+                            <select id="lead-building" onchange="onLeadBuildingChange('add')">
+                                <option value="">-- كل المباني / مستقل --</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Floor Specifications (Floor Number in Building vs Villa Floors Count) -->
+                    <div class="form-row" id="lead-floors-row" style="background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; gap: 14px;">
+                        <div class="form-group" id="lead-floor-no-group" style="margin-bottom: 0; flex: 1;">
+                            <label id="lbl-lead-floor-no" style="font-weight: 700; font-size: 0.88em; color: #1e293b; margin-bottom: 3px; display: block;">
+                                <span data-i18n="lbl_floor_no">رقم الطابق المطلوب</span>
+                                <small id="sub-lead-floor-no" style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">
+                                    (طابق الشقة بالعمارة أو بداية طابق الفيلا)
+                                </small>
+                            </label>
+                            <input type="number" id="lead-floor-no" placeholder="مثال: 3" class="search-input" style="width: 100%;">
+                        </div>
+                        <div class="form-group" id="lead-total-floors-group" style="margin-bottom: 0; flex: 1;">
+                            <label id="lbl-lead-total-floors" style="font-weight: 700; font-size: 0.88em; color: #1e293b; margin-bottom: 3px; display: block;">
+                                <span data-i18n="lbl_total_floors">إجمالي عدد طوابق العقار</span>
+                                <small id="sub-lead-total-floors" style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">
+                                    (للفلل، الدوبلكس، والعمائر)
+                                </small>
+                            </label>
+                            <input type="number" id="lead-total-floors" placeholder="مثال: 2" min="1" class="search-input" style="width: 100%;">
+                        </div>
+                    </div>
+
                     <div class="form-row">
                         <div class="form-group">
                             <label data-i18n="lbl_budget_min">Budget Min (SAR)</label>
@@ -671,9 +709,34 @@
                             <label data-i18n="lbl_bedrooms">Min Bedrooms</label>
                             <input type="number" id="lead-bedrooms" placeholder="e.g. 3" data-i18n-placeholder="placeholder_bedrooms" min="0">
                         </div>
+                        <div class="form-group" id="lead-bathrooms-group">
+                            <label data-i18n="lbl_bathrooms_min">الحد الأدنى لدورات المياه</label>
+                            <input type="number" id="lead-bathrooms" placeholder="مثال: 2" min="0" class="search-input" style="width: 100%;">
+                        </div>
                         <div class="form-group" id="lead-area-group">
                             <label data-i18n="lbl_area_min">Min Area (sqm)</label>
                             <input type="number" id="lead-area-min" placeholder="e.g. 500" data-i18n-placeholder="placeholder_area" min="0">
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label data-i18n="lbl_parking_spaces">مواقف السيارات المطلوبة</label>
+                            <input type="number" id="lead-parking" placeholder="مثال: 1" min="0" class="search-input" style="width: 100%;">
+                        </div>
+                        <div class="form-group">
+                            <label data-i18n="lbl_orientation">الواجهة المفضلة</label>
+                            <select id="lead-orientation" class="select-filter" style="width: 100%;">
+                                <option value="">-- غير محدد --</option>
+                                <option value="NORTH">شمالية (NORTH)</option>
+                                <option value="SOUTH">جنوبية (SOUTH)</option>
+                                <option value="EAST">شرقية (EAST)</option>
+                                <option value="WEST">غربية (WEST)</option>
+                                <option value="NORTH_EAST">شمالية شرقية (NORTH_EAST)</option>
+                                <option value="NORTH_WEST">شمالية غربية (NORTH_WEST)</option>
+                                <option value="SOUTH_EAST">جنوبية شرقية (SOUTH_EAST)</option>
+                                <option value="SOUTH_WEST">جنوبية غربية (SOUTH_WEST)</option>
+                            </select>
                         </div>
                     </div>
                     <div id="lead-land-hint" style="display:none; margin-top:-8px; margin-bottom:12px; font-size:0.84em; color:#0369a1; background:#f0f9ff; border:1px solid #bae6fd; padding:6px 12px; border-radius:6px; font-weight:600;"></div>
@@ -849,6 +912,44 @@
                         </div>
                     </div>
 
+                    <!-- Project & Building Assignment (Optional) -->
+                    <div class="form-row" id="edit-lead-proj-bld-row">
+                        <div class="form-group">
+                            <label data-i18n="lbl_project">المشروع المطلوب (اختياري)</label>
+                            <select id="edit-lead-project" onchange="onLeadProjectChange('edit')">
+                                <option value="">-- كل المشاريع / غير محدد --</option>
+                            </select>
+                        </div>
+                        <div class="form-group" id="edit-lead-building-group">
+                            <label data-i18n="lbl_building">المبنى / العمارة (اختياري)</label>
+                            <select id="edit-lead-building" onchange="onLeadBuildingChange('edit')">
+                                <option value="">-- كل المباني / مستقل --</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Floor Specifications (Floor Number in Building vs Villa Floors Count) -->
+                    <div class="form-row" id="edit-lead-floors-row" style="background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; gap: 14px;">
+                        <div class="form-group" id="edit-lead-floor-no-group" style="margin-bottom: 0; flex: 1;">
+                            <label id="lbl-edit-lead-floor-no" style="font-weight: 700; font-size: 0.88em; color: #1e293b; margin-bottom: 3px; display: block;">
+                                <span data-i18n="lbl_floor_no">رقم الطابق المطلوب</span>
+                                <small id="sub-edit-lead-floor-no" style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">
+                                    (طابق الشقة بالعمارة أو بداية طابق الفيلا)
+                                </small>
+                            </label>
+                            <input type="number" id="edit-lead-floor-no" placeholder="مثال: 3" class="search-input" style="width: 100%;">
+                        </div>
+                        <div class="form-group" id="edit-lead-total-floors-group" style="margin-bottom: 0; flex: 1;">
+                            <label id="lbl-edit-lead-total-floors" style="font-weight: 700; font-size: 0.88em; color: #1e293b; margin-bottom: 3px; display: block;">
+                                <span data-i18n="lbl_total_floors">إجمالي عدد طوابق العقار</span>
+                                <small id="sub-edit-lead-total-floors" style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">
+                                    (للفلل، الدوبلكس، والعمائر)
+                                </small>
+                            </label>
+                            <input type="number" id="edit-lead-total-floors" placeholder="مثال: 2" min="1" class="search-input" style="width: 100%;">
+                        </div>
+                    </div>
+
                     <div class="form-row">
                         <div class="form-group">
                             <label data-i18n="lbl_budget_min">Budget Min (SAR)</label>
@@ -865,9 +966,34 @@
                             <label data-i18n="lbl_bedrooms">Min Bedrooms</label>
                             <input type="number" id="edit-lead-bedrooms" placeholder="e.g. 3" data-i18n-placeholder="placeholder_bedrooms" min="0">
                         </div>
+                        <div class="form-group" id="edit-lead-bathrooms-group">
+                            <label data-i18n="lbl_bathrooms_min">الحد الأدنى لدورات المياه</label>
+                            <input type="number" id="edit-lead-bathrooms" placeholder="مثال: 2" min="0" class="search-input" style="width: 100%;">
+                        </div>
                         <div class="form-group" id="edit-lead-area-group">
                             <label data-i18n="lbl_area_min">Min Area (sqm)</label>
                             <input type="number" id="edit-lead-area-min" placeholder="e.g. 500" data-i18n-placeholder="placeholder_area" min="0">
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label data-i18n="lbl_parking_spaces">مواقف السيارات المطلوبة</label>
+                            <input type="number" id="edit-lead-parking" placeholder="مثال: 1" min="0" class="search-input" style="width: 100%;">
+                        </div>
+                        <div class="form-group">
+                            <label data-i18n="lbl_orientation">الواجهة المفضلة</label>
+                            <select id="edit-lead-orientation" class="select-filter" style="width: 100%;">
+                                <option value="">-- غير محدد --</option>
+                                <option value="NORTH">شمالية (NORTH)</option>
+                                <option value="SOUTH">جنوبية (SOUTH)</option>
+                                <option value="EAST">شرقية (EAST)</option>
+                                <option value="WEST">غربية (WEST)</option>
+                                <option value="NORTH_EAST">شمالية شرقية (NORTH_EAST)</option>
+                                <option value="NORTH_WEST">شمالية غربية (NORTH_WEST)</option>
+                                <option value="SOUTH_EAST">جنوبية شرقية (SOUTH_EAST)</option>
+                                <option value="SOUTH_WEST">جنوبية غربية (SOUTH_WEST)</option>
+                            </select>
                         </div>
                     </div>
                     <div id="edit-lead-land-hint" style="display:none; margin-top:-8px; margin-bottom:12px; font-size:0.84em; color:#0369a1; background:#f0f9ff; border:1px solid #bae6fd; padding:6px 12px; border-radius:6px; font-weight:600;"></div>
@@ -1133,6 +1259,8 @@
         let refPropertyTypes = [];
         let refLeadSources = [];
         let refUsers = [];
+        let refProjects = [];
+        let refBuildings = [];
 
         const i18nData = {
             en: {
@@ -1472,16 +1600,20 @@
         async function initReferenceData() {
             if (refDataLoaded) return;
             try {
-                const [cRes, ptRes, lsRes, uRes] = await Promise.all([
+                const [cRes, ptRes, lsRes, uRes, prjRes, bldRes] = await Promise.all([
                     fetch(`${API_BASE}/api/v1/cities`),
                     fetch(`${API_BASE}/api/v1/property-types`),
                     fetch(`${API_BASE}/api/v1/lead-sources`),
-                    fetch(`${API_BASE}/api/v1/users`)
+                    fetch(`${API_BASE}/api/v1/users`),
+                    fetch(`${API_BASE}/api/v1/projects?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/buildings?page_size=100`)
                 ]);
                 if (cRes.ok) refCities = (await cRes.json()).data || [];
                 if (ptRes.ok) refPropertyTypes = (await ptRes.json()).data || [];
                 if (lsRes.ok) refLeadSources = (await lsRes.json()).data || [];
                 if (uRes.ok) refUsers = (await uRes.json()).data || [];
+                if (prjRes && prjRes.ok) refProjects = (await prjRes.json()).data || [];
+                if (bldRes && bldRes.ok) refBuildings = (await bldRes.json()).data || [];
 
                 populateReferenceSelects();
                 refDataLoaded = true;
@@ -1492,6 +1624,31 @@
 
         function populateReferenceSelects() {
             const isAr = currentLang === 'ar';
+            // Projects
+            const prjDefault = isAr ? '-- كل المشاريع / غير محدد --' : '-- All Projects / Unspecified --';
+            const prjOpts = `<option value="">${prjDefault}</option>` + 
+                refProjects.map(p => {
+                    const pName = isAr ? (p.name_ar || p.name_en) : (p.name_en || p.name_ar);
+                    return `<option value="${p.project_id}">🏗️ ${pName}</option>`;
+                }).join('');
+            const leadPrj = document.getElementById('lead-project');
+            if (leadPrj) { const cur = leadPrj.value; leadPrj.innerHTML = prjOpts; if (cur) leadPrj.value = cur; }
+            const editPrj = document.getElementById('edit-lead-project');
+            if (editPrj) { const cur = editPrj.value; editPrj.innerHTML = prjOpts; if (cur) editPrj.value = cur; }
+
+            // Buildings
+            const bldDefault = isAr ? '-- كل المباني / مستقل --' : '-- All Buildings / Standalone --';
+            const bldOpts = `<option value="">${bldDefault}</option>` + 
+                refBuildings.map(b => {
+                    const bName = b.name || b.building_code;
+                    const flText = b.floors_count ? ` (${b.floors_count} ${isAr ? 'أدوار' : 'floors'})` : '';
+                    return `<option value="${b.building_id}">🏢 ${bName}${flText}</option>`;
+                }).join('');
+            const leadBld = document.getElementById('lead-building');
+            if (leadBld) { const cur = leadBld.value; leadBld.innerHTML = bldOpts; if (cur) leadBld.value = cur; }
+            const editBld = document.getElementById('edit-lead-building');
+            if (editBld) { const cur = editBld.value; editBld.innerHTML = bldOpts; if (cur) editBld.value = cur; }
+
             // Cities
             const cityDefault = isAr ? '-- أي مدينة --' : '-- Any City --';
             const cityOpts = `<option value="">${cityDefault}</option>` + 
@@ -1661,35 +1818,144 @@
             const ptSelect = document.getElementById(`${prefix}prop-type`);
             const bedsGroup = document.getElementById(`${prefix}bedrooms-group`);
             const bedsInput = document.getElementById(`${prefix}bedrooms`);
+            const bathsGroup = document.getElementById(`${prefix}bathrooms-group`);
+            const bathsInput = document.getElementById(`${prefix}bathrooms`);
+            const floorsRow = document.getElementById(`${prefix}floors-row`);
+            const floorNoInput = document.getElementById(`${prefix}floor-no`);
+            const totalFloorsInput = document.getElementById(`${prefix}total-floors`);
+            const bldGroup = document.getElementById(`${prefix}building-group`);
+            const bldSelect = document.getElementById(`${prefix}building`);
             const areaGroup = document.getElementById(`${prefix}area-group`);
             const areaInput = document.getElementById(`${prefix}area-min`);
             const hintDiv = document.getElementById(`${prefix}land-hint`);
 
-            const isLand = isPropertyTypeLand(ptSelect ? ptSelect.value : '');
+            const lblFloorNo = document.getElementById(`lbl-${prefix}floor-no`);
+            const lblTotFloors = document.getElementById(`lbl-${prefix}total-floors`);
+
+            const pTypeId = ptSelect ? ptSelect.value : '';
+            const pt = refPropertyTypes.find(p => p.property_type_id === pTypeId);
+            const ptCode = (pt?.code || '').toUpperCase();
+            const ptNameEn = (pt?.name_en || '').toUpperCase();
+            const ptNameAr = pt?.name_ar || '';
+            const ptCombined = `${ptCode} ${ptNameEn} ${ptNameAr}`.toUpperCase();
+
+            const isLand = isPropertyTypeLand(pTypeId);
+            const isVilla = ptCode === 'VILLA' || ptCode === 'DUPLEX' || ptCode === 'TOWNHOUSE' || ptCombined.includes('VILLA') || ptNameAr.includes('فيلا') || ptNameAr.includes('فلة') || ptNameAr.includes('دوبلكس');
+            const isFloorFull = ptCode === 'FLOOR' || ptNameAr.includes('دور');
+            const isApartment = ptCode.includes('APARTMENT') || ptCode === 'PENTHOUSE' || ptNameAr.includes('شقة') || ptNameAr.includes('بنتهاوس');
 
             if (isLand) {
-                if (bedsGroup) {
-                    bedsGroup.style.display = 'none';
-                }
-                if (bedsInput) {
-                    bedsInput.value = '';
-                }
+                if (bedsGroup) bedsGroup.style.display = 'none';
+                if (bedsInput) bedsInput.value = '';
+                if (bathsGroup) bathsGroup.style.display = 'none';
+                if (bathsInput) bathsInput.value = '';
+                if (floorsRow) floorsRow.style.display = 'none';
+                if (floorNoInput) floorNoInput.value = '';
+                if (totalFloorsInput) totalFloorsInput.value = '';
+                if (bldGroup) bldGroup.style.display = 'none';
+                if (bldSelect) bldSelect.value = '';
                 if (hintDiv) {
                     hintDiv.style.display = 'block';
-                    hintDiv.textContent = isAr 
-                        ? '💡 نوع العقار (أرض) لا يتطلب تحديد عدد غرف، يرجى إدخال المساحة بالمتر المربع.'
-                        : '💡 Land property does not require bedrooms, please specify area in sqm.';
+                    hintDiv.innerHTML = isAr 
+                        ? '💡 <b>نوع العقار (أرض):</b> الأرض ليس لها طوابق أو غرف ولا ترتبط بعمارة، يرجى تحديد المساحة الإجمالية بالمتر المربع وميزانية الشراء/الإيجار.'
+                        : '💡 <b>Land property:</b> Vacant land has no floors, rooms or buildings. Please specify area in sqm and budget.';
                 }
                 if (areaInput && (!areaInput.value || areaInput.value === '0')) {
                     areaInput.placeholder = isAr ? 'مثال: 500 م²' : 'e.g. 500 sqm';
                 }
             } else {
-                if (bedsGroup) {
-                    bedsGroup.style.display = 'block';
+                if (bedsGroup) bedsGroup.style.display = 'block';
+                if (bathsGroup) bathsGroup.style.display = 'block';
+                if (floorsRow) floorsRow.style.display = 'flex';
+                if (bldGroup) bldGroup.style.display = 'block';
+
+                if (isVilla) {
+                    if (lblFloorNo) lblFloorNo.innerHTML = isAr 
+                        ? `<span data-i18n="lbl_floor_no">بداية طابق الفيلا في العمارة</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(إذا كانت فلة في عمارة، حدد بداية طابقها)</small>`
+                        : `<span>Villa Starting Floor in Building</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(Starting floor inside the building)</small>`;
+                    if (lblTotFloors) lblTotFloors.innerHTML = isAr 
+                        ? `<span data-i18n="lbl_total_floors">عدد طوابق الفيلا الإجمالية</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(طوابق الفيلا الداخلية: طابقين فأكثر)</small>`
+                        : `<span>Villa Total Floors Count</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(Internal villa floors: 2 or more)</small>`;
+                    if (hintDiv) {
+                        hintDiv.style.display = 'block';
+                        hintDiv.innerHTML = isAr 
+                            ? '💡 <b>فلة في عمارة:</b> يتم تحديد بداية طابق الفيلا وإجمالي عدد طوابقها الممتدة داخل العمارة بحيث لا تتجاوز طوابق المبنى.'
+                            : '💡 <b>Villa in Building:</b> Set starting floor and total internal villa floors span within building height.';
+                    }
+                } else if (isFloorFull) {
+                    if (lblFloorNo) lblFloorNo.innerHTML = isAr 
+                        ? `<span data-i18n="lbl_floor_no">رقم الطابق المطلوب</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(طابق الدور السكني المستقل)</small>`
+                        : `<span>Requested Floor Number</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(Exclusive residential floor)</small>`;
+                    if (lblTotFloors) lblTotFloors.innerHTML = isAr 
+                        ? `<span data-i18n="lbl_total_floors">إجمالي طوابق المبنى</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(إجمالي أدوار العمارة)</small>`
+                        : `<span>Building Total Floors</span>`;
+                    if (hintDiv) {
+                        hintDiv.style.display = 'block';
+                        hintDiv.innerHTML = isAr 
+                            ? '💡 <b>دور كامل:</b> الوحدة تشغل الطابق بأكمله بنظام دور كامل، ولا يمكن مشاركته مع شقق سكنية أخرى في نفس الطابق.'
+                            : '💡 <b>Exclusive Floor:</b> Occupies the whole floor exclusively and cannot share with apartments.';
+                    }
+                } else if (isApartment) {
+                    if (lblFloorNo) lblFloorNo.innerHTML = isAr 
+                        ? `<span data-i18n="lbl_floor_no">رقم طابق الشقة في العمارة</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(الطابق المطلوب للشقة)</small>`
+                        : `<span>Apartment Floor in Building</span>`;
+                    if (lblTotFloors) lblTotFloors.innerHTML = isAr 
+                        ? `<span data-i18n="lbl_total_floors">إجمالي طوابق المبنى (اختياري)</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(أدوار العمارة)</small>`
+                        : `<span>Building Total Floors (Optional)</span>`;
+                    if (hintDiv) hintDiv.style.display = 'none';
+                } else {
+                    if (lblFloorNo) lblFloorNo.innerHTML = isAr 
+                        ? `<span data-i18n="lbl_floor_no">رقم الطابق المطلوب</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(طابق الشقة أو بداية الفيلا)</small>`
+                        : `<span>Requested Floor Number</span>`;
+                    if (lblTotFloors) lblTotFloors.innerHTML = isAr 
+                        ? `<span data-i18n="lbl_total_floors">إجمالي عدد طوابق العقار</span><small style="font-weight: normal; color: #64748b; display: block; font-size: 0.8em;">(للفلل والعمائر)</small>`
+                        : `<span>Total Floors</span>`;
+                    if (hintDiv) hintDiv.style.display = 'none';
                 }
-                if (hintDiv) {
-                    hintDiv.style.display = 'none';
-                }
+            }
+        }
+
+        function onLeadProjectChange(mode) {
+            const isAr = currentLang === 'ar';
+            const prefix = mode === 'edit' ? 'edit-lead-' : 'lead-';
+            const projSelect = document.getElementById(`${prefix}project`);
+            const bldSelect = document.getElementById(`${prefix}building`);
+            if (!projSelect || !bldSelect) return;
+            const selectedProjId = projSelect.value;
+            const currentBldVal = bldSelect.value;
+
+            let filteredBlds = refBuildings;
+            if (selectedProjId) {
+                filteredBlds = refBuildings.filter(b => b.project_id === selectedProjId);
+            }
+
+            const bldDefault = isAr ? '-- كل المباني / مستقل --' : '-- All Buildings / Standalone --';
+            let bldOpts = `<option value="">${bldDefault}</option>`;
+            bldOpts += filteredBlds.map(b => {
+                const bName = b.name || b.building_code;
+                const flText = b.floors_count ? ` (${b.floors_count} ${isAr ? 'أدوار' : 'floors'})` : '';
+                return `<option value="${b.building_id}">🏢 ${bName}${flText}</option>`;
+            }).join('');
+
+            bldSelect.innerHTML = bldOpts;
+            if (currentBldVal && filteredBlds.some(b => b.building_id === currentBldVal)) {
+                bldSelect.value = currentBldVal;
+            } else {
+                bldSelect.value = '';
+            }
+        }
+
+        function onLeadBuildingChange(mode) {
+            const prefix = mode === 'edit' ? 'edit-lead-' : 'lead-';
+            const projSelect = document.getElementById(`${prefix}project`);
+            const bldSelect = document.getElementById(`${prefix}building`);
+            if (!projSelect || !bldSelect) return;
+            const selectedBldId = bldSelect.value;
+            if (!selectedBldId) return;
+
+            const bld = refBuildings.find(b => b.building_id === selectedBldId);
+            if (bld && bld.project_id && (!projSelect.value || projSelect.value !== bld.project_id)) {
+                projSelect.value = bld.project_id;
             }
         }
 
@@ -2512,6 +2778,14 @@
             const pType = document.getElementById('lead-prop-type')?.value;
             const isLand = isPropertyTypeLand(pType);
 
+            const floorNoVal = document.getElementById('lead-floor-no')?.value.trim();
+            const totalFloorsVal = document.getElementById('lead-total-floors')?.value.trim();
+            const bathsVal = document.getElementById('lead-bathrooms')?.value.trim();
+            const parkVal = document.getElementById('lead-parking')?.value.trim();
+            const orientVal = document.getElementById('lead-orientation')?.value || null;
+            const projVal = document.getElementById('lead-project')?.value || null;
+            const bldVal = document.getElementById('lead-building')?.value || null;
+
             const payload = {
                 customer_id: custId,
                 inquiry_type: document.getElementById('lead-inquiry-type').value,
@@ -2520,9 +2794,16 @@
                 assigned_user_id: document.getElementById('lead-assigned-user').value || null,
                 preferred_city_id: document.getElementById('lead-city').value || null,
                 preferred_property_type_id: pType || null,
+                project_id: isLand ? null : projVal,
+                building_id: isLand ? null : bldVal,
+                floor_no: (isLand || floorNoVal === '') ? null : parseInt(floorNoVal, 10),
+                total_floors: (isLand || totalFloorsVal === '') ? null : parseInt(totalFloorsVal, 10),
                 budget_min: parseFloat(document.getElementById('lead-budget-min').value) || null,
                 budget_max: parseFloat(document.getElementById('lead-budget-max').value) || null,
                 bedrooms_min: (isLand || bedsVal === '') ? null : parseInt(bedsVal, 10),
+                bathrooms_min: (isLand || bathsVal === '') ? null : parseInt(bathsVal, 10),
+                parking_spaces: parkVal !== '' ? parseInt(parkVal, 10) : null,
+                orientation: orientVal,
                 area_min_sqm: parseFloat(document.getElementById('lead-area-min').value) || null
             };
 
@@ -3072,7 +3353,15 @@
             document.getElementById('edit-lead-budget-min').value = lead.budget_min ?? '';
             document.getElementById('edit-lead-budget-max').value = lead.budget_max ?? '';
             document.getElementById('edit-lead-bedrooms').value = lead.bedrooms_min ?? '';
+            document.getElementById('edit-lead-bathrooms').value = lead.bathrooms_min ?? '';
+            document.getElementById('edit-lead-parking').value = lead.parking_spaces ?? '';
+            document.getElementById('edit-lead-orientation').value = lead.orientation || '';
             document.getElementById('edit-lead-area-min').value = lead.area_min_sqm ?? '';
+            document.getElementById('edit-lead-project').value = lead.project_id || '';
+            onLeadProjectChange('edit');
+            document.getElementById('edit-lead-building').value = lead.building_id || '';
+            document.getElementById('edit-lead-floor-no').value = lead.floor_no ?? '';
+            document.getElementById('edit-lead-total-floors').value = lead.total_floors ?? '';
             onLeadPropTypeChange('edit');
 
             // Shortlisted units state initialization
@@ -3185,6 +3474,14 @@
             const pType = document.getElementById('edit-lead-prop-type')?.value;
             const isLand = isPropertyTypeLand(pType);
 
+            const floorNoVal = document.getElementById('edit-lead-floor-no')?.value.trim();
+            const totalFloorsVal = document.getElementById('edit-lead-total-floors')?.value.trim();
+            const bathsVal = document.getElementById('edit-lead-bathrooms')?.value.trim();
+            const parkVal = document.getElementById('edit-lead-parking')?.value.trim();
+            const orientVal = document.getElementById('edit-lead-orientation')?.value || null;
+            const projVal = document.getElementById('edit-lead-project')?.value || null;
+            const bldVal = document.getElementById('edit-lead-building')?.value || null;
+
             const payload = {
                 status: document.getElementById('edit-lead-status').value,
                 priority: document.getElementById('edit-lead-priority').value,
@@ -3194,9 +3491,16 @@
                 lead_source_id: document.getElementById('edit-lead-source').value || null,
                 preferred_city_id: document.getElementById('edit-lead-city').value || null,
                 preferred_property_type_id: pType || null,
+                project_id: isLand ? null : projVal,
+                building_id: isLand ? null : bldVal,
+                floor_no: (isLand || floorNoVal === '') ? null : parseInt(floorNoVal, 10),
+                total_floors: (isLand || totalFloorsVal === '') ? null : parseInt(totalFloorsVal, 10),
                 budget_min: parseFloat(document.getElementById('edit-lead-budget-min').value) || null,
                 budget_max: parseFloat(document.getElementById('edit-lead-budget-max').value) || null,
                 bedrooms_min: (isLand || bedsVal === '') ? null : parseInt(bedsVal, 10),
+                bathrooms_min: (isLand || bathsVal === '') ? null : parseInt(bathsVal, 10),
+                parking_spaces: parkVal !== '' ? parseInt(parkVal, 10) : null,
+                orientation: orientVal,
                 area_min_sqm: parseFloat(document.getElementById('edit-lead-area-min').value) || null
             };
             if (selectedUnitsForLead.length > 0) {

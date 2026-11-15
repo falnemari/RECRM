@@ -61,6 +61,170 @@ async def get_documents_summary(conn: asyncpg.Connection = Depends(get_db)):
 
 
 # ---------------------------------------------------------
+# Official Company Licenses & Expiry Tracking
+# ---------------------------------------------------------
+@router.get("/documents/company-licenses", response_model=ResponseEnvelope[Dict[str, Any]])
+async def get_company_licenses(conn: asyncpg.Connection = Depends(get_db)):
+    """
+    Returns official enterprise compliance licenses and documents (CR, Fal, Balady, Civil Defense)
+    with exact days remaining, validation status, and renewal warning indicators.
+    """
+    org = await conn.fetchrow("""
+        SELECT organization_id, organization_code, legal_name, trade_name,
+               cr_number, fal_license_number, fal_license_expiry,
+               balady_license_number, balady_license_expiry,
+               civil_defense_license_number, civil_defense_expiry,
+               national_address, city, tax_number, metadata
+        FROM organizations
+        LIMIT 1
+    """)
+    org_dict = dict(org) if org else {}
+    if isinstance(org_dict.get("metadata"), str):
+        try:
+            org_dict["metadata"] = json.loads(org_dict["metadata"])
+        except Exception:
+            pass
+
+    docs = await conn.fetch("""
+        SELECT d.document_id, dt.code AS document_type_code, dt.name AS document_type_name,
+               d.file_name, d.storage_uri, d.issued_at, d.expires_at, d.status,
+               d.notes, d.metadata,
+               CURRENT_DATE as current_date,
+               CASE 
+                   WHEN d.expires_at IS NULL THEN NULL
+                   ELSE (d.expires_at - CURRENT_DATE)
+               END AS days_remaining,
+               CASE 
+                   WHEN d.expires_at IS NOT NULL AND d.expires_at < CURRENT_DATE THEN 'EXPIRED'
+                   WHEN d.expires_at IS NOT NULL AND d.expires_at <= CURRENT_DATE + interval '60 days' THEN 'EXPIRING_SOON'
+                   ELSE 'VALID'
+               END AS compliance_status
+        FROM documents d
+        JOIN document_types dt ON d.document_type_id = dt.document_type_id
+        WHERE d.organization_id = 'organization-1' AND d.document_id LIKE 'doc-comp-%'
+        ORDER BY d.expires_at ASC NULLS LAST, d.issued_at DESC
+    """)
+
+    docs_list = []
+    has_expiring_soon = False
+    has_expired = False
+    for r in docs:
+        item = dict(r)
+        if isinstance(item.get("metadata"), str):
+            try:
+                item["metadata"] = json.loads(item["metadata"])
+            except Exception:
+                pass
+        if item.get("compliance_status") == "EXPIRING_SOON":
+            has_expiring_soon = True
+        elif item.get("compliance_status") == "EXPIRED":
+            has_expired = True
+        docs_list.append(item)
+
+    return ResponseEnvelope(data={
+        "organization": org_dict,
+        "licenses": docs_list,
+        "has_expiring_soon": has_expiring_soon,
+        "has_expired": has_expired,
+        "total_licenses": len(docs_list)
+    })
+
+
+@router.post("/documents/check-and-spawn-license-reminders", response_model=ResponseEnvelope[Dict[str, Any]])
+async def check_and_spawn_license_reminders(
+    threshold_days: int = Query(60, ge=1, le=365),
+    conn: asyncpg.Connection = Depends(get_db)
+):
+    """
+    Evaluates official company licenses. If any license is within threshold_days (default 60 days) of expiry,
+    automatically generates an official renewal & compliance reminder task assigned to General Management.
+    """
+    total_docs = await conn.fetchval("""
+        SELECT COUNT(*) FROM documents
+        WHERE organization_id = 'organization-1'
+          AND document_id LIKE 'doc-comp-%'
+          AND status = 'ACTIVE'
+    """)
+
+    expiring_docs = await conn.fetch("""
+        SELECT d.document_id, dt.name AS document_type_name, dt.code,
+               d.file_name, d.expires_at,
+               (d.expires_at - CURRENT_DATE) AS days_remaining
+        FROM documents d
+        JOIN document_types dt ON d.document_type_id = dt.document_type_id
+        WHERE d.organization_id = 'organization-1'
+          AND d.document_id LIKE 'doc-comp-%'
+          AND d.status = 'ACTIVE'
+          AND d.expires_at IS NOT NULL
+          AND d.expires_at <= CURRENT_DATE + make_interval(days => $1)
+          AND d.expires_at >= CURRENT_DATE
+        ORDER BY d.expires_at ASC
+    """, threshold_days)
+
+    admin_user = await conn.fetchrow("SELECT user_id, full_name FROM users WHERE user_id = 'user-51' OR manager_user_id IS NULL ORDER BY (user_id = 'user-51') DESC LIMIT 1")
+    admin_id = admin_user["user_id"] if admin_user else "user-1"
+
+    spawned = []
+    for doc in expiring_docs:
+        doc_id = doc["document_id"]
+        doc_name = doc["document_type_name"]
+        days = doc["days_remaining"]
+        exp_date = doc["expires_at"]
+
+        existing = await conn.fetchrow("""
+            SELECT task_id, title FROM tasks
+            WHERE template_id = 'TASK_COMPANY_LICENSE_RENEWAL'
+              AND title LIKE $1
+              AND status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
+        """, f"%{doc_id}%")
+
+        if not existing:
+            all_task_ids = await conn.fetch("SELECT task_id FROM tasks WHERE task_id LIKE 'task-%'")
+            t_nums = [int(r["task_id"].split("-")[1]) for r in all_task_ids if r["task_id"].split("-")[1].isdigit()]
+            next_t_num = max(t_nums) + 1 if t_nums else 1
+            new_task_id = f"task-{next_t_num}"
+
+            task_title = f"تجديد ترخيص رسمي: {doc_name} ({doc_id}) - ينتهي خلال {days} يوماً"
+            pri = "URGENT" if days <= 15 else "HIGH"
+
+            due_datetime = datetime.combine(exp_date, datetime.min.time(), tzinfo=timezone.utc)
+            await conn.execute("""
+                INSERT INTO tasks (
+                    task_id, template_id, title,
+                    priority, status, assigned_user_id, due_at, created_at
+                ) VALUES (
+                    $1, 'TASK_COMPANY_LICENSE_RENEWAL', $2,
+                    $3, 'OPEN', $4, $5, NOW()
+                )
+            """, new_task_id, task_title, pri, admin_id, due_datetime)
+
+            spawned.append({
+                "task_id": new_task_id,
+                "document_id": doc_id,
+                "document_name": doc_name,
+                "days_remaining": days,
+                "expires_at": str(exp_date)
+            })
+
+    total_eval = total_docs or 0
+    if not expiring_docs:
+        msg = f"تم فحص {total_eval} تراخيص ووثائق رسمية للمنشأة. جميع التراخيص سارية المفعول ولا توجد تراخيص توشك على الانتهاء خلال {threshold_days} يوماً."
+    elif spawned:
+        msg = f"تم رصد {len(expiring_docs)} تراخيص توشك على الانتهاء، وتوليد {len(spawned)} مهام تجديد رسمية جديدة للإدارة العامة."
+    else:
+        msg = f"تم رصد {len(expiring_docs)} تراخيص توشك على الانتهاء، ومهام التجديد مفتوحة ومجدولة مسبقاً لدى الإدارة العامة."
+
+    return ResponseEnvelope(data={
+        "total_evaluated_count": total_eval,
+        "expiring_soon_count": len(expiring_docs),
+        "spawned_reminders_count": len(spawned),
+        "threshold_days": threshold_days,
+        "reminders": spawned,
+        "message": msg
+    })
+
+
+# ---------------------------------------------------------
 # Document Types Reference
 # ---------------------------------------------------------
 @router.get("/document-types", response_model=CollectionEnvelope[DocumentTypeOut])
@@ -106,7 +270,9 @@ async def list_documents(
 
     if category and category.strip().upper() != "ALL":
         cat = category.strip().upper()
-        if cat == "INSPECTION":
+        if cat == "COMPANY":
+            conditions.append("(d.organization_id = 'organization-1' AND (d.document_id LIKE 'doc-comp-%' OR dt.code IN ('COMMERCIAL_REGISTER', 'FAL_LICENSE', 'MUNICIPAL_LICENSE', 'CIVIL_DEFENSE_LICENSE', 'COMMERCIAL_ACTIVITIES')))")
+        elif cat == "INSPECTION":
             conditions.append("(dt.code ILIKE '%DILIGENCE%' OR dt.code ILIKE '%TAQEEM%' OR dt.code ILIKE '%BASELINE%' OR dt.code ILIKE '%SOIL%' OR dt.code ILIKE '%DEFECT%' OR dt.code ILIKE '%COMPARATIVE%')")
         elif cat == "OFFERS":
             conditions.append("(dt.code ILIKE '%OFFER%' OR dt.code ILIKE '%COUNTER%' OR dt.code ILIKE '%RESERVATION%')")
@@ -615,6 +781,14 @@ async def hydrate_document_metadata(conn: asyncpg.Connection, doc_data: Dict[str
             meta.setdefault("decision", offer["status"])
             if offer["valid_until"] and not meta.get("valid_until"):
                 meta["valid_until"] = offer["valid_until"].isoformat()
+            if offer.get("concession_types") and not meta.get("concession_types"):
+                meta["concession_types"] = offer["concession_types"]
+            if offer.get("concessions_details") and not meta.get("concessions_details"):
+                meta["concessions_details"] = offer["concessions_details"]
+            if offer.get("approval_justification") and not meta.get("approval_justification"):
+                meta["approval_justification"] = offer["approval_justification"]
+            if offer.get("status") == "PENDING_APPROVAL":
+                meta["requires_manager_approval"] = True
 
         # Latest reservation
         res = await conn.fetchrow(
@@ -1249,7 +1423,10 @@ async def generate_access_url(
     )
 
     signed_token = uuid4().hex
-    access_url = f"https://storage.recrm.sa/signed-access/{document_id}/{doc['file_name']}?token={signed_token}&expires_in=3600"
+    if doc.get("storage_uri") and doc["storage_uri"].startswith("/ui/"):
+        access_url = doc["storage_uri"]
+    else:
+        access_url = f"https://storage.recrm.sa/signed-access/{document_id}/{doc['file_name']}?token={signed_token}&expires_in=3600"
 
     return ResponseEnvelope(data={
         "document_id": str(document_id),

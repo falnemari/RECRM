@@ -121,25 +121,28 @@ RICH_TASK_OUTCOMES = {
             "description_ar": "توثيق إرسال مقترحات العقارات وتوليد مهمة جدولة المعاينة الميدانية",
             "description_en": "Record sent property recommendations and spawn site visit scheduling task",
             "style": "success",
-            "requires_fields": "match"
+            "requires_fields": "match",
+            "sort_order": 1
         },
         "REVISE_CRITERIA": {
-            "next_template_id": None,
-            "label_ar": "🔄 تعديل شروط وميزانية البحث",
-            "label_en": "🔄 Revise Search Criteria",
-            "description_ar": "تحديث وتعديل متطلبات البحث والميزانية مع العميل",
-            "description_en": "Update search preferences and budget criteria with client",
+            "next_template_id": "TASK_LEAD_FOLLOWUP_QUALIFY",
+            "label_ar": "🔄 تعديل الشروط والمتابعة مع العميل",
+            "label_en": "🔄 Revise Criteria & Follow-up",
+            "description_ar": "تحديث متطلبات البحث وتوليد مهمة متابعة وتأهيل لاستيفاء الشروط الجديدة مع العميل",
+            "description_en": "Update search criteria and spawn follow-up & qualification task with client",
             "style": "info",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 2
         },
         "NONE_FOUND": {
             "next_template_id": None,
-            "label_ar": "🔍 لا توجد وحدات مطابقة بالمخزون",
-            "label_en": "🔍 No Units Found in Inventory",
-            "description_ar": "وضع الطلب في الانتظار للمطابقة التلقائية مع المخزون الجديد",
-            "description_en": "Place deal on waitlist for auto-matching with new listings",
+            "label_ar": "🔍 لا توجد وحدات مطابقة (قائمة الانتظار وتذكير دوري)",
+            "label_en": "🔍 No Units Found (Waitlist & 48h Reminder)",
+            "description_ar": "إبقاء الطلب مفتوحاً في قائمة الانتظار مع تفعيل تذكيرات دورية كل 48 ساعة للوسيط ومديره لمتابعة جديد المخزون",
+            "description_en": "Keep deal open on waitlist with recurring 48-hour system reminders for agent and manager to check new inventory",
             "style": "warning",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 3
         }
     },
     "TASK_LEAD_FIRST_CONTACT": {
@@ -225,152 +228,150 @@ RICH_TASK_OUTCOMES = {
             "requires_fields": None
         }
     },
-    "TASK_RENT_LEAD_FIRST_CONTACT": {
-        "CONNECTED": {
-            "next_template_id": "TASK_LEAD_QUALIFY",
-            "label_ar": "📞 تم التواصل بنجاح وتأكيد رغبة الإيجار",
-            "label_en": "📞 Connected — Rental Confirmed",
-            "description_ar": "ترقية حالة الطلب وتوليد مهمة تأهيل المستأجر",
-            "description_en": "Promote lead and spawn tenant qualification task",
+    "TASK_RENT_LEAD_CONTACT_QUALIFY": {
+        "CONTACTED_QUALIFIED": {
+            "next_template_id": "TASK_MATCH_PROPERTIES",
+            "label_ar": "📞 تم التواصل واستيفاء متطلبات الإيجار",
+            "label_en": "📞 Contacted & Rental Criteria Qualified",
+            "description_ar": "استيفاء متطلبات الإيجار والميزانية وترقية الطلب لمطابقة الوحدات الشاغرة",
+            "description_en": "Rental criteria gathered, promote lead and spawn vacant unit matching",
             "style": "success",
-            "requires_fields": None
-        },
-        "NO_ANSWER": {
-            "next_template_id": "TASK_LEAD_FOLLOWUP",
-            "label_ar": "📵 لم يرد / تعذر الوصول",
-            "label_en": "📵 No Answer / Busy",
-            "description_ar": "جدولة متابعة هاتفية لاستكمال متطلبات الإيجار",
-            "description_en": "Schedule follow-up to complete rental requirements",
-            "style": "warning",
-            "requires_fields": None
+            "requires_fields": "qual",
+            "sort_order": 1
         },
         "CALLBACK_REQUESTED": {
-            "next_template_id": "TASK_LEAD_FOLLOWUP",
-            "label_ar": "⏰ طلب معاودة الاتصال لاحقاً",
+            "next_template_id": "TASK_LEAD_FOLLOWUP_QUALIFY",
+            "label_ar": "⏰ طلب معاودة الاتصال",
             "label_en": "⏰ Callback Requested",
-            "description_ar": "تحديد موعد وتوقيت إعادة الاتصال بالمستأجر",
-            "description_en": "Specify date and time to call tenant back",
-            "style": "warning",
-            "requires_fields": "callback"
+            "description_ar": "تحديد موعد جديد للتواصل مع المستأجر",
+            "description_en": "Specify new date and time to call tenant back",
+            "style": "info",
+            "requires_fields": "callback",
+            "sort_order": 2
+        },
+        "UNREACHABLE": {
+            "next_template_id": "TASK_LEAD_FOLLOWUP_QUALIFY",
+            "label_ar": "📵 تعذر الوصول / لا يوجد رد",
+            "label_en": "📵 Unreachable / No Answer",
+            "description_ar": "تسجيل محاولة اتصال أولى ومتابعة لاحقة",
+            "description_en": "Record first contact attempt and schedule follow-up",
+            "style": "info",
+            "requires_fields": "callback",
+            "sort_order": 3
         },
         "NOT_INTERESTED": {
             "next_template_id": None,
-            "label_ar": "🚫 غير مهتم بالاستئجار",
+            "label_ar": "🚫 صرف النظر عن الاستئجار",
             "label_en": "🚫 Not Interested in Renting",
-            "description_ar": "استبعاد طلب الإيجار وأرشفته",
-            "description_en": "Disqualify and archive rental inquiry",
+            "description_ar": "إغلاق طلب الإيجار واستبعاده بناء على رغبة المستأجر",
+            "description_en": "Disqualify and close rental inquiry per client request",
             "style": "danger",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 4
         },
-        "DISQUALIFIED": {
+        "INVALID_CONTACT": {
             "next_template_id": None,
-            "label_ar": "❌ استبعاد لعدم مطابقة المعايير",
-            "label_en": "❌ Disqualified Tenant",
-            "description_ar": "إغلاق الطلب لعدم توافق ميزانية أو شروط الإيجار",
-            "description_en": "Close inquiry due to unmatched rent budget or criteria",
+            "label_ar": "📵 رقم خاطئ / بيانات غير صالحة",
+            "label_en": "📵 Invalid Contact Details",
+            "description_ar": "استبعاد الطلب لعدم صحة بيانات الاتصال نهائياً",
+            "description_en": "Disqualify lead permanently due to invalid contact info",
             "style": "danger",
-            "requires_fields": None
-        },
-        "BUSY": {
-            "next_template_id": "TASK_LEAD_FOLLOWUP",
-            "label_ar": "📵 الخط مشغول",
-            "label_en": "📵 Line Busy",
-            "description_ar": "جدولة إعادة الاتصال",
-            "description_en": "Schedule retry call",
-            "style": "warning",
-            "requires_fields": None
-        },
-        "QUALIFIED": {
-            "next_template_id": "TASK_LEAD_QUALIFY",
-            "label_ar": "⭐ مؤهل للإيجار",
-            "label_en": "⭐ Qualified Tenant",
-            "description_ar": "استيفاء شروط التأهيل والانتقال للمطابقة",
-            "description_en": "Advance to property matching",
-            "style": "success",
-            "requires_fields": None
-        },
-        "UNREACHABLE": {
-            "next_template_id": "TASK_LEAD_FOLLOWUP",
-            "label_ar": "📵 تعذر الوصول",
-            "label_en": "📵 Unreachable",
-            "description_ar": "جدولة متابعة لاحقة",
-            "description_en": "Schedule follow-up",
-            "style": "warning",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 5
         }
     },
-    "TASK_INVEST_LEAD_FIRST_CONTACT": {
-        "CONNECTED": {
+    "TASK_INVEST_LEAD_CONTACT_QUALIFY": {
+        "CONTACTED_QUALIFIED": {
             "next_template_id": "TASK_INVEST_CONFIRM_OBJECTIVES",
             "label_ar": "📞 تم التواصل وتأكيد الرغبة الاستثمارية",
-            "label_en": "📞 Connected — Investment Interest Confirmed",
-            "description_ar": "ترقية الطلب لفرصة استثمارية وتوليد مهمة تأكيد الأهداف",
-            "description_en": "Promote to investment deal and spawn objectives confirmation task",
+            "label_en": "📞 Contacted & Investment Objectives Confirmed",
+            "description_ar": "تأكيد الملاءمة الاستثمارية وتوليد مهمة تحديد الأهداف والعائد (IRR)",
+            "description_en": "Investment profile confirmed, spawn objectives & target IRR task",
             "style": "success",
-            "requires_fields": None
-        },
-        "NO_ANSWER": {
-            "next_template_id": "TASK_LEAD_FOLLOWUP",
-            "label_ar": "📵 لم يرد المستثمر",
-            "label_en": "📵 No Answer",
-            "description_ar": "جدولة متابعة اتصال لاحقة مع المستثمر",
-            "description_en": "Schedule follow-up call with investor",
-            "style": "warning",
-            "requires_fields": None
+            "requires_fields": "qual",
+            "sort_order": 1
         },
         "CALLBACK_REQUESTED": {
-            "next_template_id": "TASK_LEAD_FOLLOWUP",
+            "next_template_id": "TASK_INVEST_FOLLOWUP_QUALIFY",
             "label_ar": "⏰ طلب المستثمر معاودة الاتصال",
             "label_en": "⏰ Investor Callback Requested",
             "description_ar": "تحديد وقت مناسب للتحدث مع المستثمر",
             "description_en": "Set appointment to consult with investor",
-            "style": "warning",
-            "requires_fields": "callback"
+            "style": "info",
+            "requires_fields": "callback",
+            "sort_order": 2
+        },
+        "UNREACHABLE": {
+            "next_template_id": "TASK_INVEST_FOLLOWUP_QUALIFY",
+            "label_ar": "📵 لم يرد المستثمر / تعذر الوصول",
+            "label_en": "📵 Unreachable / No Answer",
+            "description_ar": "تسجيل محاولة اتصال وتحديد موعد متابعة",
+            "description_en": "Record contact attempt and schedule follow-up",
+            "style": "info",
+            "requires_fields": "callback",
+            "sort_order": 3
         },
         "NOT_INTERESTED": {
             "next_template_id": None,
-            "label_ar": "🚫 غير مهتم بالفرص الاستثمارية",
-            "label_en": "🚫 Not Interested in Investment",
-            "description_ar": "استبعاد الطلب الاستثماري وأرشفته",
-            "description_en": "Archive investment inquiry",
+            "label_ar": "🚫 اعتذار المستثمر / غير مهتم",
+            "label_en": "🚫 Investor Not Interested",
+            "description_ar": "إغلاق الطلب لعدم رغبة المستثمر في الفرص الحالية",
+            "description_en": "Close inquiry as investor is not interested currently",
             "style": "danger",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 4
         },
-        "DISQUALIFIED": {
+        "INVALID_CONTACT": {
             "next_template_id": None,
-            "label_ar": "❌ استبعاد لعدم الملاءمة الاستثمارية",
-            "label_en": "❌ Disqualified",
-            "description_ar": "استبعاد الطلب لعدم توفر متطلبات الاستثمار",
-            "description_en": "Disqualify investment lead",
+            "label_ar": "📵 رقم خاطئ / بيانات غير صالحة",
+            "label_en": "📵 Invalid Contact Details",
+            "description_ar": "استبعاد الطلب لعدم صحة بيانات الاتصال نهائياً",
+            "description_en": "Disqualify lead permanently due to invalid contact info",
             "style": "danger",
-            "requires_fields": None
-        },
-        "BUSY": {
-            "next_template_id": "TASK_LEAD_FOLLOWUP",
-            "label_ar": "📵 الهاتف مشغول",
-            "label_en": "📵 Busy",
-            "description_ar": "إعادة المحاولة لاحقاً",
-            "description_en": "Retry later",
-            "style": "warning",
-            "requires_fields": None
-        },
-        "QUALIFIED": {
+            "requires_fields": None,
+            "sort_order": 5
+        }
+    },
+    "TASK_INVEST_FOLLOWUP_QUALIFY": {
+        "CONTACTED_QUALIFIED": {
             "next_template_id": "TASK_INVEST_CONFIRM_OBJECTIVES",
-            "label_ar": "⭐ مستثمر مؤهل",
-            "label_en": "⭐ Qualified Investor",
-            "description_ar": "تأكيد جاهزية رأس المال والانتقال للأهداف الاستثمارية",
-            "description_en": "Confirm capital readiness and proceed to investment objectives",
+            "label_ar": "📞 تم الاتصال واستكمال التأهيل بنجاح",
+            "label_en": "📞 Successfully Connected & Qualified",
+            "description_ar": "تم التواصل في المتابعة واستيفاء معايير التأهيل وتأكيد الملاءة المالية والانتقال إلى جلسة تحديد الأهداف",
+            "description_en": "Follow-up successful, gathered qualification criteria and promoted to objectives session",
             "style": "success",
-            "requires_fields": None
+            "requires_fields": "qual",
+            "sort_order": 1
+        },
+        "CALLBACK_REQUESTED": {
+            "next_template_id": "TASK_INVEST_FOLLOWUP_QUALIFY",
+            "label_ar": "⏰ طلب معاودة الاتصال",
+            "label_en": "⏰ Callback Requested",
+            "description_ar": "تحديد موعد جديد لمعاودة الاتصال بالمستثمر",
+            "description_en": "Specify new date and time to call investor back",
+            "style": "info",
+            "requires_fields": "callback",
+            "sort_order": 2
         },
         "UNREACHABLE": {
-            "next_template_id": "TASK_LEAD_FOLLOWUP",
-            "label_ar": "📵 تعذر الوصول",
-            "label_en": "📵 Unreachable",
-            "description_ar": "جدولة محاولة متابعة",
-            "description_en": "Schedule follow-up attempt",
-            "style": "warning",
-            "requires_fields": None
+            "next_template_id": "TASK_INVEST_FOLLOWUP_QUALIFY",
+            "label_ar": "📵 تعذر الوصول / لا يوجد رد",
+            "label_en": "📵 Unreachable / No Answer",
+            "description_ar": "تسجيل محاولة متابعة (يغلق الطلب كغير مستجيب تلقائياً بعد 3 محاولات)",
+            "description_en": "Record follow-up attempt (auto-closes after 3 unreached attempts)",
+            "style": "info",
+            "requires_fields": "callback",
+            "sort_order": 3
+        },
+        "NOT_INTERESTED": {
+            "next_template_id": None,
+            "label_ar": "🚫 غير مهتم بالاستثمار",
+            "label_en": "🚫 Not Interested in Investing",
+            "description_ar": "إغلاق الطلب واستبعاده بناء على رغبة المستثمر",
+            "description_en": "Disqualify and close investment lead per client request",
+            "style": "danger",
+            "requires_fields": None,
+            "sort_order": 4
         }
     },
     "TASK_LEAD_FOLLOWUP": {
@@ -449,7 +450,7 @@ RICH_TASK_OUTCOMES = {
             "requires_fields": "qual"
         },
         "QUALIFIED_RENT": {
-            "next_template_id": "TASK_RENT_MATCH_PROPERTIES",
+            "next_template_id": "TASK_MATCH_PROPERTIES",
             "label_ar": "🔑 مؤهل لطلب إيجار",
             "label_en": "🔑 Qualified for Rental",
             "description_ar": "تحويل لمسار الإيجار وتوليد مهمة ترشيح الوحدات السكنية/التجارية",
@@ -513,17 +514,8 @@ RICH_TASK_OUTCOMES = {
             "style": "success",
             "requires_fields": "assign"
         },
-        "ASSIGNED": {
-            "next_template_id": "TASK_SALES_LEAD_CONTACT_QUALIFY",
-            "label_ar": "👤 تم تعيين وسيط البيع",
-            "label_en": "👤 Agent Assigned",
-            "description_ar": "إتمام التعيين وتوليد مهمة الاتصال الأولي والتأهيل للوسيط بمهلة SLA قدرها 30 دقيقة",
-            "description_en": "Complete assignment and spawn 30-min first contact & qualification SLA task",
-            "style": "success",
-            "requires_fields": "assign"
-        },
         "RENT": {
-            "next_template_id": "TASK_RENT_LEAD_FIRST_CONTACT",
+            "next_template_id": "TASK_RENT_LEAD_CONTACT_QUALIFY",
             "label_ar": "🔑 تعيين لوسيط تأجير معتمد",
             "label_en": "🔑 Assign to Rental Agent",
             "description_ar": "إسناد المعاملة لمسؤول مسار الإيجارات بالفرع",
@@ -532,7 +524,7 @@ RICH_TASK_OUTCOMES = {
             "requires_fields": "assign"
         },
         "INVESTMENT": {
-            "next_template_id": "TASK_INVEST_LEAD_FIRST_CONTACT",
+            "next_template_id": "TASK_INVEST_LEAD_CONTACT_QUALIFY",
             "label_ar": "💼 تعيين لمستشار استثمار عقاري",
             "label_en": "💼 Assign to Investment Advisor",
             "description_ar": "إسناد المعاملة لمستشار الصفقات الاستثمارية",
@@ -549,45 +541,28 @@ RICH_TASK_OUTCOMES = {
             "description_ar": "توثيق إرسال مقترحات العقارات وتوليد مهمة جدولة المعاينة الميدانية",
             "description_en": "Record sent property recommendations and spawn site visit scheduling task",
             "style": "success",
-            "requires_fields": "match"
-        },
-        "NONE_FOUND": {
-            "next_template_id": None,
-            "label_ar": "🔍 لم يُعثر على وحدات مطابقة حالياً بالمخزون",
-            "label_en": "🔍 No Matching Inventory Found",
-            "description_ar": "وضع الطلب في قائمة الانتظار للمطابقة التلقائية مع الإدخالات الجديدة",
-            "description_en": "Place deal on waitlist for auto-matching with new listings",
-            "style": "warning",
-            "requires_fields": None
+            "requires_fields": "match",
+            "sort_order": 1
         },
         "REVISE_CRITERIA": {
-            "next_template_id": None,
-            "label_ar": "🔄 تعديل شروط وميزانية البحث",
-            "label_en": "🔄 Revise Search Criteria",
-            "description_ar": "إعادة التواصل مع العميل لتوسيع نطاق الحي أو الميزانية",
-            "description_en": "Coordinate with client to adjust location or budget criteria",
+            "next_template_id": "TASK_LEAD_FOLLOWUP_QUALIFY",
+            "label_ar": "🔄 تعديل الشروط والمتابعة مع العميل",
+            "label_en": "🔄 Revise Criteria & Follow-up",
+            "description_ar": "تحديث متطلبات البحث وتوليد مهمة متابعة وتأهيل لاستيفاء الشروط الجديدة مع العميل",
+            "description_en": "Update search criteria and spawn follow-up & qualification task with client",
             "style": "info",
-            "requires_fields": None
-        }
-    },
-    "TASK_RENT_MATCH_PROPERTIES": {
-        "MATCHED": {
-            "next_template_id": "TASK_VIEWING_SCHEDULE",
-            "label_ar": "🏢 تم ترشيح الوحدات الإيجارية وإرسالها للعميل",
-            "label_en": "🏢 Rental Properties Matched & Sent",
-            "description_ar": "عرض الوحدات الشاغرة وتوليد مهمة جدولة المعاينة الميدانية",
-            "description_en": "Present available rental units and spawn site visit scheduling task",
-            "style": "success",
-            "requires_fields": "match"
+            "requires_fields": None,
+            "sort_order": 2
         },
         "NONE_FOUND": {
             "next_template_id": None,
-            "label_ar": "🔍 لا توجد وحدات إيجار شاغرة مطابقة حالياً",
-            "label_en": "🔍 No Vacant Rental Units Found",
-            "description_ar": "حفظ المتطلبات في قائمة الانتظار",
-            "description_en": "Keep requirements on pending list",
+            "label_ar": "🔍 لا توجد وحدات مطابقة (قائمة الانتظار وتذكير دوري)",
+            "label_en": "🔍 No Units Found (Waitlist & 48h Reminder)",
+            "description_ar": "إبقاء الطلب مفتوحاً في قائمة الانتظار مع تفعيل تذكيرات دورية كل 48 ساعة للوسيط ومديره لمتابعة جديد المخزون",
+            "description_en": "Keep deal open on waitlist with recurring 48-hour system reminders for agent and manager to check new inventory",
             "style": "warning",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 3
         }
     },
     "TASK_VIEWING_SCHEDULE": {
@@ -647,34 +622,28 @@ RICH_TASK_OUTCOMES = {
             "description_ar": "ترقية الصفقة لمرحلة التفاوض (NEGOTIATION) وتوليد مهمة تقديم العرض المالي بمهلة 12 ساعة وتثبيت قيمة السوم",
             "description_en": "Promote deal to NEGOTIATION and generate 12-hour offer submission task and lock offer amount",
             "style": "success",
-            "requires_fields": "offer"
+            "requires_fields": "offer",
+            "sort_order": 1
         },
         "NEEDS_ANOTHER_UNIT": {
-            "next_template_id": "TASK_VIEWING_SCHEDULE",
+            "next_template_id": "TASK_MATCH_PROPERTIES",
             "label_ar": "🔄 العقار لم يناسبه ويرغب بمعاينة وحدة بديلة",
             "label_en": "🔄 Needs Alternative Unit",
-            "description_ar": "بقاء الصفقة في مرحلة المعاينة وتوليد مهمة جدولة معاينة جديدة لوحدة بديلة",
-            "description_en": "Keep deal in viewing stage and spawn new viewing schedule task for alternative unit",
+            "description_ar": "العودة لقائمة العقارات الشاغرة لترشيح واختيار وحدة بديلة للعميل",
+            "description_en": "Return to available inventory to match and recommend an alternative unit",
             "style": "info",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 2
         },
         "REQUESTS_ANOTHER_VIEWING": {
-            "next_template_id": "TASK_VIEWING_SCHEDULE",
+            "next_template_id": "TASK_VIEWING_RESCHEDULE",
             "label_ar": "👁️ يرغب بزيارة إضافية للمعاينة",
             "label_en": "👁️ Requests Additional Viewing",
-            "description_ar": "جدولة زيارة ثانية لنفس العقار بصحبة العائلة أو مستشار",
-            "description_en": "Schedule follow-up viewing appointment for the same property",
+            "description_ar": "جدولة زيارة إضافية لنفس العقار وتنسيق موعد بديل",
+            "description_en": "Schedule additional visit for the same property",
             "style": "info",
-            "requires_fields": None
-        },
-        "NOT_INTERESTED": {
-            "next_template_id": None,
-            "label_ar": "🚫 لم يعجب العقار العميل (صرف النظر)",
-            "label_en": "🚫 Not Interested in Property",
-            "description_ar": "تسجيل أسباب عدم الإعجاب وتحديث نتيجة الزيارة",
-            "description_en": "Record rejection reasons and update visit logs",
-            "style": "danger",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 3
         },
         "NO_SHOW": {
             "next_template_id": "TASK_VIEWING_RESCHEDULE",
@@ -683,7 +652,18 @@ RICH_TASK_OUTCOMES = {
             "description_ar": "توثيق عدم الحضور وتوليد مهمة متابعة لإعادة الجدولة لمرة واحدة",
             "description_en": "Log no-show and generate follow-up task to reschedule once",
             "style": "warning",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 4
+        },
+        "NOT_INTERESTED": {
+            "next_template_id": None,
+            "label_ar": "🚫 لم يعجب العقار العميل (صرف النظر)",
+            "label_en": "🚫 Not Interested in Property",
+            "description_ar": "تسجيل أسباب عدم الإعجاب وتحديث نتيجة الزيارة",
+            "description_en": "Record rejection reasons and update visit logs",
+            "style": "danger",
+            "requires_fields": None,
+            "sort_order": 5
         },
         "CANCELLED": {
             "next_template_id": None,
@@ -692,7 +672,8 @@ RICH_TASK_OUTCOMES = {
             "description_ar": "إلغاء المعاينة",
             "description_en": "Cancel viewing appointment",
             "style": "danger",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 6
         }
     },
     "TASK_RENT_VIEWING_FOLLOW_UP": {
@@ -703,34 +684,28 @@ RICH_TASK_OUTCOMES = {
             "description_ar": "الانتقال لمرحلة صياغة وإبرام عقد الإيجار الرسمي",
             "description_en": "Proceed to rental agreement drafting and execution",
             "style": "success",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 1
         },
         "NEEDS_ANOTHER_UNIT": {
-            "next_template_id": "TASK_RENT_MATCH_PROPERTIES",
+            "next_template_id": "TASK_MATCH_PROPERTIES",
             "label_ar": "🔄 يرغب بعرض وحدات إيجارية بديلة",
             "label_en": "🔄 Needs Alternative Rental Unit",
             "description_ar": "العودة لقائمة الوحدات الشاغرة لترشيح بديل",
             "description_en": "Return to available inventory to match alternative unit",
             "style": "info",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 2
         },
         "REQUESTS_ANOTHER_VIEWING": {
-            "next_template_id": "TASK_RENT_VIEWING_SCHEDULE",
+            "next_template_id": "TASK_VIEWING_RESCHEDULE",
             "label_ar": "👁️ طلب زيارة إضافية للمستأجر",
             "label_en": "👁️ Requests Additional Viewing",
-            "description_ar": "جدولة زيارة إضافية للمستأجر بصحبة مرافق أو مستشار",
+            "description_ar": "جدولة زيارة إضافية للمستأجر وتنسيق موعد بديل",
             "description_en": "Schedule another viewing appointment for tenant",
             "style": "info",
-            "requires_fields": None
-        },
-        "NOT_INTERESTED": {
-            "next_template_id": None,
-            "label_ar": "🚫 صرف النظر عن الاستئجار",
-            "label_en": "🚫 Not Interested in Renting",
-            "description_ar": "إغلاق المعاملة",
-            "description_en": "Close rental transaction",
-            "style": "danger",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 3
         },
         "NO_SHOW": {
             "next_template_id": "TASK_VIEWING_RESCHEDULE",
@@ -739,7 +714,18 @@ RICH_TASK_OUTCOMES = {
             "description_ar": "جدولة موعد بديل",
             "description_en": "Schedule alternative slot",
             "style": "warning",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 4
+        },
+        "NOT_INTERESTED": {
+            "next_template_id": None,
+            "label_ar": "🚫 صرف النظر عن الاستئجار",
+            "label_en": "🚫 Not Interested in Renting",
+            "description_ar": "إغلاق المعاملة",
+            "description_en": "Close rental transaction",
+            "style": "danger",
+            "requires_fields": None,
+            "sort_order": 5
         }
     },
     "TASK_OFFER_PREPARE": {
@@ -770,7 +756,8 @@ RICH_TASK_OUTCOMES = {
             "description_ar": "إرسال العرض وتوليد مهمة متابعة استلام الرد بمهلة 24 ساعة",
             "description_en": "Send offer and spawn 24-hour owner decision follow-up task",
             "style": "success",
-            "requires_fields": None
+            "requires_fields": None,
+            "sort_order": 1
         },
         "REQUIRES_APPROVAL": {
             "next_template_id": "TASK_OFFER_MANAGER_APPROVAL",
@@ -779,7 +766,8 @@ RICH_TASK_OUTCOMES = {
             "description_ar": "تصعيد العرض لمراجعة المدير لاعتماد الشروط الاستثنائية",
             "description_en": "Escalate to manager to approve special terms",
             "style": "warning",
-            "requires_fields": None
+            "requires_fields": "offer_concessions",
+            "sort_order": 2
         }
     },
     "TASK_OFFER_MANAGER_APPROVAL": {
@@ -985,13 +973,13 @@ RICH_TASK_OUTCOMES = {
             "next_template_id": "TASK_RENT_COLLECTION_MONITORING",
             "label_ar": "📑 اكتمال إبرام وتوثيق عقد الإيجار الرسمي",
             "label_en": "📑 Ejar Tenancy Agreement Executed",
-            "description_ar": "توثيق وتفعيل العقد في شبكة إيجار وتوليد مهمة متابعة تحصيل الإيجارات والدفعات",
-            "description_en": "Register and activate tenancy in Ejar network and spawn periodic rent collection monitoring",
+            "description_ar": "توثيق وتفعيل العقد في شبكة إيجار وتفنيد الدفعات والبنود وتوليد مسار التحصيل الدوري",
+            "description_en": "Register and activate tenancy in Ejar network, breakdown installments, and spawn periodic rent collection monitoring",
             "style": "success",
-            "requires_fields": None
+            "requires_fields": "tenancy_terms"
         },
         "TERMS_REJECTED": {
-            "next_template_id": "TASK_RENT_MATCH_PROPERTIES",
+            "next_template_id": "TASK_MATCH_PROPERTIES",
             "label_ar": "🚫 تعذر الاتفاق على بنود العقد وصرف النظر",
             "label_en": "🚫 Tenancy Terms Rejected",
             "description_ar": "إلغاء المعاملة الإيجارية الحالية والعودة لترشيح وحدات بديلة للعميل",
@@ -1207,7 +1195,7 @@ RICH_TASK_OUTCOMES = {
             "requires_fields": None
         },
         "REJECTED": {
-            "next_template_id": "TASK_RENT_MATCH_PROPERTIES",
+            "next_template_id": "TASK_MATCH_PROPERTIES",
             "label_ar": "❌ رفض الشروط الاستثنائية",
             "label_en": "❌ Special Terms Rejected",
             "description_ar": "تعذر التوافق والعودة لترشيح وحدات أخرى",

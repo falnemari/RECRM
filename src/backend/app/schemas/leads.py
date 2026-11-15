@@ -40,10 +40,22 @@ class LeadOut(BaseModel):
     preferred_property_type_name_ar: Optional[str] = None
     bedrooms_min: Optional[int] = None
     area_min_sqm: Optional[float] = None
+    project_id: Optional[str] = None
+    project_name: Optional[str] = None
+    project_name_ar: Optional[str] = None
+    building_id: Optional[str] = None
+    building_name: Optional[str] = None
+    building_code: Optional[str] = None
+    floor_no: Optional[int] = None
+    total_floors: Optional[int] = None
+    bathrooms_min: Optional[int] = None
+    parking_spaces: Optional[int] = None
+    orientation: Optional[str] = None
+    annual_operating_expenses: Optional[float] = None
+    annual_vacancy_rate: Optional[float] = None
+    investment_notes: Optional[str] = None
     unit_id: Optional[str] = None
     unit_number: Optional[str] = None
-    building_name: Optional[str] = None
-    project_name: Optional[str] = None
     unit_price: Optional[float] = None
     units: List[LeadUnitItem] = []
     first_contact_due_at: Optional[datetime] = None
@@ -72,6 +84,16 @@ class LeadCreate(BaseModel):
     area_min_sqm: Optional[float] = None
     preferred_city_id: Optional[str] = None
     preferred_property_type_id: Optional[str] = None
+    project_id: Optional[str] = None
+    building_id: Optional[str] = None
+    floor_no: Optional[int] = None
+    total_floors: Optional[int] = None
+    bathrooms_min: Optional[int] = None
+    parking_spaces: Optional[int] = None
+    orientation: Optional[str] = None
+    annual_operating_expenses: Optional[float] = None
+    annual_vacancy_rate: Optional[float] = None
+    investment_notes: Optional[str] = None
 
     @model_validator(mode="after")
     def validate_budget_order(self):
@@ -97,6 +119,16 @@ class LeadUpdate(BaseModel):
     area_min_sqm: Optional[float] = None
     preferred_city_id: Optional[str] = None
     preferred_property_type_id: Optional[str] = None
+    project_id: Optional[str] = None
+    building_id: Optional[str] = None
+    floor_no: Optional[int] = None
+    total_floors: Optional[int] = None
+    bathrooms_min: Optional[int] = None
+    parking_spaces: Optional[int] = None
+    orientation: Optional[str] = None
+    annual_operating_expenses: Optional[float] = None
+    annual_vacancy_rate: Optional[float] = None
+    investment_notes: Optional[str] = None
     first_contact_at: Optional[datetime] = None
 
 class LeadNoteCreate(BaseModel):
@@ -115,6 +147,17 @@ class LeadQualifyIn(BaseModel):
     budget_max: Optional[float] = None
     preferred_property_type_id: Optional[str] = None
     preferred_city_id: Optional[str] = None
+    inquiry_type: Optional[str] = None
+    priority: Optional[str] = None
+    bedrooms_min: Optional[int] = None
+    area_min_sqm: Optional[float] = None
+    project_id: Optional[str] = None
+    building_id: Optional[str] = None
+    floor_no: Optional[int] = None
+    total_floors: Optional[int] = None
+    bathrooms_min: Optional[int] = None
+    parking_spaces: Optional[int] = None
+    orientation: Optional[str] = None
     notes: Optional[str] = None
 
 class LeadContactIn(BaseModel):

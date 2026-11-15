@@ -133,6 +133,9 @@ class OfferOut(BaseModel):
     submitted_at: datetime
     valid_until: Optional[datetime] = None
     status: str
+    concession_types: Optional[str] = None
+    concessions_details: Optional[str] = None
+    approval_justification: Optional[str] = None
 
 class OfferCreateIn(BaseModel):
     opportunity_id: str
@@ -140,6 +143,9 @@ class OfferCreateIn(BaseModel):
     offer_amount: float
     valid_until: Optional[datetime] = None
     status: str = "SUBMITTED"
+    concession_types: Optional[str] = None
+    concessions_details: Optional[str] = None
+    approval_justification: Optional[str] = None
 
 class OfferUpdateIn(BaseModel):
     offer_amount: Optional[float] = None

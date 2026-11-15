@@ -15,6 +15,7 @@ import json
 import hashlib
 import random
 import logging
+from uuid import uuid4
 from typing import Optional, Dict, Any, Tuple, List
 from datetime import datetime, timezone, timedelta, date
 import asyncpg
@@ -392,9 +393,9 @@ class WorkflowEngine:
         priority = lead["priority"] or "NORMAL"
         inq = (lead["inquiry_type"] or "").upper()
         if inq == "RENT":
-            contact_tmpl = "TASK_RENT_LEAD_FIRST_CONTACT"
+            contact_tmpl = "TASK_RENT_LEAD_CONTACT_QUALIFY"
         elif inq in ("INVEST", "INVESTMENT"):
-            contact_tmpl = "TASK_INVEST_LEAD_FIRST_CONTACT"
+            contact_tmpl = "TASK_INVEST_LEAD_CONTACT_QUALIFY"
         else:
             resolved_tmpl = await WorkflowEngine.resolve_next_task_template(conn, "TASK_LEAD_ASSIGN", "SALES")
             contact_tmpl = resolved_tmpl or "TASK_SALES_LEAD_CONTACT_QUALIFY"
@@ -442,7 +443,7 @@ class WorkflowEngine:
         open_contact_task = await conn.fetchrow(
             """
             SELECT task_id, parent_task_id FROM tasks 
-            WHERE lead_id = $1 AND template_id IN ('TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_SALES_LEAD_CONTACT_QUALIFY') AND status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
+            WHERE lead_id = $1 AND template_id IN ('TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_SALES_LEAD_CONTACT_QUALIFY', 'TASK_RENT_LEAD_CONTACT_QUALIFY', 'TASK_INVEST_LEAD_CONTACT_QUALIFY') AND status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
             LIMIT 1
             """,
             lead_id
@@ -467,7 +468,7 @@ class WorkflowEngine:
                 """
                 SELECT 1 FROM leads WHERE lead_id = $1 AND (first_contact_at IS NOT NULL OR status IN ('CONTACTED', 'QUALIFIED', 'CONVERTED', 'LOST', 'DISQUALIFIED'))
                 UNION
-                SELECT 1 FROM tasks WHERE lead_id = $1 AND template_id IN ('TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_SALES_LEAD_CONTACT_QUALIFY') AND status = 'COMPLETED'
+                SELECT 1 FROM tasks WHERE lead_id = $1 AND template_id IN ('TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_SALES_LEAD_CONTACT_QUALIFY', 'TASK_RENT_LEAD_CONTACT_QUALIFY', 'TASK_INVEST_LEAD_CONTACT_QUALIFY') AND status = 'COMPLETED'
                 LIMIT 1
                 """,
                 lead_id
@@ -526,10 +527,45 @@ class WorkflowEngine:
         """
         # Guarantee priority is adopted from the associated lead unless explicitly overridden
         eff_lead_id = lead_id
-        if not eff_lead_id and opportunity_id:
-            eff_lead_id = await conn.fetchval(
-                "SELECT lead_id FROM opportunities WHERE opportunity_id = $1", opportunity_id
+        eff_opportunity_id = opportunity_id
+        eff_customer_id = customer_id
+
+        # 1. Inherit from parent task if missing
+        if parent_task_id and (not eff_lead_id or not eff_opportunity_id or not eff_customer_id):
+            p_task = await conn.fetchrow(
+                "SELECT lead_id, opportunity_id, customer_id FROM tasks WHERE task_id = $1", parent_task_id
             )
+            if p_task:
+                eff_lead_id = eff_lead_id or p_task["lead_id"]
+                eff_opportunity_id = eff_opportunity_id or p_task["opportunity_id"]
+                eff_customer_id = eff_customer_id or p_task["customer_id"]
+
+        # 2. Cross-resolve between lead, opportunity and customer
+        if not eff_lead_id and eff_opportunity_id:
+            eff_lead_id = await conn.fetchval(
+                "SELECT lead_id FROM opportunities WHERE opportunity_id = $1", eff_opportunity_id
+            )
+        if not eff_opportunity_id and eff_lead_id:
+            eff_opportunity_id = await conn.fetchval(
+                "SELECT opportunity_id FROM opportunities WHERE lead_id = $1 ORDER BY created_at DESC LIMIT 1", eff_lead_id
+            )
+        if not eff_customer_id and eff_opportunity_id:
+            eff_customer_id = await conn.fetchval(
+                "SELECT customer_id FROM opportunities WHERE opportunity_id = $1", eff_opportunity_id
+            )
+        if not eff_customer_id and eff_lead_id:
+            eff_customer_id = await conn.fetchval(
+                "SELECT customer_id FROM leads WHERE lead_id = $1", eff_lead_id
+            )
+        if not eff_opportunity_id and not eff_lead_id and eff_customer_id:
+            cust_opp = await conn.fetchrow(
+                "SELECT opportunity_id, lead_id FROM opportunities WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 1",
+                eff_customer_id
+            )
+            if cust_opp:
+                eff_opportunity_id = cust_opp["opportunity_id"]
+                eff_lead_id = cust_opp["lead_id"]
+
         if eff_lead_id and (not priority or priority == "NORMAL"):
             lead_pri = await conn.fetchval("SELECT priority FROM leads WHERE lead_id = $1", eff_lead_id)
             if lead_pri:
@@ -551,7 +587,7 @@ class WorkflowEngine:
               )
             LIMIT 1
             """,
-            template_id, lead_id, opportunity_id, customer_id
+            template_id, eff_lead_id, eff_opportunity_id, eff_customer_id
         )
 
         if existing_task:
@@ -616,8 +652,8 @@ class WorkflowEngine:
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, 'PENDING', 0, NOW(), $10
             )
             """,
-            task_id, template_id, standard_title, assigned_user_id, customer_id, lead_id,
-            opportunity_id, due_at, priority, parent_task_id
+            task_id, template_id, standard_title, assigned_user_id, eff_customer_id, eff_lead_id,
+            eff_opportunity_id, due_at, priority, parent_task_id
         )
 
         new_task = await conn.fetchrow("SELECT * FROM tasks WHERE task_id = $1", task_id)
@@ -706,7 +742,10 @@ class WorkflowEngine:
             "COUNTERED": "COUNTER_OFFER",
             "NEGOTIATION": "COUNTER_OFFER",
             "ACCEPTED": "OFFER_ACCEPTED",
+            "ACCEPT": "OFFER_ACCEPTED",
+            "OFFER_ACCEPTED": "OFFER_ACCEPTED",
             "EXPIRED": "REJECTED",
+            "REJECT": "REJECTED",
         },
         "TASK_RESERVATION_DEPOSIT_FOLLOWUP": {
             "PAID": "DEPOSIT_VERIFIED",
@@ -760,7 +799,37 @@ class WorkflowEngine:
             "BUSY": "UNREACHABLE",
             "DISQUALIFIED": "NOT_INTERESTED",
         },
+        "TASK_RENT_LEAD_CONTACT_QUALIFY": {
+            "CONTACTED & QUALIFIED": "CONTACTED_QUALIFIED",
+            "CONTACTED_AND_QUALIFIED": "CONTACTED_QUALIFIED",
+            "QUALIFIED": "CONTACTED_QUALIFIED",
+            "CONNECTED": "CONTACTED_QUALIFIED",
+            "CONVERTED": "CONTACTED_QUALIFIED",
+            "NO_ANSWER": "UNREACHABLE",
+            "BUSY": "UNREACHABLE",
+            "DISQUALIFIED": "NOT_INTERESTED",
+        },
+        "TASK_INVEST_LEAD_CONTACT_QUALIFY": {
+            "CONTACTED & QUALIFIED": "CONTACTED_QUALIFIED",
+            "CONTACTED_AND_QUALIFIED": "CONTACTED_QUALIFIED",
+            "QUALIFIED": "CONTACTED_QUALIFIED",
+            "CONNECTED": "CONTACTED_QUALIFIED",
+            "CONVERTED": "CONTACTED_QUALIFIED",
+            "NO_ANSWER": "UNREACHABLE",
+            "BUSY": "UNREACHABLE",
+            "DISQUALIFIED": "NOT_INTERESTED",
+        },
         "TASK_LEAD_FOLLOWUP_QUALIFY": {
+            "CONTACTED & QUALIFIED": "CONTACTED_QUALIFIED",
+            "CONTACTED_AND_QUALIFIED": "CONTACTED_QUALIFIED",
+            "QUALIFIED": "CONTACTED_QUALIFIED",
+            "CONNECTED": "CONTACTED_QUALIFIED",
+            "CONVERTED": "CONTACTED_QUALIFIED",
+            "NO_ANSWER": "UNREACHABLE",
+            "BUSY": "UNREACHABLE",
+            "DISQUALIFIED": "NOT_INTERESTED",
+        },
+        "TASK_INVEST_FOLLOWUP_QUALIFY": {
             "CONTACTED & QUALIFIED": "CONTACTED_QUALIFIED",
             "CONTACTED_AND_QUALIFIED": "CONTACTED_QUALIFIED",
             "QUALIFIED": "CONTACTED_QUALIFIED",
@@ -930,7 +999,18 @@ class WorkflowEngine:
         preferred_property_type_id: Optional[str] = None,
         preferred_city_id: Optional[str] = None,
         notes: Optional[str] = None,
-        parent_task_id: Optional[str] = None
+        parent_task_id: Optional[str] = None,
+        inquiry_type: Optional[str] = None,
+        priority: Optional[str] = None,
+        bedrooms_min: Optional[int] = None,
+        area_min_sqm: Optional[float] = None,
+        project_id: Optional[str] = None,
+        building_id: Optional[str] = None,
+        floor_no: Optional[int] = None,
+        total_floors: Optional[int] = None,
+        bathrooms_min: Optional[int] = None,
+        parking_spaces: Optional[int] = None,
+        orientation: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Stage 2 Lead Qualification & Opportunity Conversion:
@@ -966,7 +1046,7 @@ class WorkflowEngine:
             UPDATE tasks
             SET status = 'COMPLETED', completed_at = $1
             WHERE lead_id = $2
-              AND template_id IN ('TASK_LEAD_QUALIFY', 'TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_LEAD_FOLLOWUP', 'TASK_SALES_LEAD_CONTACT_QUALIFY', 'TASK_LEAD_FOLLOWUP_QUALIFY')
+              AND template_id IN ('TASK_LEAD_QUALIFY', 'TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_LEAD_FOLLOWUP', 'TASK_SALES_LEAD_CONTACT_QUALIFY', 'TASK_RENT_LEAD_CONTACT_QUALIFY', 'TASK_INVEST_LEAD_CONTACT_QUALIFY', 'TASK_LEAD_FOLLOWUP_QUALIFY', 'TASK_INVEST_FOLLOWUP_QUALIFY')
               AND status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
             """,
             now_dt, lead_id
@@ -991,6 +1071,53 @@ class WorkflowEngine:
         if preferred_city_id is not None:
             lead_updates.append(f"preferred_city_id = ${p_idx}")
             lead_params.append(preferred_city_id)
+            p_idx += 1
+        if inquiry_type is not None:
+            lead_updates.append(f"inquiry_type = ${p_idx}")
+            lead_params.append(inquiry_type.upper())
+            p_idx += 1
+            inq = inquiry_type.upper()
+            is_rent = (inq == "RENT")
+            is_invest = (inq in ("INVEST", "INVESTMENT"))
+        if priority is not None:
+            lead_updates.append(f"priority = ${p_idx}")
+            lead_params.append(priority.upper())
+            p_idx += 1
+        if bedrooms_min is not None:
+            lead_updates.append(f"bedrooms_min = ${p_idx}")
+            lead_params.append(bedrooms_min)
+            p_idx += 1
+        if area_min_sqm is not None:
+            lead_updates.append(f"area_min_sqm = ${p_idx}")
+            lead_params.append(area_min_sqm)
+            p_idx += 1
+        if project_id is not None:
+            lead_updates.append(f"project_id = ${p_idx}")
+            lead_params.append(project_id)
+            p_idx += 1
+        if building_id is not None:
+            lead_updates.append(f"building_id = ${p_idx}")
+            lead_params.append(building_id)
+            p_idx += 1
+        if floor_no is not None:
+            lead_updates.append(f"floor_no = ${p_idx}")
+            lead_params.append(floor_no)
+            p_idx += 1
+        if total_floors is not None:
+            lead_updates.append(f"total_floors = ${p_idx}")
+            lead_params.append(total_floors)
+            p_idx += 1
+        if bathrooms_min is not None:
+            lead_updates.append(f"bathrooms_min = ${p_idx}")
+            lead_params.append(bathrooms_min)
+            p_idx += 1
+        if parking_spaces is not None:
+            lead_updates.append(f"parking_spaces = ${p_idx}")
+            lead_params.append(parking_spaces)
+            p_idx += 1
+        if orientation is not None:
+            lead_updates.append(f"orientation = ${p_idx}")
+            lead_params.append(orientation)
             p_idx += 1
 
         lead_params.append(lead_id)
@@ -1091,23 +1218,23 @@ class WorkflowEngine:
         if parent_task_id:
             parent_tmpl = await conn.fetchval("SELECT template_id FROM tasks WHERE task_id = $1", parent_task_id)
 
-        if parent_tmpl in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY"):
+        if parent_tmpl in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY"):
             db_next_tmpl = await WorkflowEngine.resolve_next_task_template(conn, parent_tmpl, "CONTACTED_QUALIFIED")
         else:
             db_next_tmpl = await WorkflowEngine.resolve_next_task_template(conn, "TASK_LEAD_QUALIFY", qual_outcome)
 
         if db_next_tmpl:
             if not has_primary_unit and is_rent:
-                next_task_template = "TASK_RENT_MATCH_PROPERTIES"
+                next_task_template = db_next_tmpl if parent_tmpl in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY") else "TASK_MATCH_PROPERTIES"
             elif not has_primary_unit and not is_invest:
-                next_task_template = db_next_tmpl if parent_tmpl in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY") else "TASK_OPPORTUNITY_MATCH_PROPERTIES"
+                next_task_template = db_next_tmpl if parent_tmpl in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY") else "TASK_OPPORTUNITY_MATCH_PROPERTIES"
             else:
                 next_task_template = db_next_tmpl
         else:
             if is_invest:
                 next_task_template = "TASK_INVEST_CONFIRM_OBJECTIVES"
             elif is_rent:
-                next_task_template = "TASK_VIEWING_SCHEDULE" if (has_primary_unit and has_primary_unit > 0) else "TASK_RENT_MATCH_PROPERTIES"
+                next_task_template = "TASK_VIEWING_SCHEDULE" if (has_primary_unit and has_primary_unit > 0) else "TASK_MATCH_PROPERTIES"
             else:
                 next_task_template = "TASK_VIEWING_SCHEDULE" if (has_primary_unit and has_primary_unit > 0) else "TASK_OPPORTUNITY_MATCH_PROPERTIES"
 
@@ -1273,7 +1400,7 @@ class WorkflowEngine:
         )
 
         # 5. Auto-spawn Viewing Schedule Task via Dynamic Transitions
-        curr_matching_tmpl = "TASK_RENT_MATCH_PROPERTIES" if is_rent else "TASK_OPPORTUNITY_MATCH_PROPERTIES"
+        curr_matching_tmpl = "TASK_MATCH_PROPERTIES"
         db_next_tmpl = await WorkflowEngine.resolve_next_task_template(conn, curr_matching_tmpl, outcome="MATCHED")
         view_tmpl = db_next_tmpl or "TASK_VIEWING_SCHEDULE"
         viewing_task, _ = await WorkflowEngine.spawn_task_from_template(
@@ -1665,6 +1792,14 @@ class WorkflowEngine:
         if outcome in ("CANCELLED", "NO_SHOW"):
             v_status = outcome
 
+        v_notes = feedback_notes or outcome
+        if parsed_offer_amount is not None and parsed_offer_amount > 0:
+            offer_str = f"المبلغ المقترح من المشتري: {parsed_offer_amount:,.2f} ريال"
+            if feedback_notes:
+                v_notes = f"{feedback_notes} | {offer_str}"
+            else:
+                v_notes = f"تم توثيق تقرير المعاينة بنتيجة: {outcome} | {offer_str}"
+
         if viewing:
             await conn.execute(
                 """
@@ -1672,7 +1807,7 @@ class WorkflowEngine:
                 SET status = $1, outcome = $2, notes = COALESCE(notes || E'\n', '') || $3, updated_at = NOW()
                 WHERE viewing_id = $4
                 """,
-                v_status, outcome, feedback_notes or outcome, viewing["viewing_id"]
+                v_status, outcome, v_notes, viewing["viewing_id"]
             )
 
         # 2. Mark report task completed
@@ -1694,6 +1829,10 @@ class WorkflowEngine:
             )
 
         # 3. Record Activity ACT_VIEWING_REPORT_SUBMITTED
+        act_notes = feedback_notes or f"تم توثيق تقرير المعاينة بنتيجة: {outcome}"
+        if parsed_offer_amount is not None and parsed_offer_amount > 0:
+            act_notes += f" | المبلغ المقترح من المشتري: {parsed_offer_amount:,.2f} ريال"
+
         activity = await WorkflowEngine.record_activity_from_template(
             conn=conn,
             template_id="ACT_VIEWING_REPORT_SUBMITTED",
@@ -1703,7 +1842,7 @@ class WorkflowEngine:
             opportunity_id=opportunity_id,
             task_id=task_id,
             outcome=outcome,
-            notes=feedback_notes or f"تم توثيق تقرير المعاينة بنتيجة: {outcome}",
+            notes=act_notes,
             completed_at=now_dt
         )
 
@@ -1714,7 +1853,7 @@ class WorkflowEngine:
         if outcome in ("INTERESTED", "OFFER_REQUESTED"):
             new_stage = "NEGOTIATION"
             if opportunity_id:
-                # Update opportunity expected value to the approved offer amount, or cap at unit price
+                # Update opportunity expected value to the proposed offer amount, or cap at unit price
                 if parsed_offer_amount is not None and parsed_offer_amount > 0:
                     new_exp_val = parsed_offer_amount
                 elif unit_price is not None and unit_price > 0:
@@ -1782,33 +1921,20 @@ class WorkflowEngine:
             new_stage = "VIEWING"
             curr_view_tmpl = "TASK_RENT_VIEWING_FOLLOW_UP" if is_rent else "TASK_VIEWING_REPORT"
             db_next = await WorkflowEngine.resolve_next_task_template(conn, curr_view_tmpl, outcome="NEEDS_ANOTHER_UNIT")
-            if is_rent:
-                rematch_tmpl = db_next or "TASK_RENT_MATCH_PROPERTIES"
-                match_task, _ = await WorkflowEngine.spawn_task_from_template(
-                    conn=conn,
-                    template_id=rematch_tmpl,
-                    lead_id=lead_id,
-                    opportunity_id=opportunity_id,
-                    customer_id=customer_id,
-                    assigned_user_id=agent_user_id,
-                    priority="NORMAL",
-                    parent_task_id=task_id
-                )
-                next_action = {"type": "RENT_MATCH_SPAWNED", "task": match_task}
-            else:
-                sched_tmpl = db_next or "TASK_VIEWING_SCHEDULE"
-                sched_task, _ = await WorkflowEngine.spawn_task_from_template(
-                    conn=conn,
-                    template_id=sched_tmpl,
-                    lead_id=lead_id,
-                    opportunity_id=opportunity_id,
-                    customer_id=customer_id,
-                    assigned_user_id=agent_user_id,
-                    priority="NORMAL",
-                    parent_task_id=task_id
-                )
-                next_action = {"type": "VIEWING_TASK_SPAWNED", "task": sched_task}
-        elif outcome in ("NO_SHOW", "CANCELLED"):
+            rematch_tmpl = db_next or "TASK_MATCH_PROPERTIES"
+            match_task, _ = await WorkflowEngine.spawn_task_from_template(
+                conn=conn,
+                template_id=rematch_tmpl,
+                lead_id=lead_id,
+                opportunity_id=opportunity_id,
+                customer_id=customer_id,
+                assigned_user_id=agent_user_id,
+                priority="NORMAL",
+                parent_task_id=task_id
+            )
+            next_action = {"type": "RENT_MATCH_SPAWNED" if is_rent else "MATCH_PROPERTIES_SPAWNED", "task": match_task}
+
+        elif outcome == "NO_SHOW":
             new_stage = "VIEWING"
             curr_view_tmpl = "TASK_RENT_VIEWING_FOLLOW_UP" if is_rent else "TASK_VIEWING_REPORT"
             db_next = await WorkflowEngine.resolve_next_task_template(conn, curr_view_tmpl, outcome="NO_SHOW")
@@ -1829,7 +1955,7 @@ class WorkflowEngine:
             new_stage = "VIEWING"
             curr_view_tmpl = "TASK_RENT_VIEWING_FOLLOW_UP" if is_rent else "TASK_VIEWING_REPORT"
             db_next = await WorkflowEngine.resolve_next_task_template(conn, curr_view_tmpl, outcome="REQUESTS_ANOTHER_VIEWING")
-            sched_tmpl = db_next or ("TASK_RENT_VIEWING_SCHEDULE" if is_rent else "TASK_VIEWING_SCHEDULE")
+            sched_tmpl = db_next or "TASK_VIEWING_RESCHEDULE"
             sched_task, _ = await WorkflowEngine.spawn_task_from_template(
                 conn=conn,
                 template_id=sched_tmpl,
@@ -1840,10 +1966,10 @@ class WorkflowEngine:
                 priority="HIGH",
                 parent_task_id=task_id
             )
-            next_action = {"type": "VIEWING_TASK_SPAWNED", "task": sched_task}
+            next_action = {"type": "RESCHEDULE_TASK_SPAWNED", "task": sched_task}
 
-        elif outcome in ("NOT_INTERESTED", "DISQUALIFIED"):
-            new_stage = "LOST_INTEREST"
+        elif outcome in ("NOT_INTERESTED", "DISQUALIFIED", "CANCELLED"):
+            new_stage = "LOST_INTEREST" if outcome != "CANCELLED" else "VIEWING"
             if feedback_notes and opportunity_id:
                 await conn.execute(
                     "UPDATE opportunities SET updated_at = NOW() WHERE opportunity_id = $1",
@@ -1886,13 +2012,22 @@ class WorkflowEngine:
         valid_until: Optional[Any] = None,
         user_id: Optional[str] = None,
         notes: Optional[str] = None,
-        parent_task_id: Optional[str] = None
+        parent_task_id: Optional[str] = None,
+        force_manager_approval: bool = False,
+        concession_types: Optional[Union[list, str]] = None,
+        concessions_details: Optional[str] = None,
+        approval_justification: Optional[str] = None,
+        installments_schedule: Optional[Union[list, str]] = None,
+        deposit_extension_days: Optional[int] = None,
+        proposed_commission_rate: Optional[float] = None,
+        proposed_commission_amount: Optional[float] = None
     ) -> Dict[str, Any]:
         """
         Stage E: Offer, Negotiation & Approval
         ======================================
-        Submits commercial proposal, evaluates discount threshold against unit asking price (5% rule),
-        spawns TASK_OFFER_MANAGER_APPROVAL if discount > 5%, or TASK_OFFER_FOLLOWUP + proposal communication
+        Submits commercial proposal, evaluates discount threshold against unit asking price (5% rule)
+        or special concessions requiring managerial approval, spawns TASK_OFFER_MANAGER_APPROVAL
+        if discount > 5% or force_manager_approval, or TASK_OFFER_FOLLOWUP + proposal communication
         if within standard authority.
         """
         now_dt = datetime.now(timezone.utc)
@@ -1926,7 +2061,7 @@ class WorkflowEngine:
         if asking > 0 and offer_amount < asking:
             discount_pct = round(((asking - offer_amount) / asking) * 100.0, 2)
 
-        requires_manager_approval = (discount_pct > 5.0)
+        requires_manager_approval = (discount_pct > 5.0) or force_manager_approval
         offer_status = "PENDING_APPROVAL" if requires_manager_approval else "SUBMITTED"
 
         if not valid_until:
@@ -1938,17 +2073,32 @@ class WorkflowEngine:
         else:
             valid_until_dt = now_dt + timedelta(days=7)
 
+        conc_types_str = json.dumps(concession_types, ensure_ascii=False) if isinstance(concession_types, list) else (concession_types or None)
+        sched_json = json.dumps(installments_schedule, ensure_ascii=False) if isinstance(installments_schedule, (list, dict)) else (installments_schedule or None)
         offer_id = await get_next_id(conn, "offers", "offer")
         await conn.execute(
             """
-            INSERT INTO offers (offer_id, opportunity_id, unit_id, offer_amount, submitted_at, valid_until, status)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO offers (
+                offer_id, opportunity_id, unit_id, offer_amount, submitted_at, valid_until, status,
+                concession_types, concessions_details, approval_justification,
+                installments_schedule, deposit_extension_days, proposed_commission_rate, proposed_commission_amount
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)
             """,
-            offer_id, opportunity_id, unit_id, offer_amount, now_dt, valid_until_dt, offer_status
+            offer_id, opportunity_id, unit_id, offer_amount, now_dt, valid_until_dt, offer_status,
+            conc_types_str, concessions_details, approval_justification,
+            sched_json, deposit_extension_days, proposed_commission_rate, proposed_commission_amount
         )
 
         agent_id = user_id or opp["assigned_user_id"]
-        act_notes = notes or f"تم إعداد وتقديم عرض مالي للوحدة {unit['unit_number']} بمبلغ {offer_amount:,.2f} ريال (نسبة الخصم: {discount_pct}%)."
+        if notes:
+            act_notes = notes
+        elif requires_manager_approval and (concessions_details or conc_types_str):
+            details_part = f" | التسهيلات: {concessions_details}" if concessions_details else ""
+            just_part = f" | المبررات: {approval_justification}" if approval_justification else ""
+            act_notes = f"تم تصعيد عرض مالي مشروط بتسهيلات تتطلب اعتماد المدير للوحدة {unit['unit_number']} بمبلغ {offer_amount:,.2f} ريال (نسبة الخصم: {discount_pct}%){details_part}{just_part}."
+        else:
+            act_notes = f"تم إعداد وتقديم عرض مالي للوحدة {unit['unit_number']} بمبلغ {offer_amount:,.2f} ريال (نسبة الخصم: {discount_pct}%)."
         activity = await WorkflowEngine.record_activity_from_template(
             conn=conn,
             template_id="ACT_OFFER_CREATED",
@@ -2064,7 +2214,17 @@ class WorkflowEngine:
                 "unit_number": unit["unit_number"],
                 "customer_name": cust_name,
                 "valid_until": valid_until_dt.isoformat() if valid_until_dt else None,
-                "earnest_money": offer_amount * 0.05
+                "earnest_money": offer_amount * 0.05,
+                "concession_types": concession_types,
+                "concessions_details": concessions_details,
+                "approval_justification": approval_justification,
+                "installments_schedule": installments_schedule,
+                "deposit_extension_days": deposit_extension_days,
+                "proposed_commission_rate": proposed_commission_rate,
+                "proposed_commission_amount": proposed_commission_amount,
+                "requires_manager_approval": requires_manager_approval,
+                "offer_status": offer_status,
+                "status": offer_status
             },
             user_id=agent_id
         )
@@ -2117,11 +2277,11 @@ class WorkflowEngine:
         raw_decision = (decision or "").strip().upper()
         if raw_decision in ("COUNTER", "COUNTERED", "COUNTER_OFFER"):
             norm_decision = "COUNTERED"
-        elif raw_decision in ("ACCEPT", "ACCEPTED"):
+        elif raw_decision in ("ACCEPT", "ACCEPTED", "OFFER_ACCEPTED", "ACCEPT_OFFER"):
             norm_decision = "ACCEPTED"
         elif raw_decision in ("APPROVE", "APPROVED"):
             norm_decision = "APPROVED"
-        elif raw_decision in ("REJECT", "REJECTED"):
+        elif raw_decision in ("REJECT", "REJECTED", "OFFER_REJECTED"):
             norm_decision = "REJECTED"
         else:
             raise ValueError(f"Unknown decision '{decision}'. Expected APPROVED, ACCEPTED, COUNTERED, or REJECTED.")
@@ -2183,9 +2343,9 @@ class WorkflowEngine:
                 "UPDATE offers SET status = 'ACCEPTED' WHERE offer_id = $1",
                 offer_id
             )
-            new_opp_stage = "NEGOTIATION"
+            new_opp_stage = "RESERVATION"
             await conn.execute(
-                "UPDATE opportunities SET stage = 'NEGOTIATION', expected_value = $1, updated_at = NOW() WHERE opportunity_id = $2",
+                "UPDATE opportunities SET stage = 'RESERVATION', expected_value = $1, updated_at = NOW() WHERE opportunity_id = $2",
                 offer["offer_amount"], offer["opportunity_id"]
             )
             await conn.execute(
@@ -2276,11 +2436,11 @@ class WorkflowEngine:
             lead_inq = await conn.fetchval("SELECT inquiry_type FROM leads WHERE lead_id = $1", offer["lead_id"]) if offer["lead_id"] else None
             inq_norm = (lead_inq or "").upper()
             if inq_norm == "RENT":
-                rematch_tmpl = "TASK_RENT_MATCH_PROPERTIES"
+                rematch_tmpl = "TASK_MATCH_PROPERTIES"
             elif inq_norm in ("INVEST", "INVESTMENT"):
                 rematch_tmpl = "TASK_INVEST_COMPARE_RETURNS"
             else:
-                rematch_tmpl = "TASK_OPPORTUNITY_MATCH_PROPERTIES"
+                rematch_tmpl = "TASK_MATCH_PROPERTIES"
 
             db_rej_next = await WorkflowEngine.resolve_next_task_template(conn, "TASK_OFFER_FOLLOWUP", outcome="REJECTED")
             next_task, _ = await WorkflowEngine.spawn_task_from_template(
@@ -2382,7 +2542,13 @@ class WorkflowEngine:
         bank_iban: Optional[str] = None,
         bank_beneficiary: Optional[str] = None,
         maintenance_terms: Optional[str] = None,
-        ejar_contract_number: Optional[str] = None
+        ejar_contract_number: Optional[str] = None,
+        contract_type: str = "RESIDENTIAL",
+        custom_installments: Optional[List[Dict[str, Any]]] = None,
+        utility_terms: Optional[str] = None,
+        special_conditions: Optional[str] = None,
+        pre_approval_status: Optional[str] = None,
+        pre_approval_channel: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Rental Pipeline Execution Gateway:
@@ -2433,6 +2599,33 @@ class WorkflowEngine:
         else:
             f_due_date = s_date
 
+        # Resolve lead_id and opportunity_id if omitted
+        if parent_task_id and (not lead_id or not opportunity_id):
+            p_task = await conn.fetchrow("SELECT lead_id, opportunity_id FROM tasks WHERE task_id = $1", parent_task_id)
+            if p_task:
+                lead_id = lead_id or p_task["lead_id"]
+                opportunity_id = opportunity_id or p_task["opportunity_id"]
+
+        if not lead_id and opportunity_id:
+            lead_id = await conn.fetchval("SELECT lead_id FROM opportunities WHERE opportunity_id = $1", opportunity_id)
+        if not opportunity_id and lead_id:
+            opportunity_id = await conn.fetchval(
+                "SELECT opportunity_id FROM opportunities WHERE lead_id = $1 ORDER BY created_at DESC LIMIT 1", lead_id
+            )
+        if not lead_id and not opportunity_id and tenant_customer_id:
+            cust_opp = await conn.fetchrow(
+                "SELECT opportunity_id, lead_id FROM opportunities WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 1",
+                tenant_customer_id
+            )
+            if cust_opp:
+                opportunity_id = cust_opp["opportunity_id"]
+                lead_id = cust_opp["lead_id"]
+            if not lead_id:
+                lead_id = await conn.fetchval(
+                    "SELECT lead_id FROM leads WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 1",
+                    tenant_customer_id
+                )
+
         # 1. Lock unit with FOR UPDATE
         unit = await conn.fetchrow(
             "SELECT unit_id, unit_number, status, rent_price, asking_price FROM units WHERE unit_id = $1 FOR UPDATE",
@@ -2478,14 +2671,14 @@ class WorkflowEngine:
             INSERT INTO tenancies (
                 tenancy_id, unit_id, tenant_customer_id, contract_number,
                 start_date, end_date, rent_amount, payment_frequency,
-                deposit_amount, status, ejar_contract_number,
+                deposit_amount, status, ejar_contract_number, contract_type,
                 bank_name, bank_iban, bank_beneficiary, maintenance_terms, notes,
                 lead_id, opportunity_id
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACTIVE', $10, $11, $12, $13, $14, $15, $16, $17)
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACTIVE', $10, $11, $12, $13, $14, $15, $16, $17, $18)
             """,
             tenancy_id, unit_id, tenant_customer_id, contract_number,
             s_date, e_date, final_rent, payment_frequency or "ANNUAL",
-            final_deposit, ejar_contract_number or contract_number,
+            final_deposit, ejar_contract_number or contract_number, contract_type or "RESIDENTIAL",
             bank_name, bank_iban, bank_beneficiary, maintenance_terms, notes,
             lead_id, opportunity_id
         )
@@ -2505,7 +2698,37 @@ class WorkflowEngine:
 
         # 6. Generate Rent Collection Installments
         installments = []
-        if generate_installments and installments_count and installments_count > 0:
+        if custom_installments and len(custom_installments) > 0:
+            for idx, c_inst in enumerate(custom_installments):
+                inst_amt = float(c_inst.get("amount") or c_inst.get("amount_due") or 0.0)
+                inst_due_raw = c_inst.get("due_date")
+                if isinstance(inst_due_raw, datetime):
+                    inst_due = inst_due_raw.date()
+                elif isinstance(inst_due_raw, str):
+                    inst_due = date.fromisoformat(inst_due_raw[:10])
+                elif isinstance(inst_due_raw, date):
+                    inst_due = inst_due_raw
+                else:
+                    inst_due = f_due_date
+
+                rc_id = await get_next_id(conn, "rent_collections", "rent_collection")
+                await conn.execute(
+                    """
+                    INSERT INTO rent_collections (
+                        rent_collection_id, tenancy_id, due_date, amount_due, amount_paid, status
+                    ) VALUES ($1, $2, $3, $4, 0, 'DUE')
+                    """,
+                    rc_id, tenancy_id, inst_due, inst_amt
+                )
+                installments.append({
+                    "rent_collection_id": rc_id,
+                    "tenancy_id": tenancy_id,
+                    "due_date": inst_due.isoformat(),
+                    "amount_due": inst_amt,
+                    "amount_paid": 0.0,
+                    "status": "DUE"
+                })
+        elif generate_installments and installments_count and installments_count > 0:
             count = min(12, max(1, installments_count))
             amount_per_installment = round(final_rent / count, 2)
             days_step = 30
@@ -2604,9 +2827,14 @@ class WorkflowEngine:
 
         # 8.b Ensure Contract Record exists in contracts table and Archive Lease Agreement in Documents Vault
         linked_contract_id = await conn.fetchval(
-            "SELECT contract_id FROM contracts WHERE contract_number = $1 LIMIT 1",
+            "SELECT contract_id FROM contracts WHERE contract_number = $1 OR ejar_contract_number = $1 LIMIT 1",
             contract_number
         )
+        if not linked_contract_id and ejar_contract_number:
+            linked_contract_id = await conn.fetchval(
+                "SELECT contract_id FROM contracts WHERE ejar_contract_number = $1 OR contract_number = $1 LIMIT 1",
+                ejar_contract_number
+            )
         if not linked_contract_id:
             linked_contract_id = await get_next_id(conn, "contracts", "con")
             await conn.execute(
@@ -2614,10 +2842,23 @@ class WorkflowEngine:
                 INSERT INTO contracts (
                     contract_id, reservation_id, contract_number, contract_type,
                     start_date, end_date, contract_value, signed_at, status,
-                    lead_id, opportunity_id
-                ) VALUES ($1, NULL, $2, 'RENT', $3, $4, $5, $6, 'ACTIVE', $7, $8)
+                    lead_id, opportunity_id, ejar_contract_number
+                ) VALUES ($1, NULL, $2, 'RENT', $3, $4, $5, $6, 'ACTIVE', $7, $8, $9)
                 """,
-                linked_contract_id, contract_number, s_date, e_date, final_rent, now_dt, lead_id, opportunity_id
+                linked_contract_id, contract_number, s_date, e_date, final_rent, now_dt, lead_id, opportunity_id, ejar_contract_number or contract_number
+            )
+        else:
+            await conn.execute(
+                """
+                UPDATE contracts 
+                SET ejar_contract_number = COALESCE($1, ejar_contract_number),
+                    contract_value = $2,
+                    start_date = $3,
+                    end_date = $4,
+                    status = 'ACTIVE'
+                WHERE contract_id = $5
+                """,
+                ejar_contract_number or contract_number, final_rent, s_date, e_date, linked_contract_id
             )
 
         owner_name = await conn.fetchval(
@@ -2633,18 +2874,19 @@ class WorkflowEngine:
         await WorkflowEngine.archive_workflow_document(
             conn=conn,
             doc_type_code="LEASE",
-            file_name=f"عقد_إيجار_موحد_موثق_{contract_number}.pdf",
+            file_name=f"عقد_إيجار_موحد_موثق_{ejar_contract_number or contract_number}.pdf",
             lead_id=lead_id,
             opportunity_id=opportunity_id,
             unit_id=unit_id,
             customer_id=tenant_customer_id,
             contract_id=linked_contract_id,
             task_id=parent_task_id,
-            notes=f"عقد إيجار عقاري موحد موثق ومعتمد رسمياً وفق شبكة إيجار (عقد رقم {contract_number} بقيمة إيجارية {final_rent:,.2f} ريال سنوياً)",
+            notes=f"عقد إيجار عقاري موحد موثق ومعتمد رسمياً وفق شبكة إيجار (عقد رقم {ejar_contract_number or contract_number} بقيمة إيجارية {final_rent:,.2f} ريال سنوياً)",
             metadata={
                 "contract_id": linked_contract_id,
                 "contract_number": contract_number,
                 "ejar_contract_number": ejar_contract_number or contract_number,
+                "contract_type": contract_type or "RESIDENTIAL",
                 "contract_amount": final_rent,
                 "rent_price": final_rent,
                 "inquiry_type": "RENT",
@@ -2659,10 +2901,15 @@ class WorkflowEngine:
                 "payment_frequency": payment_frequency or "ANNUAL",
                 "deposit_amount": final_deposit,
                 "installments_count": len(installments) if installments else 1,
+                "installments": installments,
                 "bank_name": bank_name,
                 "bank_iban": bank_iban,
                 "bank_beneficiary": bank_beneficiary,
                 "maintenance_terms": maintenance_terms,
+                "utility_terms": utility_terms,
+                "special_conditions": special_conditions or notes,
+                "pre_approval_status": pre_approval_status,
+                "pre_approval_channel": pre_approval_channel,
                 "signed_at": now_dt.isoformat()
             }
         )
@@ -2753,7 +3000,7 @@ class WorkflowEngine:
                 contract_id=linked_contract_id,
                 transaction_type="RENT",
                 deal_value=final_rent,
-                security_deposit=deposit_amt,
+                security_deposit=final_deposit,
                 user_id=effective_user_id
             )
         except Exception as ex_fees:
@@ -2772,6 +3019,7 @@ class WorkflowEngine:
             )
 
         return {
+            "status": "SUCCESS",
             "tenancy_id": tenancy_id,
             "tenancy": {
                 "tenancy_id": tenancy_id,
@@ -2841,9 +3089,49 @@ class WorkflowEngine:
         res_count = await conn.fetchval("SELECT count(*) + 1 FROM reservations")
         res_number = f"RES-{res_count:06d}"
 
+        deal_price = None
+        if opportunity_id:
+            offer_row = await conn.fetchrow(
+                """
+                SELECT offer_amount, installments_schedule FROM offers 
+                WHERE opportunity_id = $1 AND (unit_id = $2 OR unit_id IS NULL) AND status IN ('ACCEPTED', 'SUBMITTED', 'APPROVED')
+                ORDER BY (status = 'ACCEPTED') DESC, submitted_at DESC LIMIT 1
+                """,
+                opportunity_id, unit_id
+            )
+            if offer_row:
+                deal_price = float(offer_row["offer_amount"]) if offer_row["offer_amount"] is not None else None
+                if deposit_amount is None and offer_row["installments_schedule"]:
+                    try:
+                        sched = json.loads(offer_row["installments_schedule"]) if isinstance(offer_row["installments_schedule"], str) else offer_row["installments_schedule"]
+                        for inst in sched:
+                            if inst.get("type") == "DEPOSIT" and float(inst.get("amount") or 0) > 0:
+                                deposit_amount = float(inst["amount"])
+                                break
+                    except Exception:
+                        pass
+
+            if deal_price is None:
+                op_price = await conn.fetchval(
+                    "SELECT offered_price FROM opportunity_units WHERE opportunity_id = $1 AND unit_id = $2 AND offered_price IS NOT NULL",
+                    opportunity_id, unit_id
+                )
+                if op_price is not None:
+                    deal_price = float(op_price)
+
+            if deal_price is None:
+                op_val = await conn.fetchval(
+                    "SELECT expected_value FROM opportunities WHERE opportunity_id = $1 AND expected_value IS NOT NULL",
+                    opportunity_id
+                )
+                if op_val is not None:
+                    deal_price = float(op_val)
+
+        if deal_price is None or deal_price <= 0:
+            deal_price = float(unit["asking_price"] or unit["rent_price"] or 500000.0)
+
         if deposit_amount is None:
-            price = float(unit["asking_price"] or unit["rent_price"] or 500000.0)
-            deposit_amount = round(price * 0.05, 2)
+            deposit_amount = round(deal_price * 0.05, 2)
 
         await conn.execute(
             """
@@ -3196,15 +3484,26 @@ class WorkflowEngine:
         c_number = f"CON-{c_count:06d}"
         contract_id = await get_next_id(conn, "contracts", "con")
 
+        # Inherit structured installments schedule from offer if present
+        offer_sched = None
+        if res.get("opportunity_id"):
+            raw_sched = await conn.fetchval(
+                "SELECT installments_schedule FROM offers WHERE opportunity_id = $1 AND installments_schedule IS NOT NULL ORDER BY submitted_at DESC LIMIT 1",
+                res["opportunity_id"]
+            )
+            if raw_sched:
+                offer_sched = json.dumps(raw_sched, ensure_ascii=False) if isinstance(raw_sched, (list, dict)) else str(raw_sched)
+
         await conn.execute(
             """
             INSERT INTO contracts (
                 contract_id, reservation_id, contract_number, contract_type,
-                start_date, end_date, contract_value, status
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'DRAFT')
+                start_date, end_date, contract_value, status, lead_id, opportunity_id, installments_schedule
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'DRAFT', $8, $9, $10::jsonb)
             """,
             contract_id, reservation_id, c_number, contract_type.upper(),
-            start_date or date.today(), end_date, val
+            start_date or date.today(), end_date, val, res.get("lead_id"), res.get("opportunity_id"),
+            offer_sched
         )
 
         agent_id = user_id or res["assigned_user_id"]
@@ -3412,13 +3711,62 @@ class WorkflowEngine:
             deposit = float(c["deposit_amount"] or 0)
             contract_val = float(c["contract_value"] or 0)
 
-            if deposit > 0:
+            # Deterministic resolution of structured installments schedule (No AI guessing)
+            sched_data = payload.get("installments_schedule")
+            if not sched_data and c.get("installments_schedule"):
+                raw_s = c["installments_schedule"]
+                sched_data = json.loads(raw_s) if isinstance(raw_s, str) else raw_s
+            if not sched_data and c.get("opportunity_id"):
+                raw_s = await conn.fetchval(
+                    "SELECT installments_schedule FROM offers WHERE opportunity_id = $1 AND installments_schedule IS NOT NULL ORDER BY submitted_at DESC LIMIT 1",
+                    c["opportunity_id"]
+                )
+                if raw_s:
+                    sched_data = json.loads(raw_s) if isinstance(raw_s, str) else raw_s
+
+            if sched_data and isinstance(sched_data, list) and len(sched_data) > 0:
+                for inst in sched_data:
+                    inst_amt = float(inst.get("amount") or 0)
+                    if inst_amt <= 0:
+                        continue
+                    inst_type = (inst.get("type") or "").upper()
+                    inst_method = inst.get("method") or ("BANK_TRANSFER" if inst_type == "DEPOSIT" else "CASHIER_CHECK")
+                    inst_name = inst.get("name") or ("العربون المبدئي" if inst_type == "DEPOSIT" else "دفعة مجدولة")
+
+                    pay_id = await get_next_id(conn, "payments", "pay")
+                    p_count = await conn.fetchval("SELECT count(*) + 1 FROM payments")
+                    p_ref = f"PAY-{p_count:06d}"
+
+                    if inst_type == "DEPOSIT":
+                        await conn.execute(
+                            """
+                            INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, paid_at, method, status, notes)
+                            VALUES ($1, $2, $3, CURRENT_DATE, $4, $4, $5, $6, 'PAID', $7)
+                            """,
+                            pay_id, contract_id, p_ref, inst_amt, now_dt, inst_method, inst_name
+                        )
+                    else:
+                        days_after = int(inst.get("days_after") or 0)
+                        timing_type = (inst.get("timing_type") or "").upper()
+                        if timing_type == "DAYS_AFTER" and days_after > 0:
+                            due_dt = date.today() + timedelta(days=days_after)
+                        else:
+                            due_dt = date.today()
+
+                        await conn.execute(
+                            """
+                            INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, method, status, notes)
+                            VALUES ($1, $2, $3, $4, $5, 0, $6, 'DUE', $7)
+                            """,
+                            pay_id, contract_id, p_ref, due_dt, inst_amt, inst_method, inst_name
+                        )
+            elif deposit > 0:
                 pay_id1 = await get_next_id(conn, "payments", "pay")
                 p_count1 = await conn.fetchval("SELECT count(*) + 1 FROM payments")
                 await conn.execute(
                     """
-                    INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, paid_at, method, status)
-                    VALUES ($1, $2, $3, CURRENT_DATE, $4, $4, $5, 'BANK_TRANSFER', 'PAID')
+                    INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, paid_at, method, status, notes)
+                    VALUES ($1, $2, $3, CURRENT_DATE, $4, $4, $5, 'BANK_TRANSFER', 'PAID', 'العربون المبدئي (تثبيت الحجز)')
                     """,
                     pay_id1, contract_id, f"PAY-{p_count1:06d}", deposit, now_dt
                 )
@@ -3428,8 +3776,8 @@ class WorkflowEngine:
                     p_count2 = await conn.fetchval("SELECT count(*) + 1 FROM payments")
                     await conn.execute(
                         """
-                        INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, status)
-                        VALUES ($1, $2, $3, CURRENT_DATE + 30, $4, 0, 'DUE')
+                        INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, status, notes)
+                        VALUES ($1, $2, $3, CURRENT_DATE + 30, $4, 0, 'DUE', 'باقي قيمة العقد')
                         """,
                         pay_id2, contract_id, f"PAY-{p_count2:06d}", remaining
                     )
@@ -3438,8 +3786,8 @@ class WorkflowEngine:
                 p_count1 = await conn.fetchval("SELECT count(*) + 1 FROM payments")
                 await conn.execute(
                     """
-                    INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, status)
-                    VALUES ($1, $2, $3, CURRENT_DATE + 14, $4, 0, 'DUE')
+                    INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, status, notes)
+                    VALUES ($1, $2, $3, CURRENT_DATE + 14, $4, 0, 'DUE', 'إجمالي قيمة العقد')
                     """,
                     pay_id1, contract_id, f"PAY-{p_count1:06d}", contract_val
                 )
@@ -3543,6 +3891,7 @@ class WorkflowEngine:
                 """
             ) or agent_id
 
+            reconcile_task_title = f"العقد — المطابقة المالية وتسوية جدول الدفعات (عقد {c['contract_number']})"
             await WorkflowEngine.spawn_task_from_template(
                 conn=conn,
                 template_id="TASK_CONTRACT_RECONCILIATION",
@@ -3552,6 +3901,7 @@ class WorkflowEngine:
                 assigned_user_id=finance_user_id,
                 priority="HIGH",
                 custom_due_at=now_dt + timedelta(hours=48),
+                custom_title=reconcile_task_title,
                 parent_task_id=parent_task_id
             )
 
@@ -3588,6 +3938,7 @@ class WorkflowEngine:
             db_handover = await WorkflowEngine.resolve_next_task_template(conn, "TASK_CONTRACT_SIGNATURE", outcome="SIGNED")
             handover_tmpl = db_handover or "TASK_CONTRACT_HANDOVER"
             if handover_tmpl:
+                handover_task_title = f"العقد — الفحص الفني وتسليم الوحدة للعميل (عقد {c['contract_number']})"
                 next_task, _ = await WorkflowEngine.spawn_task_from_template(
                     conn=conn,
                     template_id=handover_tmpl,
@@ -3597,6 +3948,7 @@ class WorkflowEngine:
                     assigned_user_id=pm_user_id,
                     priority="NORMAL",
                     custom_due_at=now_dt + timedelta(hours=72),
+                    custom_title=handover_task_title,
                     parent_task_id=parent_task_id
                 )
 
@@ -4470,8 +4822,8 @@ class WorkflowEngine:
             now_dt, outcome, task_id
         )
 
-        # 2. Stage 2 Special Handling: TASK_LEAD_QUALIFY & Streamlined Sales Contact & Followup
-        if lead_id and tmpl_id in ("TASK_LEAD_QUALIFY", "TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY"):
+        # 2. Stage 2 Special Handling: TASK_LEAD_QUALIFY & Streamlined Contact & Followup (Sales, Rent, Invest)
+        if lead_id and tmpl_id in ("TASK_LEAD_QUALIFY", "TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY"):
             # Ensure Speed-to-Lead SLA timestamp is permanently locked on contact attempt
             await conn.execute(
                 "UPDATE leads SET first_contact_at = COALESCE(first_contact_at, $1), updated_at = NOW() WHERE lead_id = $2",
@@ -4488,6 +4840,17 @@ class WorkflowEngine:
                     budget_max=q_data.get("budget_max"),
                     preferred_property_type_id=q_data.get("preferred_property_type_id"),
                     preferred_city_id=q_data.get("preferred_city_id"),
+                    inquiry_type=q_data.get("inquiry_type"),
+                    priority=q_data.get("priority"),
+                    bedrooms_min=q_data.get("bedrooms_min"),
+                    area_min_sqm=q_data.get("area_min_sqm"),
+                    project_id=q_data.get("project_id"),
+                    building_id=q_data.get("building_id"),
+                    floor_no=q_data.get("floor_no"),
+                    total_floors=q_data.get("total_floors"),
+                    bathrooms_min=q_data.get("bathrooms_min"),
+                    parking_spaces=q_data.get("parking_spaces"),
+                    orientation=q_data.get("orientation"),
                     notes=notes,
                     parent_task_id=task_id
                 )
@@ -4507,7 +4870,7 @@ class WorkflowEngine:
                     "UPDATE opportunities SET stage = 'LOST', updated_at = NOW() WHERE lead_id = $1 AND stage NOT IN ('WON', 'LOST')",
                     lead_id
                 )
-                act_tmpl = "ACT_LEAD_FIRST_CONTACT" if tmpl_id == "TASK_SALES_LEAD_CONTACT_QUALIFY" else ("ACT_LEAD_FOLLOWUP" if tmpl_id == "TASK_LEAD_FOLLOWUP_QUALIFY" else "ACT_LEAD_QUALIFIED")
+                act_tmpl = "ACT_LEAD_FIRST_CONTACT" if tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY") else ("ACT_LEAD_FOLLOWUP" if tmpl_id in ("TASK_LEAD_FOLLOWUP_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY") else "ACT_LEAD_QUALIFIED")
                 activity = await WorkflowEngine.record_activity_from_template(
                     conn=conn,
                     template_id=act_tmpl,
@@ -4531,7 +4894,12 @@ class WorkflowEngine:
                 next_retries = curr_retries + 1
                 if next_retries < 3:
                     followup_due = now_dt + timedelta(hours=3)
-                    target_followup_tmpl = "TASK_LEAD_FOLLOWUP_QUALIFY" if tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY") else "TASK_LEAD_FOLLOWUP"
+                    if tmpl_id in ("TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY"):
+                        target_followup_tmpl = "TASK_INVEST_FOLLOWUP_QUALIFY"
+                    elif tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY"):
+                        target_followup_tmpl = "TASK_LEAD_FOLLOWUP_QUALIFY"
+                    else:
+                        target_followup_tmpl = "TASK_LEAD_FOLLOWUP"
                     followup_task, _ = await WorkflowEngine.spawn_task_from_template(
                         conn=conn,
                         template_id=target_followup_tmpl,
@@ -4545,7 +4913,7 @@ class WorkflowEngine:
                     if followup_task:
                         await conn.execute("UPDATE tasks SET retry_count = $1 WHERE task_id = $2", next_retries, followup_task["task_id"])
                         followup_task["retry_count"] = next_retries
-                    act_tmpl = "ACT_LEAD_FIRST_CONTACT" if tmpl_id == "TASK_SALES_LEAD_CONTACT_QUALIFY" else "ACT_LEAD_FOLLOWUP"
+                    act_tmpl = "ACT_LEAD_FIRST_CONTACT" if tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY") else "ACT_LEAD_FOLLOWUP"
                     activity = await WorkflowEngine.record_activity_from_template(
                         conn=conn,
                         template_id=act_tmpl,
@@ -4569,7 +4937,7 @@ class WorkflowEngine:
                         "UPDATE leads SET status = 'UNREACHABLE', updated_at = NOW() WHERE lead_id = $1",
                         lead_id
                     )
-                    act_tmpl = "ACT_LEAD_FIRST_CONTACT" if tmpl_id == "TASK_SALES_LEAD_CONTACT_QUALIFY" else "ACT_LEAD_FOLLOWUP"
+                    act_tmpl = "ACT_LEAD_FIRST_CONTACT" if tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY") else "ACT_LEAD_FOLLOWUP"
                     activity = await WorkflowEngine.record_activity_from_template(
                         conn=conn,
                         template_id=act_tmpl,
@@ -4597,7 +4965,12 @@ class WorkflowEngine:
                     cb_dt = cb_time
                 else:
                     cb_dt = now_dt + timedelta(hours=3)
-                target_followup_tmpl = "TASK_LEAD_FOLLOWUP_QUALIFY" if tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY") else "TASK_LEAD_FOLLOWUP"
+                if tmpl_id in ("TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY"):
+                    target_followup_tmpl = "TASK_INVEST_FOLLOWUP_QUALIFY"
+                elif tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY"):
+                    target_followup_tmpl = "TASK_LEAD_FOLLOWUP_QUALIFY"
+                else:
+                    target_followup_tmpl = "TASK_LEAD_FOLLOWUP"
                 followup_task, _ = await WorkflowEngine.spawn_task_from_template(
                     conn=conn,
                     template_id=target_followup_tmpl,
@@ -4608,7 +4981,7 @@ class WorkflowEngine:
                     priority="HIGH" if outcome == "CALLBACK_REQUESTED" else "NORMAL",
                     parent_task_id=task_id
                 )
-                act_tmpl = "ACT_LEAD_FIRST_CONTACT" if tmpl_id == "TASK_SALES_LEAD_CONTACT_QUALIFY" else "ACT_LEAD_FOLLOWUP"
+                act_tmpl = "ACT_LEAD_FIRST_CONTACT" if tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY") else "ACT_LEAD_FOLLOWUP"
                 activity = await WorkflowEngine.record_activity_from_template(
                     conn=conn,
                     template_id=act_tmpl,
@@ -4640,7 +5013,28 @@ class WorkflowEngine:
             if not opp_id:
                 raise ValueError("No opportunity linked to property matching task.")
 
-            if outcome in ("NONE_FOUND", "REVISE_CRITERIA"):
+            if outcome == "REVISE_CRITERIA":
+                # Option 2 Implementation: Loop back to follow-up and re-qualification
+                inquiry_type = None
+                if lead_id:
+                    inquiry_type = await conn.fetchval("SELECT inquiry_type FROM leads WHERE lead_id = $1", lead_id)
+                if not inquiry_type and opp_id:
+                    inquiry_type = await conn.fetchval("SELECT inquiry_type FROM opportunities WHERE opportunity_id = $1", opp_id)
+
+                target_tmpl = "TASK_INVEST_FOLLOWUP_QUALIFY" if inquiry_type == "INVEST" else "TASK_LEAD_FOLLOWUP_QUALIFY"
+                assigned_user = task.get("assigned_user_id") or user_id
+
+                followup_task, _ = await WorkflowEngine.spawn_task_from_template(
+                    conn=conn,
+                    template_id=target_tmpl,
+                    lead_id=lead_id,
+                    opportunity_id=opp_id,
+                    customer_id=task["customer_id"],
+                    assigned_user_id=assigned_user,
+                    priority="HIGH",
+                    parent_task_id=task_id
+                )
+
                 act_tmpl = "ACT_RENT_PROPERTIES_MATCHED" if tmpl_id == "TASK_RENT_MATCH_PROPERTIES" else "ACT_OPPORTUNITY_PROPERTIES_PRESENTED"
                 activity = await WorkflowEngine.record_activity_from_template(
                     conn=conn,
@@ -4650,8 +5044,8 @@ class WorkflowEngine:
                     lead_id=lead_id,
                     opportunity_id=opp_id,
                     task_id=task_id,
-                    outcome=outcome,
-                    notes=notes or "لم يتم العثور على وحدات شاغرة مطابقة حالياً. سيتم تحديث معايير البحث.",
+                    outcome="REVISE_CRITERIA",
+                    notes=notes or "تم توثيق رغبة العميل في تعديل شروط وميزانية البحث، وتوليد مهمة متابعة وتأهيل لاستيفاء الشروط المحدثة.",
                     completed_at=now_dt
                 )
                 return {
@@ -4659,7 +5053,111 @@ class WorkflowEngine:
                     "status": "COMPLETED",
                     "completed_at": now_dt.isoformat(),
                     "activity": activity,
-                    "business_transition": {"status": "REVISE_CRITERIA"}
+                    "next_action": {"task": followup_task},
+                    "followup_task": followup_task,
+                    "business_transition": {
+                        "status": "REVISE_CRITERIA",
+                        "next_template_id": target_tmpl,
+                        "next_task": followup_task,
+                        "followup_task": followup_task
+                    }
+                }
+
+            if outcome == "NONE_FOUND":
+                # Implementation: Keep deal open on waitlist with 48h recurring reminder pings for agent and manager
+                act_tmpl = "ACT_RENT_PROPERTIES_MATCHED" if tmpl_id == "TASK_RENT_MATCH_PROPERTIES" else "ACT_OPPORTUNITY_PROPERTIES_PRESENTED"
+                activity = await WorkflowEngine.record_activity_from_template(
+                    conn=conn,
+                    template_id=act_tmpl,
+                    user_id=user_id,
+                    customer_id=task["customer_id"],
+                    lead_id=lead_id,
+                    opportunity_id=opp_id,
+                    task_id=task_id,
+                    outcome="NONE_FOUND",
+                    notes=notes or "لا توجد وحدات مطابقة بالمخزون حالياً — تم إبقاء الطلب مفتوحاً في قائمة الانتظار مع تفعيل تذكيرات دورية كل 48 ساعة لمتابعة جديد المخزون.",
+                    completed_at=now_dt
+                )
+
+                assigned_user = task.get("assigned_user_id") or user_id
+                assigned_user_name = await conn.fetchval("SELECT full_name FROM users WHERE user_id = $1", assigned_user) or "الوسيط المسؤول"
+                cust_name = None
+                if task.get("customer_id"):
+                    cust_row = await conn.fetchrow("SELECT first_name, last_name, company_name FROM customers WHERE customer_id = $1", task["customer_id"])
+                    if cust_row:
+                        cust_name = f"{cust_row['first_name'] or ''} {cust_row['last_name'] or ''}".strip() or cust_row["company_name"]
+                if not cust_name and lead_id:
+                    cust_name = await conn.fetchval("""
+                        SELECT COALESCE(c.first_name || ' ' || c.last_name, c.company_name)
+                        FROM leads l
+                        JOIN customers c ON l.customer_id = c.customer_id
+                        WHERE l.lead_id = $1
+                    """, lead_id)
+                cust_name = cust_name or "العميل"
+
+                agent_branch = await conn.fetchval("SELECT branch_id FROM users WHERE user_id = $1", assigned_user)
+                manager_row = await conn.fetchrow("""
+                    SELECT u.user_id, u.full_name FROM users u
+                    JOIN user_roles ur ON u.user_id = ur.user_id
+                    JOIN roles r ON ur.role_id = r.role_id
+                    WHERE (u.branch_id = $1 OR u.branch_id IS NULL)
+                      AND r.role_code IN ('BRANCH_MANAGER', 'SALES_MANAGER', 'GENERAL_MANAGER', 'SYS_ADMIN')
+                      AND u.user_id != $2
+                    ORDER BY u.created_at ASC
+                    LIMIT 1
+                """, agent_branch, assigned_user)
+                manager_user_id = manager_row["user_id"] if manager_row else None
+                cc_ids = [manager_user_id] if manager_user_id else []
+
+                ping_id = f"PNG-{now_dt.strftime('%Y%m%d')}-{uuid4().hex[:6].upper()}"
+                ping_msg = f"تذكير نظامي (قائمة الانتظار): طلب العميل {cust_name} (رقم {lead_id or opp_id}) في قائمة الانتظار لعدم توفر وحدات مطابقة بالمخزون حالياً. سيتم التذكير دورياً كل 48 ساعة لمتابعة جديد المخزون وإنشاء مهمة المسار عند توفر الوحدة المطلوبة."
+                snapshot = {
+                    "rowId": lead_id or opp_id,
+                    "title": f"قائمة انتظار المخزون: {cust_name}",
+                    "customer": cust_name,
+                    "assignedUser": assigned_user_name,
+                    "waitlist_active": True,
+                    "activated_at": now_dt.isoformat(),
+                    "last_reminder_at": now_dt.isoformat(),
+                    "cc_manager_ids": cc_ids
+                }
+                await conn.execute("""
+                    INSERT INTO internal_task_pings (
+                        ping_id, sender_user_id, sender_name, recipient_role,
+                        recipient_user_id, recipient_name, context_type, context_id,
+                        context_snapshot, message_text, urgency_level, is_read,
+                        is_archived, archived_at, created_at
+                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE, FALSE, NULL, $12)
+                """, ping_id, user_id, "نظام المطابقة الآلية", "SALES_AGENT",
+                    assigned_user, assigned_user_name, "LEAD" if lead_id else "OPPORTUNITY",
+                    lead_id or opp_id, json.dumps(snapshot), ping_msg,
+                    "NORMAL", now_dt)
+
+                if manager_user_id:
+                    cc_ping_id = f"PNG-{now_dt.strftime('%Y%m%d')}-{uuid4().hex[:6].upper()}"
+                    await conn.execute("""
+                        INSERT INTO internal_task_pings (
+                            ping_id, sender_user_id, sender_name, recipient_role,
+                            recipient_user_id, recipient_name, context_type, context_id,
+                            context_snapshot, message_text, urgency_level, is_read,
+                            is_archived, archived_at, created_at
+                        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE, FALSE, NULL, $12)
+                    """, cc_ping_id, user_id, "نظام المطابقة الآلية", "DIRECT_MANAGER",
+                        manager_user_id, manager_row["full_name"], "LEAD" if lead_id else "OPPORTUNITY",
+                        lead_id or opp_id, json.dumps(snapshot),
+                        f"نسخة للمدير المباشر — {ping_msg}", "NORMAL", now_dt)
+
+                return {
+                    "task_id": task_id,
+                    "status": "COMPLETED",
+                    "completed_at": now_dt.isoformat(),
+                    "activity": activity,
+                    "business_transition": {
+                        "status": "NONE_FOUND",
+                        "waitlist_active": True,
+                        "reminder_ping_id": ping_id,
+                        "next_reminder_in_hours": 48
+                    }
                 }
 
             pres_res = await WorkflowEngine.present_opportunity_properties(
@@ -4701,6 +5199,99 @@ class WorkflowEngine:
                     "viewing_id": res.get("viewing_id"),
                     "new_stage": res.get("new_stage"),
                     "next_action": res.get("next_action")
+                }
+
+            # If outcome is RESCHEDULED:
+            if outcome in ("RESCHEDULED", "RESCHEDULE"):
+                await conn.execute(
+                    "UPDATE tasks SET status = 'COMPLETED', completed_at = $1 WHERE task_id = $2 AND status != 'COMPLETED'",
+                    now_dt, task_id
+                )
+                is_invest = False
+                if lead_id:
+                    inq = await conn.fetchval("SELECT inquiry_type FROM leads WHERE lead_id = $1", lead_id)
+                    is_invest = (inq or "").upper() in ("INVEST", "INVESTMENT")
+                elif task["opportunity_id"]:
+                    inq = await conn.fetchval(
+                        "SELECT l.inquiry_type FROM opportunities o JOIN leads l ON o.lead_id = l.lead_id WHERE o.opportunity_id = $1",
+                        task["opportunity_id"]
+                    )
+                    is_invest = (inq or "").upper() in ("INVEST", "INVESTMENT")
+
+                sched_act_tmpl = "ACT_INVEST_INSPECTION_SCHEDULED" if is_invest else "ACT_VIEWING_SCHEDULED"
+                activity = await WorkflowEngine.record_activity_from_template(
+                    conn=conn,
+                    template_id=sched_act_tmpl,
+                    user_id=task["assigned_user_id"] or user_id,
+                    customer_id=task["customer_id"],
+                    lead_id=lead_id,
+                    opportunity_id=task["opportunity_id"],
+                    task_id=task_id,
+                    outcome="RESCHEDULED",
+                    notes=notes or "تعذر التنسيق لتأكيد موعد المعاينة، وتم إنشاء مهمة لإعادة جدولة موعد الزيارة.",
+                    completed_at=now_dt
+                )
+
+                db_next_tmpl = await WorkflowEngine.resolve_next_task_template(conn, tmpl_id, outcome="RESCHEDULED")
+                resched_tmpl = db_next_tmpl or "TASK_VIEWING_RESCHEDULE"
+
+                next_task, _ = await WorkflowEngine.spawn_task_from_template(
+                    conn=conn,
+                    template_id=resched_tmpl,
+                    lead_id=lead_id,
+                    opportunity_id=task["opportunity_id"],
+                    customer_id=task["customer_id"],
+                    assigned_user_id=task["assigned_user_id"] or user_id,
+                    priority="HIGH",
+                    parent_task_id=task_id
+                )
+
+                return {
+                    "task_id": task_id,
+                    "status": "COMPLETED",
+                    "completed_at": now_dt.isoformat(),
+                    "activity": activity,
+                    "next_task": next_task,
+                    "rescheduled_task": next_task,
+                    "outcome": "RESCHEDULED"
+                }
+
+            # If outcome is CANCELLED:
+            if outcome == "CANCELLED":
+                await conn.execute(
+                    "UPDATE tasks SET status = 'COMPLETED', completed_at = $1 WHERE task_id = $2 AND status != 'COMPLETED'",
+                    now_dt, task_id
+                )
+                is_invest = False
+                if lead_id:
+                    inq = await conn.fetchval("SELECT inquiry_type FROM leads WHERE lead_id = $1", lead_id)
+                    is_invest = (inq or "").upper() in ("INVEST", "INVESTMENT")
+                elif task["opportunity_id"]:
+                    inq = await conn.fetchval(
+                        "SELECT l.inquiry_type FROM opportunities o JOIN leads l ON o.lead_id = l.lead_id WHERE o.opportunity_id = $1",
+                        task["opportunity_id"]
+                    )
+                    is_invest = (inq or "").upper() in ("INVEST", "INVESTMENT")
+
+                sched_act_tmpl = "ACT_INVEST_INSPECTION_SCHEDULED" if is_invest else "ACT_VIEWING_SCHEDULED"
+                activity = await WorkflowEngine.record_activity_from_template(
+                    conn=conn,
+                    template_id=sched_act_tmpl,
+                    user_id=task["assigned_user_id"] or user_id,
+                    customer_id=task["customer_id"],
+                    lead_id=lead_id,
+                    opportunity_id=task["opportunity_id"],
+                    task_id=task_id,
+                    outcome="CANCELLED",
+                    notes=notes or "تم إلغاء موعد المعاينة من طرف العميل.",
+                    completed_at=now_dt
+                )
+                return {
+                    "task_id": task_id,
+                    "status": "COMPLETED",
+                    "completed_at": now_dt.isoformat(),
+                    "activity": activity,
+                    "outcome": "CANCELLED"
                 }
 
             unit_id = v_data.get("unit_id")
@@ -4839,6 +5430,15 @@ class WorkflowEngine:
             if not offer_amt or offer_amt <= 0:
                 offer_amt = 500000.0
 
+            force_approval = (outcome == "REQUIRES_APPROVAL")
+            c_types = v_data.get("concession_types")
+            c_details = v_data.get("concessions_details")
+            c_just = v_data.get("approval_justification")
+            c_sched = v_data.get("installments_schedule")
+            c_dep_days = v_data.get("deposit_extension_days")
+            c_comm_rate = v_data.get("proposed_commission_rate")
+            c_comm_amt = v_data.get("proposed_commission_amount")
+
             try:
                 res = await WorkflowEngine.submit_commercial_offer(
                     conn=conn,
@@ -4848,7 +5448,15 @@ class WorkflowEngine:
                     valid_until=v_data.get("valid_until"),
                     user_id=user_id,
                     notes=notes,
-                    parent_task_id=task_id
+                    parent_task_id=task_id,
+                    force_manager_approval=force_approval,
+                    concession_types=c_types,
+                    concessions_details=c_details,
+                    approval_justification=c_just,
+                    installments_schedule=c_sched,
+                    deposit_extension_days=c_dep_days,
+                    proposed_commission_rate=c_comm_rate,
+                    proposed_commission_amount=c_comm_amt
                 )
             except Exception:
                 await conn.execute(
@@ -5102,7 +5710,8 @@ class WorkflowEngine:
 
             norm_outcome = outcome.strip().upper()
             if norm_outcome in ("DEPOSIT_VERIFIED", "VERIFIED", "PAID"):
-                amt = float(v_data.get("amount_received") or v_data.get("deposit_amount") or 25000.0)
+                res_dep = await conn.fetchval("SELECT deposit_amount FROM reservations WHERE reservation_id = $1", res_id)
+                amt = float(v_data.get("amount_received") or v_data.get("deposit_amount") or res_dep or 25000.0)
                 method = v_data.get("payment_method") or "BANK_TRANSFER"
                 ref = v_data.get("payment_reference") or "DEP-VERIFIED"
                 res = await WorkflowEngine.verify_reservation_deposit(
@@ -5594,6 +6203,12 @@ class WorkflowEngine:
                 m_terms = v_data.get("maintenance_terms")
                 ejar_num = v_data.get("ejar_contract_number") or c_num
                 rent_notes = v_data.get("notes") or notes
+                c_type = v_data.get("contract_type") or "RESIDENTIAL"
+                c_installments = v_data.get("custom_installments")
+                u_terms = v_data.get("utility_terms")
+                sp_conds = v_data.get("special_conditions")
+                pre_app_status = v_data.get("pre_approval_status")
+                pre_app_channel = v_data.get("pre_approval_channel")
 
                 res = await WorkflowEngine.execute_tenancy_agreement(
                     conn=conn,
@@ -5617,7 +6232,13 @@ class WorkflowEngine:
                     bank_iban=b_iban,
                     bank_beneficiary=b_beneficiary,
                     maintenance_terms=m_terms,
-                    ejar_contract_number=ejar_num
+                    ejar_contract_number=ejar_num,
+                    contract_type=c_type,
+                    custom_installments=c_installments,
+                    utility_terms=u_terms,
+                    special_conditions=sp_conds,
+                    pre_approval_status=pre_app_status,
+                    pre_approval_channel=pre_app_channel
                 )
                 return {
                     "task_id": task_id,
@@ -5629,7 +6250,7 @@ class WorkflowEngine:
             elif norm_outcome in ("REJECTED", "TERMS_REJECTED", "CANCELLED"):
                 match_task, _ = await WorkflowEngine.spawn_task_from_template(
                     conn=conn,
-                    template_id="TASK_RENT_MATCH_PROPERTIES",
+                    template_id="TASK_MATCH_PROPERTIES",
                     lead_id=lead_id,
                     opportunity_id=task["opportunity_id"],
                     customer_id=task["customer_id"],
@@ -7412,9 +8033,9 @@ class WorkflowEngine:
             act_template_id = "ACT_CONTRACT_SIGNED"
         elif tmpl_id in ("TASK_CONTRACT_DRAFT", "TASK_CONTRACT_INTERNAL_REVIEW"):
             act_template_id = "ACT_CONTRACT_DRAFT_CREATED"
-        elif tmpl_id in ("TASK_LEAD_FIRST_CONTACT", "TASK_RENT_LEAD_FIRST_CONTACT", "TASK_INVEST_LEAD_FIRST_CONTACT", "TASK_SALES_LEAD_CONTACT_QUALIFY"):
+        elif tmpl_id in ("TASK_LEAD_FIRST_CONTACT", "TASK_RENT_LEAD_FIRST_CONTACT", "TASK_INVEST_LEAD_FIRST_CONTACT", "TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY"):
             act_template_id = "ACT_LEAD_FIRST_CONTACT"
-        elif tmpl_id in ("TASK_LEAD_FOLLOWUP", "TASK_LEAD_FOLLOWUP_QUALIFY"):
+        elif tmpl_id in ("TASK_LEAD_FOLLOWUP", "TASK_LEAD_FOLLOWUP_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY"):
             act_template_id = "ACT_LEAD_FOLLOWUP"
         elif tmpl_id == "TASK_LEAD_QUALIFY":
             act_template_id = "ACT_LEAD_QUALIFIED"
@@ -7480,6 +8101,17 @@ class WorkflowEngine:
                         budget_max=q_data.get("budget_max"),
                         preferred_property_type_id=q_data.get("preferred_property_type_id"),
                         preferred_city_id=q_data.get("preferred_city_id"),
+                        inquiry_type=q_data.get("inquiry_type"),
+                        priority=q_data.get("priority"),
+                        bedrooms_min=q_data.get("bedrooms_min"),
+                        area_min_sqm=q_data.get("area_min_sqm"),
+                        project_id=q_data.get("project_id"),
+                        building_id=q_data.get("building_id"),
+                        floor_no=q_data.get("floor_no"),
+                        total_floors=q_data.get("total_floors"),
+                        bathrooms_min=q_data.get("bathrooms_min"),
+                        parking_spaces=q_data.get("parking_spaces"),
+                        orientation=q_data.get("orientation"),
                         notes=notes,
                         parent_task_id=task_id
                     )
@@ -7614,7 +8246,9 @@ class WorkflowEngine:
         is_first_contact_or_followup = tmpl_id in (
             "TASK_LEAD_FIRST_CONTACT", "TASK_RENT_LEAD_FIRST_CONTACT",
             "TASK_INVEST_LEAD_FIRST_CONTACT", "TASK_LEAD_FOLLOWUP",
-            "TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY"
+            "TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY",
+            "TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY",
+            "TASK_INVEST_FOLLOWUP_QUALIFY"
         )
         is_terminal_transition = bool(business_transition and (
             business_transition.get("max_retries_exceeded") or 
@@ -7731,7 +8365,7 @@ class WorkflowEngine:
         viewing_reverted = None
 
         # A) First Contact & Follow-up reversions
-        if tmpl_id in ("TASK_LEAD_FIRST_CONTACT", "TASK_RENT_LEAD_FIRST_CONTACT", "TASK_INVEST_LEAD_FIRST_CONTACT", "TASK_LEAD_FOLLOWUP", "TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY") and lead_id:
+        if tmpl_id in ("TASK_LEAD_FIRST_CONTACT", "TASK_RENT_LEAD_FIRST_CONTACT", "TASK_INVEST_LEAD_FIRST_CONTACT", "TASK_LEAD_FOLLOWUP", "TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY") and lead_id:
             lead = await conn.fetchrow("SELECT status, assigned_user_id FROM leads WHERE lead_id = $1", lead_id)
             if lead and lead["status"] in ("CONTACTED", "UNREACHABLE", "DISQUALIFIED", "QUALIFIED"):
                 prev_lead_status = "ASSIGNED" if lead["assigned_user_id"] else "NEW"
@@ -7740,7 +8374,7 @@ class WorkflowEngine:
                     """
                     SELECT count(*) FROM tasks 
                     WHERE lead_id = $1 AND task_id != $2 
-                      AND template_id IN ('TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_LEAD_FOLLOWUP', 'TASK_SALES_LEAD_CONTACT_QUALIFY', 'TASK_LEAD_FOLLOWUP_QUALIFY')
+                      AND template_id IN ('TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_LEAD_FOLLOWUP', 'TASK_SALES_LEAD_CONTACT_QUALIFY', 'TASK_RENT_LEAD_CONTACT_QUALIFY', 'TASK_INVEST_LEAD_CONTACT_QUALIFY', 'TASK_LEAD_FOLLOWUP_QUALIFY', 'TASK_INVEST_FOLLOWUP_QUALIFY')
                       AND status = 'COMPLETED'
                     """,
                     lead_id, task_id
@@ -7758,7 +8392,7 @@ class WorkflowEngine:
                 lead_reverted = prev_lead_status
 
             # If this consolidated task created an opportunity, clean up or revert it
-            if tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY"):
+            if tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY"):
                 opp = await conn.fetchrow(
                     "SELECT opportunity_id, stage FROM opportunities WHERE lead_id = $1 ORDER BY created_at DESC LIMIT 1",
                     lead_id
@@ -8543,13 +9177,13 @@ class WorkflowEngine:
                        COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
                        owner_c.mobile AS unit_owner_mobile
                 FROM contracts c
-                JOIN reservations r ON c.reservation_id = r.reservation_id
-                LEFT JOIN units u ON r.unit_id = u.unit_id
+                LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+                LEFT JOIN units u ON COALESCE(r.unit_id, (SELECT unit_id FROM leads WHERE lead_id = $2)) = u.unit_id
                 LEFT JOIN customers owner_c ON u.owner_customer_id = owner_c.customer_id
-                WHERE r.opportunity_id = $1
+                WHERE (c.opportunity_id = $1 OR r.opportunity_id = $1 OR ($2::text IS NOT NULL AND c.lead_id = $2))
                 ORDER BY c.signed_at DESC NULLS LAST, c.contract_id DESC
                 """,
-                opportunity_id
+                opportunity_id, lead_id
             )
         elif not lead_id and customer_id:
             reservations = await conn.fetch(
@@ -8586,7 +9220,7 @@ class WorkflowEngine:
         res_list = [dict(r) for r in reservations]
         contract_list = [dict(c) for c in contracts]
 
-        # 6.b Fetch tenancies (rental contracts) scoped to opportunity, lead, or customer
+        # 6.b Fetch tenancies (rental contracts) strictly scoped to lead/opportunity, never broad customer
         tenancies = []
         if lead_id:
             tenancies = await conn.fetch(
@@ -8597,11 +9231,18 @@ class WorkflowEngine:
                 FROM tenancies t
                 JOIN units u ON t.unit_id = u.unit_id
                 LEFT JOIN customers owner_c ON u.owner_customer_id = owner_c.customer_id
-                WHERE t.tenant_customer_id = (SELECT customer_id FROM leads WHERE lead_id = $1)
-                   OR t.unit_id = (SELECT unit_id FROM leads WHERE lead_id = $1)
+                WHERE t.lead_id = $1
+                   OR ($2::text IS NOT NULL AND t.opportunity_id = $2)
+                   OR (t.lead_id IS NULL AND t.opportunity_id IS NULL 
+                       AND t.tenant_customer_id = (SELECT customer_id FROM leads WHERE lead_id = $1)
+                       AND (
+                           t.unit_id = (SELECT unit_id FROM leads WHERE lead_id = $1)
+                           OR ($2::text IS NOT NULL AND t.unit_id IN (SELECT unit_id FROM opportunity_units WHERE opportunity_id = $2))
+                       )
+                   )
                 ORDER BY t.start_date DESC
                 """,
-                lead_id
+                lead_id, opportunity_id
             )
         elif opportunity_id:
             tenancies = await conn.fetch(
@@ -8612,8 +9253,11 @@ class WorkflowEngine:
                 FROM tenancies t
                 JOIN units u ON t.unit_id = u.unit_id
                 LEFT JOIN customers owner_c ON u.owner_customer_id = owner_c.customer_id
-                WHERE t.tenant_customer_id = (SELECT customer_id FROM opportunities WHERE opportunity_id = $1)
-                   OR t.unit_id IN (SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1)
+                WHERE t.opportunity_id = $1
+                   OR (t.lead_id IS NOT NULL AND t.lead_id = (SELECT lead_id FROM opportunities WHERE opportunity_id = $1))
+                   OR (t.opportunity_id IS NULL AND t.lead_id IS NULL 
+                       AND t.tenant_customer_id = (SELECT customer_id FROM opportunities WHERE opportunity_id = $1)
+                       AND t.unit_id IN (SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1))
                 ORDER BY t.start_date DESC
                 """,
                 opportunity_id
@@ -9551,9 +10195,9 @@ class WorkflowEngine:
             if lead_row:
                 inq_type = (lead_row.get("inquiry_type") or "").upper()
                 if inq_type == "RENT":
-                    first_contact_template = "TASK_RENT_LEAD_FIRST_CONTACT"
-                elif inq_type == "INVESTMENT":
-                    first_contact_template = "TASK_INVEST_LEAD_FIRST_CONTACT"
+                    first_contact_template = "TASK_RENT_LEAD_CONTACT_QUALIFY"
+                elif inq_type in ("INVEST", "INVESTMENT"):
+                    first_contact_template = "TASK_INVEST_LEAD_CONTACT_QUALIFY"
             spawned_task, _ = await WorkflowEngine.spawn_task_from_template(
                 conn=conn,
                 template_id=first_contact_template,
@@ -9613,4 +10257,150 @@ class WorkflowEngine:
             "resumed_at": now_dt.isoformat()
         }
 
+    @staticmethod
+    async def check_and_spawn_waitlist_matching_reminders(
+        conn: asyncpg.Connection
+    ) -> List[Dict[str, Any]]:
+        """
+        Scans all active leads / opportunities currently on waitlist (WAITING_INVENTORY).
+        If 48 hours have elapsed since the last reminder ping and no active workflow tasks exist,
+        automatically issues a recurring 48-hour reminder ping to the assigned agent and CC to direct manager.
+        """
+        now_dt = datetime.now(timezone.utc)
+        spawned = []
 
+        # Scan internal_task_pings for records with waitlist_active = true
+        waitlist_rows = await conn.fetch("""
+            SELECT DISTINCT ON (context_id)
+                ping_id, context_type, context_id, recipient_user_id, recipient_name,
+                context_snapshot, created_at
+            FROM internal_task_pings
+            WHERE (context_snapshot->>'waitlist_active')::boolean = true
+            ORDER BY context_id, created_at DESC
+        """)
+
+        for r in waitlist_rows:
+            ctx_id = r["context_id"]
+            ctx_type = r["context_type"]
+            snapshot = r["context_snapshot"] if isinstance(r["context_snapshot"], dict) else {}
+            last_rem_str = snapshot.get("last_reminder_at")
+            last_rem_dt = datetime.fromisoformat(last_rem_str) if last_rem_str else r["created_at"]
+            
+            # Ensure timezone-aware datetime comparison
+            if last_rem_dt.tzinfo is None:
+                last_rem_dt = last_rem_dt.replace(tzinfo=timezone.utc)
+            if (now_dt - last_rem_dt) < timedelta(hours=48):
+                continue
+
+            cust_name = snapshot.get("customer", "العميل")
+            agent_id = None
+            agent_name = None
+            branch_id = None
+
+            if ctx_type == "LEAD":
+                lead_row = await conn.fetchrow("""
+                    SELECT l.lead_id, l.status, l.assigned_user_id,
+                           COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+                           u.full_name AS agent_name, u.branch_id
+                    FROM leads l
+                    LEFT JOIN customers c ON l.customer_id = c.customer_id
+                    JOIN users u ON l.assigned_user_id = u.user_id
+                    WHERE l.lead_id = $1
+                """, ctx_id)
+                if not lead_row or lead_row["status"] in ('CANCELLED', 'LOST', 'DISQUALIFIED', 'WON', 'CONVERTED'):
+                    continue
+                open_tasks = await conn.fetchval("""
+                    SELECT COUNT(*) FROM tasks 
+                    WHERE lead_id = $1 AND status IN ('OPEN', 'PENDING', 'IN_PROGRESS')
+                """, ctx_id)
+                if open_tasks and open_tasks > 0:
+                    continue
+                agent_id = lead_row["assigned_user_id"]
+                agent_name = lead_row["agent_name"] or "الوسيط المسؤول"
+                cust_name = lead_row["customer_name"] or cust_name
+                branch_id = lead_row["branch_id"]
+            else:
+                opp_row = await conn.fetchrow("""
+                    SELECT o.opportunity_id, o.stage, o.status, o.assigned_user_id,
+                           COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+                           u.full_name AS agent_name, u.branch_id
+                    FROM opportunities o
+                    LEFT JOIN customers c ON o.customer_id = c.customer_id
+                    JOIN users u ON o.assigned_user_id = u.user_id
+                    WHERE o.opportunity_id = $1
+                """, ctx_id)
+                if not opp_row or opp_row["status"] in ('CLOSED_WON', 'CLOSED_LOST', 'CANCELLED'):
+                    continue
+                open_tasks = await conn.fetchval("""
+                    SELECT COUNT(*) FROM tasks 
+                    WHERE opportunity_id = $1 AND status IN ('OPEN', 'PENDING', 'IN_PROGRESS')
+                """, ctx_id)
+                if open_tasks and open_tasks > 0:
+                    continue
+                agent_id = opp_row["assigned_user_id"]
+                agent_name = opp_row["agent_name"] or "الوسيط المسؤول"
+                cust_name = opp_row["customer_name"] or cust_name
+                branch_id = opp_row["branch_id"]
+
+            if not agent_id:
+                continue
+
+            manager_row = await conn.fetchrow("""
+                SELECT u.user_id, u.full_name FROM users u
+                JOIN user_roles ur ON u.user_id = ur.user_id
+                JOIN roles r ON ur.role_id = r.role_id
+                WHERE (u.branch_id = $1 OR u.branch_id IS NULL)
+                  AND r.role_code IN ('BRANCH_MANAGER', 'SALES_MANAGER', 'GENERAL_MANAGER', 'SYS_ADMIN')
+                  AND u.user_id != $2
+                ORDER BY u.created_at ASC
+                LIMIT 1
+            """, branch_id, agent_id)
+            manager_id = manager_row["user_id"] if manager_row else None
+            cc_ids = [manager_id] if manager_id else []
+
+            ping_id = f"PNG-{now_dt.strftime('%Y%m%d')}-{uuid4().hex[:6].upper()}"
+            msg = f"تذكير دوري (كل 48 ساعة): مرّ 48 ساعة على طلب العميل {cust_name} (#{ctx_id}) في قائمة الانتظار لعدم توفر وحدات مطابقة. يرجى التحقق من توفر عروض جديدة بالمخزون أو إنشاء مهمة مسار عند توفر الوحدة."
+            new_snapshot = {
+                "rowId": ctx_id,
+                "title": f"تذكير 48 ساعة — قائمة الانتظار: {cust_name}",
+                "customer": cust_name,
+                "assignedUser": agent_name,
+                "waitlist_active": True,
+                "last_reminder_at": now_dt.isoformat(),
+                "cc_manager_ids": cc_ids
+            }
+
+            sender_id = manager_id or agent_id
+            await conn.execute("""
+                INSERT INTO internal_task_pings (
+                    ping_id, sender_user_id, sender_name, recipient_role,
+                    recipient_user_id, recipient_name, context_type, context_id,
+                    context_snapshot, message_text, urgency_level, is_read,
+                    is_archived, archived_at, created_at
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE, FALSE, NULL, $12)
+            """, ping_id, sender_id, "نظام المطابقة الآلية", "SALES_AGENT",
+                agent_id, agent_name, ctx_type,
+                ctx_id, json.dumps(new_snapshot), msg,
+                "NORMAL", now_dt)
+
+            if manager_id:
+                cc_ping_id = f"PNG-{now_dt.strftime('%Y%m%d')}-{uuid4().hex[:6].upper()}"
+                await conn.execute("""
+                    INSERT INTO internal_task_pings (
+                        ping_id, sender_user_id, sender_name, recipient_role,
+                        recipient_user_id, recipient_name, context_type, context_id,
+                        context_snapshot, message_text, urgency_level, is_read,
+                        is_archived, archived_at, created_at
+                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE, FALSE, NULL, $12)
+                """, cc_ping_id, agent_id, "نظام المطابقة الآلية", "DIRECT_MANAGER",
+                    manager_id, manager_row["full_name"], ctx_type,
+                    ctx_id, json.dumps(new_snapshot),
+                    f"نسخة للمدير المباشر — {msg}", "NORMAL", now_dt)
+
+            spawned.append({
+                "ping_id": ping_id,
+                "context_id": ctx_id,
+                "recipient_id": agent_id
+            })
+
+        return spawned

@@ -232,7 +232,7 @@ class TestSituationAndUnblock(unittest.IsolatedAsyncioTestCase):
             res_rent = await WorkflowEngine.unblock_entity_situation(
                 conn=self.conn, lead_id=lead_rent, action="SPAWN_FIRST_CONTACT", user_id=self.agent_id
             )
-            self.assertEqual(res_rent["spawned_task"]["template_id"], "TASK_RENT_LEAD_FIRST_CONTACT")
+            self.assertEqual(res_rent["spawned_task"]["template_id"], "TASK_RENT_LEAD_CONTACT_QUALIFY")
 
             # INVESTMENT Lead
             await self.conn.execute(
@@ -245,7 +245,7 @@ class TestSituationAndUnblock(unittest.IsolatedAsyncioTestCase):
             res_invest = await WorkflowEngine.unblock_entity_situation(
                 conn=self.conn, lead_id=lead_invest, action="SPAWN_FIRST_CONTACT", user_id=self.agent_id
             )
-            self.assertEqual(res_invest["spawned_task"]["template_id"], "TASK_INVEST_LEAD_FIRST_CONTACT")
+            self.assertEqual(res_invest["spawned_task"]["template_id"], "TASK_INVEST_LEAD_CONTACT_QUALIFY")
 
             # BUY Lead
             await self.conn.execute(

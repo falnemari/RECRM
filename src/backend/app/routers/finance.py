@@ -142,8 +142,8 @@ CONTRACT_SELECT_QUERY = """
         ten.maintenance_terms,
         COALESCE(ten.notes, '') AS notes,
         COALESCE(ten.ejar_contract_number, c.contract_number) AS ejar_contract_number,
-        COALESCE(c.opportunity_id, r.opportunity_id, ten.opportunity_id, (SELECT opportunity_id FROM opportunities WHERE customer_id = ten_cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS opportunity_id,
-        COALESCE(c.lead_id, opp_r.lead_id, ten.lead_id, dir_l.lead_id, (SELECT lead_id FROM leads WHERE customer_id = ten_cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS lead_id
+        COALESCE(c.opportunity_id, r.opportunity_id, ten.opportunity_id, (SELECT opportunity_id FROM tasks WHERE (title LIKE '%' || c.contract_number || '%' OR title LIKE '%' || c.contract_id || '%') AND opportunity_id IS NOT NULL LIMIT 1), (SELECT opportunity_id FROM opportunities WHERE customer_id = ten_cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS opportunity_id,
+        COALESCE(c.lead_id, opp_r.lead_id, ten.lead_id, dir_l.lead_id, (SELECT lead_id FROM tasks WHERE (title LIKE '%' || c.contract_number || '%' OR title LIKE '%' || c.contract_id || '%') AND lead_id IS NOT NULL LIMIT 1), (SELECT lead_id FROM leads WHERE customer_id = ten_cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS lead_id
     FROM contracts c
     LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
     LEFT JOIN opportunities opp_r ON COALESCE(c.opportunity_id, r.opportunity_id) = opp_r.opportunity_id
@@ -221,12 +221,12 @@ async def list_contracts(
         p_idx += 1
 
     if lead_id:
-        conditions.append(f"(c.lead_id = ${p_idx} OR opp_r.lead_id = ${p_idx} OR ten.lead_id = ${p_idx} OR dir_l.lead_id = ${p_idx} OR EXISTS (SELECT 1 FROM leads WHERE customer_id = ten_cust.customer_id AND lead_id = ${p_idx}))")
+        conditions.append(f"(c.lead_id = ${p_idx} OR opp_r.lead_id = ${p_idx} OR ten.lead_id = ${p_idx} OR dir_l.lead_id = ${p_idx})")
         params.append(lead_id)
         p_idx += 1
 
     if opportunity_id:
-        conditions.append(f"(c.opportunity_id = ${p_idx} OR r.opportunity_id = ${p_idx} OR ten.opportunity_id = ${p_idx} OR EXISTS (SELECT 1 FROM opportunities WHERE customer_id = ten_cust.customer_id AND opportunity_id = ${p_idx}))")
+        conditions.append(f"(c.opportunity_id = ${p_idx} OR r.opportunity_id = ${p_idx} OR ten.opportunity_id = ${p_idx})")
         params.append(opportunity_id)
         p_idx += 1
 
@@ -238,6 +238,9 @@ async def list_contracts(
             OR c.opportunity_id ILIKE ${p_idx}
             OR r.opportunity_id ILIKE ${p_idx}
             OR opp_r.lead_id ILIKE ${p_idx}
+            OR ten.lead_id ILIKE ${p_idx}
+            OR ten.opportunity_id ILIKE ${p_idx}
+            OR dir_l.lead_id ILIKE ${p_idx}
             OR cust.first_name ILIKE ${p_idx} 
             OR cust.last_name ILIKE ${p_idx} 
             OR cust.company_name ILIKE ${p_idx} 
@@ -373,17 +376,27 @@ async def get_contract_detail(
 
 @router.post("/contracts", response_model=ResponseEnvelope[ContractOut], status_code=status.HTTP_201_CREATED)
 async def create_contract(payload: ContractCreate, conn: asyncpg.Connection = Depends(get_db)):
+    res_lead = None
+    res_opp = None
+    if payload.reservation_id:
+        r_info = await conn.fetchrow("SELECT r.opportunity_id, o.lead_id FROM reservations r LEFT JOIN opportunities o ON r.opportunity_id = o.opportunity_id WHERE r.reservation_id = $1", payload.reservation_id)
+        if r_info:
+            res_opp = r_info["opportunity_id"]
+            res_lead = r_info["lead_id"]
+
     contract_id = await conn.fetchval(
         """
         INSERT INTO contracts (
             reservation_id, contract_number, contract_type,
-            start_date, end_date, contract_value, signed_at, status
+            start_date, end_date, contract_value, signed_at, status,
+            lead_id, opportunity_id
         ) VALUES (
-            $1, $2, $3, $4, $5, $6, now(), $7
+            $1, $2, $3, $4, $5, $6, now(), $7, $8, $9
         ) RETURNING contract_id
         """,
         payload.reservation_id, payload.contract_number, payload.contract_type.upper(),
-        payload.start_date, payload.end_date, payload.contract_value, payload.status.upper()
+        payload.start_date, payload.end_date, payload.contract_value, payload.status.upper(),
+        res_lead, res_opp
     )
 
     row = await conn.fetchrow(f"{CONTRACT_SELECT_QUERY} WHERE c.contract_id = $1", contract_id)
@@ -490,18 +503,22 @@ async def convert_reservation_to_contract(
         next_num = await conn.fetchval("SELECT count(*) + 1 FROM contracts")
         contract_number = payload.contract_number or f"CON-{next_num:06d}"
 
+        res_lead_id = await conn.fetchval("SELECT lead_id FROM opportunities WHERE opportunity_id = $1", res["opportunity_id"]) if res["opportunity_id"] else None
+
         # 4. Insert contract
         contract_id = await conn.fetchval(
             """
             INSERT INTO contracts (
                 reservation_id, contract_number, contract_type,
-                start_date, end_date, contract_value, signed_at, status
+                start_date, end_date, contract_value, signed_at, status,
+                lead_id, opportunity_id
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, now(), 'SIGNED'
+                $1, $2, $3, $4, $5, $6, now(), 'SIGNED', $7, $8
             ) RETURNING contract_id
             """,
             reservation_id, contract_number, payload.contract_type.upper(),
-            payload.start_date or date.today(), payload.end_date, contract_val
+            payload.start_date or date.today(), payload.end_date, contract_val,
+            res_lead_id, res["opportunity_id"]
         )
 
         # 5. Mark reservation as CONVERTED
@@ -669,7 +686,7 @@ async def list_payments(
                 CAST(p.amount_due AS FLOAT) AS amount_due,
                 CAST(p.amount_paid AS FLOAT) AS amount_paid,
                 CAST(p.amount_due - p.amount_paid AS FLOAT) AS remaining_balance,
-                p.paid_at, p.method, p.status,
+                p.paid_at, p.method, p.status, p.notes,
                 c.contract_number,
                 c.status AS contract_status,
                 COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
@@ -695,6 +712,7 @@ async def list_payments(
                 rc.paid_at,
                 'RENT_INSTALLMENT' AS method,
                 rc.status,
+                CAST(NULL AS text) AS notes,
                 ten.contract_number,
                 ten.status AS contract_status,
                 COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
@@ -718,7 +736,7 @@ async def list_payments(
         SELECT 
             p.payment_id, p.contract_id, p.payment_reference, p.due_date,
             p.amount_due, p.amount_paid, p.remaining_balance,
-            p.paid_at, p.method, p.status,
+            p.paid_at, p.method, p.status, p.notes,
             p.contract_number, p.contract_status,
             p.customer_name, p.unit_number,
             p.lead_id, p.opportunity_id
@@ -836,9 +854,39 @@ async def get_payment_html(
     conn: asyncpg.Connection = Depends(get_db)
 ):
     await verify_finance_access(conn, x_user_id)
-    # Check rent_collections first if starts with rent_collection
-    row = None
-    if payment_id.startswith("rent_collection-"):
+    # Check payments table first
+    row = await conn.fetchrow(
+        """
+        SELECT 
+            p.payment_id,
+            p.payment_reference,
+            CAST(p.amount_due AS FLOAT) AS amount_due,
+            CAST(p.amount_paid AS FLOAT) AS amount_paid,
+            CAST(p.amount_due - p.amount_paid AS FLOAT) AS remaining_balance,
+            p.due_date,
+            p.paid_at,
+            p.status,
+            p.method,
+            c.contract_number,
+            COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+            u.unit_number,
+            'مصرف الراجحي' AS bank_name,
+            'SA0380000000608010167890' AS bank_iban,
+            COALESCE(p.notes, 'دفعة تعاقدية مبيعات') AS installment_label
+        FROM payments p
+        LEFT JOIN contracts c ON p.contract_id = c.contract_id
+        LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+        LEFT JOIN opportunities opp ON (r.opportunity_id = opp.opportunity_id OR c.opportunity_id = opp.opportunity_id)
+        LEFT JOIN leads l ON (c.lead_id = l.lead_id OR opp.lead_id = l.lead_id)
+        LEFT JOIN customers cust ON cust.customer_id = COALESCE(r.customer_id, opp.customer_id, l.customer_id)
+        LEFT JOIN units u ON u.unit_id = COALESCE(r.unit_id, l.unit_id)
+        WHERE p.payment_id = $1 OR p.payment_reference = $1
+        """,
+        payment_id
+    )
+
+    # If not found, check rent_collections
+    if not row:
         row = await conn.fetchrow(
             """
             SELECT 
@@ -854,42 +902,14 @@ async def get_payment_html(
                 ten.contract_number,
                 COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
                 u.unit_number,
-                ten.bank_name,
-                ten.bank_iban,
+                COALESCE(ten.bank_name, 'مصرف الراجحي') AS bank_name,
+                COALESCE(ten.bank_iban, 'SA0380000000608010167890') AS bank_iban,
                 'دفعة إيجار تعاقدية' AS installment_label
             FROM rent_collections rc
             JOIN tenancies ten ON rc.tenancy_id = ten.tenancy_id
             LEFT JOIN customers cust ON ten.tenant_customer_id = cust.customer_id
             LEFT JOIN units u ON ten.unit_id = u.unit_id
             WHERE rc.rent_collection_id = $1
-            """,
-            payment_id
-        )
-    if not row:
-        row = await conn.fetchrow(
-            """
-            SELECT 
-                p.payment_id,
-                p.payment_reference,
-                CAST(p.amount_due AS FLOAT) AS amount_due,
-                CAST(p.amount_paid AS FLOAT) AS amount_paid,
-                CAST(p.amount_due - p.amount_paid AS FLOAT) AS remaining_balance,
-                p.due_date,
-                p.paid_at,
-                p.status,
-                p.method,
-                c.contract_number,
-                COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
-                u.unit_number,
-                c.bank_name,
-                c.bank_iban,
-                'دفعة تعاقدية مبيعات' AS installment_label
-            FROM payments p
-            LEFT JOIN contracts c ON p.contract_id = c.contract_id
-            LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
-            LEFT JOIN customers cust ON r.customer_id = cust.customer_id
-            LEFT JOIN units u ON r.unit_id = u.unit_id
-            WHERE p.payment_id = $1
             """,
             payment_id
         )
@@ -953,12 +973,12 @@ async def list_commissions(
         p_idx += 1
 
     if lead_id:
-        conditions.append(f"(con.lead_id = ${p_idx} OR opp_con.lead_id = ${p_idx} OR ten.lead_id = ${p_idx} OR EXISTS (SELECT 1 FROM leads WHERE customer_id = cust.customer_id AND lead_id = ${p_idx}))")
+        conditions.append(f"(con.lead_id = ${p_idx} OR opp_con.lead_id = ${p_idx} OR ten.lead_id = ${p_idx})")
         params.append(lead_id)
         p_idx += 1
 
     if opportunity_id:
-        conditions.append(f"(con.opportunity_id = ${p_idx} OR r.opportunity_id = ${p_idx} OR ten.opportunity_id = ${p_idx} OR EXISTS (SELECT 1 FROM opportunities WHERE customer_id = cust.customer_id AND opportunity_id = ${p_idx}))")
+        conditions.append(f"(con.opportunity_id = ${p_idx} OR r.opportunity_id = ${p_idx} OR ten.opportunity_id = ${p_idx})")
         params.append(opportunity_id)
         p_idx += 1
 
@@ -972,6 +992,8 @@ async def list_commissions(
             con.opportunity_id ILIKE ${p_idx} OR
             r.opportunity_id ILIKE ${p_idx} OR
             opp_con.lead_id ILIKE ${p_idx} OR
+            ten.lead_id ILIKE ${p_idx} OR
+            ten.opportunity_id ILIKE ${p_idx} OR
             cust.first_name ILIKE ${p_idx} OR
             cust.last_name ILIKE ${p_idx} OR
             cust.company_name ILIKE ${p_idx} OR
@@ -1015,8 +1037,8 @@ async def list_commissions(
             con.status AS contract_status,
             COALESCE(NULLIF(TRIM(cust.first_name || ' ' || cust.last_name), ''), cust.company_name, NULLIF(TRIM(opp_cust.first_name || ' ' || opp_cust.last_name), ''), opp_cust.company_name, NULLIF(TRIM(dir_l_cust.first_name || ' ' || dir_l_cust.last_name), ''), dir_l_cust.company_name) AS customer_name,
             COALESCE(un.unit_number, opp_u.unit_number, dir_l_u.unit_number) AS unit_number,
-            COALESCE(con.lead_id, opp_con.lead_id, ten.lead_id, dir_l.lead_id, (SELECT lead_id FROM leads WHERE customer_id = cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS lead_id,
-            COALESCE(con.opportunity_id, r.opportunity_id, ten.opportunity_id, (SELECT opportunity_id FROM opportunities WHERE customer_id = cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS opportunity_id
+            COALESCE(con.lead_id, opp_con.lead_id, ten.lead_id, dir_l.lead_id, (SELECT lead_id FROM tasks WHERE (title LIKE '%' || con.contract_number || '%' OR title LIKE '%' || con.contract_id || '%') AND lead_id IS NOT NULL LIMIT 1), (SELECT lead_id FROM leads WHERE customer_id = cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS lead_id,
+            COALESCE(con.opportunity_id, r.opportunity_id, ten.opportunity_id, (SELECT opportunity_id FROM tasks WHERE (title LIKE '%' || con.contract_number || '%' OR title LIKE '%' || con.contract_id || '%') AND opportunity_id IS NOT NULL LIMIT 1), (SELECT opportunity_id FROM opportunities WHERE customer_id = cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS opportunity_id
         FROM commissions c
         LEFT JOIN users u ON c.user_id = u.user_id
         LEFT JOIN contracts con ON c.contract_id = con.contract_id

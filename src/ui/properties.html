@@ -3856,9 +3856,19 @@
                 document.getElementById('det-area').textContent = u.area_sqm ? `${u.area_sqm} ${t.lbl_sqm}` : '--';
                 
                 // Floor Number
-                document.getElementById('det-floor').textContent = u.floor_no != null 
-                    ? (hasBuilding && u.building_floors_count ? `${u.floor_no} (${isAr ? `من إجمالي ${u.building_floors_count} طوابق بالمبنى` : `of ${u.building_floors_count} in building`})` : u.floor_no)
-                    : (hasBuilding ? (isAr ? 'غير محدد' : '--') : (isAr ? 'غير مطلوب للعقار المستقل' : 'N/A (Standalone)'));
+                const isDetLand = (u.property_type_name_en || '').toUpperCase().includes('LAND') || (u.property_type_name_ar || '').includes('أرض');
+                let detFloorDisplay = '--';
+                if (isDetLand) {
+                    detFloorDisplay = isAr ? 'أرض (بدون طوابق)' : 'Land (N/A)';
+                } else if (u.floor_no != null) {
+                    const flFormatted = u.floor_no === 0 ? (isAr ? 'الأرضي' : 'Ground') : u.floor_no;
+                    detFloorDisplay = (hasBuilding && u.building_floors_count)
+                        ? `${flFormatted} (${isAr ? `من إجمالي ${u.building_floors_count} طوابق بالمبنى` : `of ${u.building_floors_count} in building`})`
+                        : flFormatted;
+                } else {
+                    detFloorDisplay = hasBuilding ? (isAr ? 'غير محدد' : '--') : (isAr ? 'غير مطلوب للعقار المستقل' : 'N/A (Standalone)');
+                }
+                document.getElementById('det-floor').textContent = detFloorDisplay;
 
                 // Total Floors (Asset)
                 const detTotal = document.getElementById('det-total-floors');

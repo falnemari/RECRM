@@ -278,27 +278,58 @@
             box-shadow: 0 1px 3px rgba(0,0,0,0.12);
         }
 
+        /* 10 Funnel KPI Grid Architecture */
+        .funnel-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 14px;
+            margin-bottom: 24px;
+        }
+        @media (max-width: 1100px) {
+            .funnel-grid {
+                grid-template-columns: repeat(5, 1fr);
+                gap: 10px;
+            }
+        }
+        @media (max-width: 860px) {
+            .funnel-grid {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 12px;
+            }
+        }
+        @media (max-width: 520px) {
+            .funnel-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
         /* 10 Funnel KPI Cards */
         .funnel-kpi-card {
             background: white;
             border: 1px solid var(--border);
-            border-radius: 8px;
+            border-radius: 10px;
             padding: 14px 16px;
             box-shadow: 0 1px 3px rgba(0,0,0,0.04);
             position: relative;
-            transition: transform 0.15s, box-shadow 0.15s;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            min-height: 114px;
+            box-sizing: border-box;
+            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
         }
         .funnel-kpi-card:hover {
             transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.07);
+            box-shadow: 0 6px 16px rgba(0,0,0,0.07);
+            border-color: #cbd5e1;
         }
         .funnel-kpi-card::before {
             content: "";
             position: absolute;
             top: 0; left: 0; right: 0;
             height: 3px;
-            border-top-left-radius: 8px;
-            border-top-right-radius: 8px;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
         }
         .funnel-kpi-card.accent-blue::before { background: #3b82f6; }
         .funnel-kpi-card.accent-cyan::before { background: #06b6d4; }
@@ -308,6 +339,9 @@
         .funnel-kpi-card.accent-gold::before { background: #eab308; }
         .funnel-kpi-card.accent-emerald::before { background: #10b981; }
         .funnel-kpi-card.accent-green::before { background: #16a34a; }
+        .funnel-kpi-card.accent-rose::before { background: #f43f5e; }
+        .funnel-kpi-card.accent-revenue::before { background: #059669; }
+        .funnel-kpi-card.accent-danger::before { background: #e11d48; }
         .funnel-kpi-title {
             font-size: 0.76em;
             color: var(--text-muted);
@@ -328,29 +362,194 @@
             margin-top: 5px;
         }
 
-        /* Drilldown Tables & Elements */
+        /* Executive Smart Alerts Ribbon */
+        .executive-alerts-ribbon {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            margin-bottom: 22px;
+        }
+        @media (max-width: 980px) {
+            .executive-alerts-ribbon {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+        @media (max-width: 540px) {
+            .executive-alerts-ribbon {
+                grid-template-columns: 1fr;
+            }
+        }
+        .alert-ribbon-card {
+            background: white;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+            text-decoration: none;
+        }
+        .alert-ribbon-card:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+            border-color: #cbd5e1;
+        }
+        .alert-ribbon-card.warning {
+            border-inline-start: 4px solid #f59e0b;
+            background: #fffbeb;
+        }
+        .alert-ribbon-card.danger {
+            border-inline-start: 4px solid #ef4444;
+            background: #fef2f2;
+        }
+        .alert-ribbon-card.info {
+            border-inline-start: 4px solid #3b82f6;
+            background: #eff6ff;
+        }
+        .alert-ribbon-card.success {
+            border-inline-start: 4px solid #10b981;
+            background: #f0fdf4;
+        }
+
+        /* Article 7 Section Styling (مؤشرات الأداء القيادية والتشغيلية) */
+        .article7-container {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 12px;
+            padding: 22px 24px;
+            box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.06), 0 1px 4px -1px rgba(15, 23, 42, 0.04);
+            margin-bottom: 28px;
+            position: relative;
+        }
+        .article7-container::before {
+            content: "";
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, #2563eb, #06b6d4, #10b981);
+            border-top-left-radius: 12px;
+            border-top-right-radius: 12px;
+        }
+        .article7-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 14px;
+            margin-bottom: 18px;
+        }
+        @media (max-width: 1100px) {
+            .article7-grid {
+                grid-template-columns: repeat(5, 1fr);
+                gap: 10px;
+            }
+        }
+        @media (max-width: 860px) {
+            .article7-grid {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 12px;
+            }
+        }
+        @media (max-width: 520px) {
+            .article7-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        .article7-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+            box-sizing: border-box;
+            min-height: 155px;
+        }
+        .article7-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(0,0,0,0.07);
+            border-color: #cbd5e1;
+        }
+        .article7-card::before {
+            content: "";
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 3px;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+        }
+        .article7-card.card-sla::before { background: #0284c7; }
+        .article7-card.card-cohort::before { background: #4f46e5; }
+        .article7-card.card-task::before { background: #059669; }
+        .article7-card.card-viewing::before { background: #d97706; }
+        .article7-card.card-variance::before { background: #7c3aed; }
+
+        .kpi-benefit-box {
+            margin-top: 10px;
+            padding: 7px 9px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            font-size: 0.73em;
+            line-height: 1.35;
+            color: #475569;
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+            box-sizing: border-box;
+        }
+        .kpi-benefit-box .benefit-icon {
+            font-size: 1em;
+            line-height: 1.2;
+            flex-shrink: 0;
+        }
+        .kpi-benefit-box strong {
+            color: #1e293b;
+        }
+
+        /* Modernized Dash Table Architecture */
         .dash-table {
             width: 100%;
-            border-collapse: collapse;
-            font-size: 0.84rem;
+            border-collapse: separate;
+            border-spacing: 0;
+            font-size: 0.81rem;
             text-align: left;
         }
         [dir="rtl"] .dash-table { text-align: right; }
-        .dash-table th, .dash-table td {
-            padding: 9px 12px;
-            border-bottom: 1px solid var(--border);
-            vertical-align: middle;
-        }
         .dash-table th {
             background: #f8fafc;
-            color: var(--text-muted);
-            font-size: 0.75rem;
+            color: #475569;
+            font-size: 0.74rem;
             text-transform: uppercase;
-            font-weight: 600;
-            letter-spacing: 0.4px;
-            white-space: nowrap;
+            font-weight: 700;
+            letter-spacing: 0.3px;
+            white-space: nowrap !important;
+            padding: 10px 12px;
+            border-bottom: 2px solid #e2e8f0;
+            vertical-align: middle;
         }
-        .dash-table tr:hover { background: #f8fafc; }
+        .dash-table td {
+            padding: 9px 12px;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: middle;
+            font-size: 0.81rem;
+            color: #1e293b;
+        }
+        .dash-table tbody tr {
+            transition: background-color 0.15s ease;
+        }
+        .dash-table tbody tr:nth-child(even) {
+            background-color: #fafbfc;
+        }
+        .dash-table tbody tr:hover {
+            background-color: #f1f5f9 !important;
+        }
         
         .breadcrumb-item {
             cursor: pointer;
@@ -419,29 +618,187 @@
         .pulse-type-comm { background: #dcfce7; color: #15803d; }
         .pulse-type-lead { background: #ede9fe; color: #6d28d9; }
 
-        .btn-drill {
-            background: #f1f5f9;
+        /* Unified Badges, Identifiers & Buttons System (Prevent 2-line Wrapping & Equalize Sizing) */
+        .badge, .dash-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 24px;
+            min-height: 24px;
+            padding: 0 8px;
+            border-radius: 5px;
+            font-size: 0.72em;
+            font-weight: 700;
+            white-space: nowrap !important;
+            box-sizing: border-box;
+            line-height: 1;
+            letter-spacing: 0.2px;
+            transition: all 0.15s ease;
+        }
+        .id-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 24px;
+            min-height: 24px;
+            font-family: monospace;
+            font-size: 0.73em;
+            font-weight: 700;
+            background: #f8fafc;
+            color: #334155;
             border: 1px solid #cbd5e1;
-            color: #1e293b;
-            padding: 4px 10px;
-            border-radius: 4px;
-            font-size: 0.8em;
-            font-weight: 600;
+            padding: 0 7px;
+            border-radius: 5px;
+            white-space: nowrap !important;
+            box-sizing: border-box;
+            line-height: 1;
             cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .id-badge:hover {
+            background: #e2e8f0;
+            border-color: #94a3b8;
+            transform: translateY(-1px);
+        }
+        .btn-drill {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            height: 26px;
+            min-height: 26px;
+            background: #ffffff;
+            border: 1.5px solid #cbd5e1;
+            color: #1e293b;
+            padding: 0 9px;
+            border-radius: 5px;
+            font-size: 0.73em;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap !important;
+            box-sizing: border-box;
+            text-decoration: none;
             transition: all 0.15s ease;
         }
         .btn-drill:hover {
             background: var(--secondary);
             color: white;
             border-color: var(--secondary);
+            transform: translateY(-1px);
+        }
+        .btn-drill.primary-drill {
+            background: #0284c7;
+            color: white;
+            border-color: #0284c7;
+        }
+        .btn-drill.primary-drill:hover {
+            background: #0369a1;
+            border-color: #0369a1;
+        }
+        .btn-row-action {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            height: 26px;
+            min-height: 26px;
+            padding: 0 8px;
+            font-size: 0.73em;
+            font-weight: 700;
+            border-radius: 5px;
+            white-space: nowrap !important;
+            cursor: pointer;
+            border: 1.5px solid #cbd5e1;
+            background: white;
+            color: #1e293b;
+            transition: all 0.15s ease;
+            box-sizing: border-box;
+            text-decoration: none;
+        }
+        .btn-row-action:hover {
+            border-color: #94a3b8;
+            background: #f8fafc;
+            transform: translateY(-1px);
+        }
+        .btn-row-action.ping-btn {
+            color: #7c3aed;
+            border-color: #ddd6fe;
+            background: #faf5ff;
+        }
+        .btn-row-action.ping-btn:hover {
+            background: #ede9fe;
+            border-color: #c4b5fd;
         }
 
-        .id-badge {
-            font-family: monospace;
-            font-size: 0.78em;
-            background: #e2e8f0;
-            padding: 2px 6px;
-            border-radius: 4px;
+        /* Top Header Action Buttons (Reminders Pill & Square Refresh) */
+        .btn-reminders-inbox {
+            height: 36px;
+            min-height: 36px;
+            padding: 0 12px;
+            font-weight: 700;
+            font-size: 0.85em;
+            background: #faf5ff;
+            border: 1.5px solid #d8b4fe;
+            color: #7c3aed;
+            border-radius: 6px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 1px 2px rgba(124,58,237,0.08);
+            box-sizing: border-box;
+            transition: all 0.15s ease;
+        }
+        .btn-reminders-inbox:hover {
+            background: #f3e8ff;
+            border-color: #c084fc;
+            transform: translateY(-1px);
+            box-shadow: 0 3px 8px rgba(124,58,237,0.15);
+        }
+        .btn-reminders-inbox:active {
+            transform: scale(0.98);
+        }
+        #pings-unread-count {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            text-align: center !important;
+            min-width: 22px;
+            height: 22px;
+            padding: 0 6px;
+            border-radius: 9999px;
+            background: #7c3aed;
+            color: #ffffff;
+            font-size: 0.74em;
+            font-weight: 800;
+            box-sizing: border-box;
+            line-height: 1 !important;
+        }
+        #btn-global-refresh {
+            width: 36px;
+            height: 36px;
+            min-width: 36px;
+            min-height: 36px;
+            padding: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: #ffffff;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 6px;
+            cursor: pointer;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+            transition: all 0.15s ease;
+            box-sizing: border-box;
+        }
+        #btn-global-refresh:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+            transform: translateY(-1px);
+            box-shadow: 0 3px 8px rgba(0,0,0,0.08);
+        }
+        #btn-global-refresh:active {
+            transform: scale(0.96);
         }
 
         /* Top Navigation Tooltips & Workspace Styling */
@@ -478,6 +835,49 @@
             opacity: 1;
             visibility: visible;
             transform: translateX(-50%) translateY(0);
+        }
+
+        /* Prevent Nav Tooltip from clipping off screen edges in RTL and LTR */
+        [dir="rtl"] .nav ul li:first-child .nav-tooltip,
+        [dir="rtl"] .nav ul li:nth-child(2) .nav-tooltip {
+            left: auto;
+            right: 0;
+            transform: translateY(4px);
+        }
+        [dir="rtl"] .nav ul li:first-child:hover .nav-tooltip,
+        [dir="rtl"] .nav ul li:nth-child(2):hover .nav-tooltip {
+            transform: translateY(0);
+        }
+        [dir="rtl"] .nav ul li:last-child .nav-tooltip,
+        [dir="rtl"] .nav ul li:nth-last-child(2) .nav-tooltip {
+            left: 0;
+            right: auto;
+            transform: translateY(4px);
+        }
+        [dir="rtl"] .nav ul li:last-child:hover .nav-tooltip,
+        [dir="rtl"] .nav ul li:nth-last-child(2):hover .nav-tooltip {
+            transform: translateY(0);
+        }
+
+        [dir="ltr"] .nav ul li:first-child .nav-tooltip,
+        [dir="ltr"] .nav ul li:nth-child(2) .nav-tooltip {
+            left: 0;
+            right: auto;
+            transform: translateY(4px);
+        }
+        [dir="ltr"] .nav ul li:first-child:hover .nav-tooltip,
+        [dir="ltr"] .nav ul li:nth-child(2):hover .nav-tooltip {
+            transform: translateY(0);
+        }
+        [dir="ltr"] .nav ul li:last-child .nav-tooltip,
+        [dir="ltr"] .nav ul li:nth-last-child(2) .nav-tooltip {
+            left: auto;
+            right: 0;
+            transform: translateY(4px);
+        }
+        [dir="ltr"] .nav ul li:last-child:hover .nav-tooltip,
+        [dir="ltr"] .nav ul li:nth-last-child(2):hover .nav-tooltip {
+            transform: translateY(0);
         }
         .workspace-deal-row {
             cursor: pointer;
@@ -629,19 +1029,48 @@
             filter: brightness(0.95);
         }
 
-        /* Financial Ledger Styles */
+        /* Financial Ledger KPI Grid (Equal Sized 5 Columns) */
         .fin-ledger-kpi-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            grid-template-columns: repeat(5, 1fr);
             gap: 12px;
             margin-bottom: 18px;
         }
+        @media (max-width: 1100px) {
+            .fin-ledger-kpi-grid {
+                grid-template-columns: repeat(5, 1fr);
+                gap: 8px;
+            }
+        }
+        @media (max-width: 860px) {
+            .fin-ledger-kpi-grid {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 10px;
+            }
+        }
+        @media (max-width: 520px) {
+            .fin-ledger-kpi-grid {
+                grid-template-columns: 1fr;
+            }
+        }
         .fin-ledger-kpi {
-            background: #f8fafc;
+            background: #ffffff;
             border: 1px solid var(--border);
             border-radius: 8px;
             padding: 12px 14px;
             border-inline-start: 4px solid #3b82f6;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            min-height: 96px;
+            box-sizing: border-box;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+            transition: all 0.15s ease;
+        }
+        .fin-ledger-kpi:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.06);
+            border-color: #cbd5e1;
         }
         .fin-ledger-kpi.success { border-inline-start-color: #10b981; }
         .fin-ledger-kpi.warning { border-inline-start-color: #f59e0b; }
@@ -651,18 +1080,24 @@
         .lead-interactive-badge {
             display: inline-flex;
             align-items: center;
+            justify-content: center;
             gap: 4px;
             font-family: monospace;
             font-weight: 700;
-            font-size: 0.8em;
-            padding: 2px 7px;
+            font-size: 0.72em;
+            height: 24px;
+            min-height: 24px;
+            padding: 0 8px;
             border-radius: 5px;
-            background: #dbeafe;
+            background: #eff6ff;
             color: #1d4ed8;
             cursor: pointer;
-            transition: all 0.15s;
+            transition: all 0.15s ease;
             text-decoration: none;
             border: 1px solid #bfdbfe;
+            box-sizing: border-box;
+            line-height: 1;
+            white-space: nowrap !important;
         }
         .lead-interactive-badge:hover {
             background: #1d4ed8;
@@ -755,13 +1190,14 @@
                         💳 <span data-i18n="lbl_view_finance">المنظور المالي والسيولة النقدية</span>
                     </button>
                 </div>
-                <button type="button" class="btn btn-outline btn-sm" onclick="openPingsInboxModal()" style="padding: 6px 14px; font-weight: 700; font-size: 0.85em; background: #faf5ff; border: 1.5px solid #d8b4fe; color: #7c3aed; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 1px 2px rgba(124,58,237,0.08);" title="عرض رسائل التذكير الواردة">
-                    <span>🔔</span> <span data-i18n="btn_pings_inbox">رسائل التذكير</span>
-                    <span id="pings-unread-count" class="badge" style="background: #7c3aed; color: white; border-radius: 9999px; padding: 1px 7px; font-size: 0.8em; font-weight: 800;">0</span>
+                <button type="button" class="btn btn-outline btn-sm btn-reminders-inbox" onclick="openPingsInboxModal()" title="عرض رسائل التذكير الواردة">
+                    <span style="font-size: 1.05em; line-height: 1;">🔔</span>
+                    <span data-i18n="btn_pings_inbox">رسائل التذكير</span>
+                    <span id="pings-unread-count">0</span>
                 </button>
-                <button type="button" class="btn btn-outline btn-sm" id="btn-global-refresh" onclick="loadDashboardData()" style="padding: 5px 10px; font-weight: 700; font-size: 0.82em; background: white; border: 1.5px solid #cbd5e1; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 1px 2px rgba(0,0,0,0.04);" title="تحديث شامل / Refresh All">
-                    <span style="font-size: 1.05em; line-height: 1;">🔄</span>
-                    <span data-i18n="btn_refresh_all" id="btn-global-refresh-text">تحديث</span>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-global-refresh" onclick="loadDashboardData()" title="تحديث شامل / Refresh All">
+                    <span style="font-size: 1.15em; line-height: 1; display: inline-flex; align-items: center; justify-content: center;">🔄</span>
+                    <span id="btn-global-refresh-text" style="display: none;"></span>
                 </button>
                 <div class="status-pill">
                     <span class="status-dot"></span>
@@ -773,155 +1209,246 @@
         <!-- ================= DASHBOARD SCOPE CONTROLLER ================= -->
         <div class="scope-controller-card" style="background: white; border: 1px solid var(--border); border-radius: 8px; padding: 14px 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                <span style="font-weight: 700; font-size: 0.9em; color: var(--text-main);" data-i18n="lbl_dashboard_scope">Dashboard Scope:</span>
+                <span style="font-weight: 700; font-size: 0.9em; color: var(--text-main);" data-i18n="lbl_dashboard_scope" title="نطاق حصر وتجميع البيانات والمؤشرات التشغيلية">Dashboard Scope:</span>
                 <div class="scope-btn-group" style="display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 6px; border: 1px solid var(--border);">
-                    <button type="button" class="scope-pill-btn active" id="btn-scope-GLOBAL" onclick="setDashboardScope('GLOBAL')">🌐 <span data-i18n="lbl_scope_global">Global</span></button>
-                    <button type="button" class="scope-pill-btn" id="btn-scope-BRANCH" onclick="setDashboardScope('BRANCH')">🏢 <span data-i18n="lbl_scope_branch">Branch</span></button>
-                    <button type="button" class="scope-pill-btn" id="btn-scope-TEAM" onclick="setDashboardScope('TEAM')">👥 <span data-i18n="lbl_scope_team">Team</span></button>
-                    <button type="button" class="scope-pill-btn" id="btn-scope-OWN" onclick="setDashboardScope('OWN')">👤 <span data-i18n="lbl_scope_own">Own (My Work)</span></button>
+                    <button type="button" class="scope-pill-btn active" id="btn-scope-GLOBAL" onclick="setDashboardScope('GLOBAL')" title="عرض شامل لكافة فروع ووسطاء الشركة على مستوى المنظمة">🌐 <span data-i18n="lbl_scope_global">Global</span></button>
+                    <button type="button" class="scope-pill-btn" id="btn-scope-BRANCH" onclick="setDashboardScope('BRANCH')" title="حصر المؤشرات والبيانات على الفرع المحدد">🏢 <span data-i18n="lbl_scope_branch">Branch</span></button>
+                    <button type="button" class="scope-pill-btn" id="btn-scope-TEAM" onclick="setDashboardScope('TEAM')" title="عرض مؤشرات الفريق البيعي التابع للمستخدم">👥 <span data-i18n="lbl_scope_team">Team</span></button>
+                    <button type="button" class="scope-pill-btn" id="btn-scope-OWN" onclick="setDashboardScope('OWN')" title="عرض المؤشرات والعمليات الخاصة بعملي الشخصي فقط">👤 <span data-i18n="lbl_scope_own">Own (My Work)</span></button>
                 </div>
             </div>
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                <select id="dash-branch-select" onchange="onBranchFilterChange()" style="padding: 7px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.85em; background: white; cursor: pointer;">
+                <select id="dash-branch-select" onchange="onBranchFilterChange()" style="padding: 7px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.85em; background: white; cursor: pointer;" title="تصفية مؤشرات لوحة التحكم حسب فرع محدد أو اختيار كافة الفروع">
                     <option value="" data-i18n="opt_all_branches">🏢 All Branches</option>
                 </select>
-                <select id="dash-agent-select" onchange="onAgentFilterChange()" style="padding: 7px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.85em; background: white; cursor: pointer;">
+                <select id="dash-agent-select" onchange="onAgentFilterChange()" style="padding: 7px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.85em; background: white; cursor: pointer;" title="تصفية مؤشرات لوحة التحكم حسب وسيط عقاري محدد أو اختيار كافة الوسطاء">
                     <option value="" data-i18n="opt_all_agents">👤 All Agents</option>
                 </select>
-                <button class="btn btn-outline btn-sm" onclick="resetToGlobalScope()" title="Reset to Global Overview" data-i18n="btn_reset">↺ Reset</button>
+                <button class="btn btn-outline btn-sm" onclick="resetToGlobalScope()" title="إعادة تعيين النطاق إلى العرض الشامل الافتراضي (Global Overview)" data-i18n="btn_reset">↺ Reset</button>
+            </div>
+        </div>
+
+        <!-- ================= EXECUTIVE ACTION & SMART ALERTS RIBBON ================= -->
+        <div class="executive-alerts-ribbon" id="executive-alerts-ribbon">
+            <!-- Alert 1: Overdue Collections / Receivables -->
+            <div class="alert-ribbon-card danger" onclick="jumpToFinanceTab('dues')" title="انقر للانتقال المباشر لجدول المستحقات والدفعات المتأخرة">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 1.4em;">⚠️</span>
+                    <div>
+                        <div style="font-weight: 700; color: #991b1b; font-size: 0.9em;" id="alert-overdue-title">تحصيلات متأخرة</div>
+                        <div style="font-size: 0.78em; color: #b91c1c;" id="alert-overdue-desc">فواتير تجاوزت موعد الاستحقاق</div>
+                    </div>
+                </div>
+                <span class="badge" id="alert-overdue-badge" style="background: #fee2e2; color: #991b1b; font-weight: 800; font-size: 0.82em; padding: 3px 8px; border-radius: 6px;">متابعة</span>
+            </div>
+
+            <!-- Alert 2: SLA Response Attention -->
+            <div class="alert-ribbon-card warning" onclick="window.location.href='leads.html'" title="انقر للانتقال لصفحة الطلبات لمتابعة الاستجابة الأولى لاتفاقية الخدمة SLA">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 1.4em;">⏱️</span>
+                    <div>
+                        <div style="font-weight: 700; color: #92400e; font-size: 0.9em;" id="alert-sla-title">استجابة SLA للطلبات</div>
+                        <div style="font-size: 0.78em; color: #b45309;" id="alert-sla-desc">طلبات جديدة تنتظر التواصل</div>
+                    </div>
+                </div>
+                <span class="badge" id="alert-sla-badge" style="background: #fef3c7; color: #92400e; font-weight: 800; font-size: 0.82em; padding: 3px 8px; border-radius: 6px;">فوري</span>
+            </div>
+
+            <!-- Alert 3: Viewings & Field Operations -->
+            <div class="alert-ribbon-card info" onclick="showViewingsManagerModal()" title="انقر لفتح نافذة إدارة المعاينات الميدانية وجدولة المواعيد">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 1.4em;">👁️</span>
+                    <div>
+                        <div style="font-weight: 700; color: #1e40af; font-size: 0.9em;" id="alert-viewings-title">المعاينات الميدانية</div>
+                        <div style="font-size: 0.78em; color: #2563eb;" id="alert-viewings-desc">جدولة وزيارات ميدانية للعقارات</div>
+                    </div>
+                </div>
+                <span class="badge" id="alert-viewings-badge" style="background: #dbeafe; color: #1e40af; font-weight: 800; font-size: 0.82em; padding: 3px 8px; border-radius: 6px;">معاينة</span>
+            </div>
+
+            <!-- Alert 4: Internal Pings & Reminders -->
+            <div class="alert-ribbon-card success" onclick="openPingsInboxModal()" title="انقر لفتح صندوق رسائل التذكير والتنبيهات الإدارية">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 1.4em;">🔔</span>
+                    <div>
+                        <div style="font-weight: 700; color: #166534; font-size: 0.9em;" id="alert-pings-title">رسائل التذكير والمهام</div>
+                        <div style="font-size: 0.78em; color: #15803d;" id="alert-pings-desc">متابعات تشغيلية واردة للمستخدم</div>
+                    </div>
+                </div>
+                <span class="badge" id="alert-pings-badge" style="background: #dcfce7; color: #166534; font-weight: 800; font-size: 0.82em; padding: 3px 8px; border-radius: 6px;">تذكير</span>
             </div>
         </div>
 
         <!-- ================= 10 FUNNEL KPIS (قمع المبيعات التشغيلي) ================= -->
-        <div id="kpi-sales-grid" class="funnel-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 14px; margin-bottom: 24px;">
+        <div id="kpi-sales-grid" class="funnel-grid">
             <!-- 1. Total Leads -->
-            <div class="funnel-kpi-card accent-blue">
-                <div class="funnel-kpi-title" data-i18n="kpi_total_leads">Total Leads</div>
-                <div class="funnel-kpi-value" id="kpi-f-total-leads">--</div>
+            <div class="funnel-kpi-card accent-blue" title="إجمالي عدد طلبات العملاء المسجلة في النظام منذ التأسيس عبر كافة المصادر والقنوات التسويقية">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_total_leads">Total Leads</div>
+                    <div class="funnel-kpi-value" id="kpi-f-total-leads">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_all_inquiries">Lifetime Inquiries</div>
             </div>
             <!-- 2. New Leads -->
-            <div class="funnel-kpi-card accent-cyan">
-                <div class="funnel-kpi-title" data-i18n="kpi_new_leads">New Leads</div>
-                <div class="funnel-kpi-value" id="kpi-f-new-leads">--</div>
+            <div class="funnel-kpi-card accent-cyan" title="الطلبات الجديدة غير المتواصل معها والتي تتطلب استجابة أولى عاجلة وفق معيار SLA المحدد">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_new_leads">New Leads</div>
+                    <div class="funnel-kpi-value" id="kpi-f-new-leads">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_uncontacted">Needs SLA Response</div>
             </div>
             <!-- 3. Qualified Leads -->
-            <div class="funnel-kpi-card accent-indigo">
-                <div class="funnel-kpi-title" data-i18n="kpi_qualified_leads">Qualified Leads</div>
-                <div class="funnel-kpi-value" id="kpi-f-qualified-leads">--</div>
+            <div class="funnel-kpi-card accent-indigo" title="الطلبات المؤهلة التي تم التواصل معها والتحقق من جديتها وميزانيتها المالية ومتطلباتها">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_qualified_leads">Qualified Leads</div>
+                    <div class="funnel-kpi-value" id="kpi-f-qualified-leads">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_verified_needs">Verified Budget & Needs</div>
             </div>
             <!-- 4. Open Opportunities -->
-            <div class="funnel-kpi-card accent-purple">
-                <div class="funnel-kpi-title" data-i18n="kpi_open_opps">Open Opportunities</div>
-                <div class="funnel-kpi-value" id="kpi-f-open-opps">--</div>
+            <div class="funnel-kpi-card accent-purple" title="الفرص البيعية النشطة الخاضعة للتفاوض والمتابعة المستمرة عبر مراحل المسار البيعي">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_open_opps">Open Opportunities</div>
+                    <div class="funnel-kpi-value" id="kpi-f-open-opps">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_active_pipeline">Active Negotiations</div>
             </div>
             <!-- 5. Viewings -->
-            <div class="funnel-kpi-card accent-amber" onclick="showViewingsManagerModal()" style="cursor: pointer;" title="Click to view and edit all property viewings">
-                <div class="funnel-kpi-title" data-i18n="kpi_viewings">Viewings</div>
-                <div class="funnel-kpi-value" id="kpi-f-viewings">--</div>
+            <div class="funnel-kpi-card accent-amber" onclick="showViewingsManagerModal()" style="cursor: pointer;" title="المعاينات الميدانية المجدولة والمنفذة للعقارات مع العملاء (انقر لإدارة وتعديل المعاينات)">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_viewings">Viewings</div>
+                    <div class="funnel-kpi-value" id="kpi-f-viewings">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_site_visits">Scheduled & Completed 🔍</div>
             </div>
             <!-- 6. Offers -->
-            <div class="funnel-kpi-card accent-gold">
-                <div class="funnel-kpi-title" data-i18n="kpi_offers">Offers</div>
-                <div class="funnel-kpi-value" id="kpi-f-offers">--</div>
+            <div class="funnel-kpi-card accent-gold" title="العروض المالية والشرائية الرسمية المقدمة من المشترين أو المستأجرين للوحدات المتاحة">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_offers">Offers</div>
+                    <div class="funnel-kpi-value" id="kpi-f-offers">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_bids_submitted">Bids & Formal Offers</div>
             </div>
             <!-- 7. Reservations -->
-            <div class="funnel-kpi-card accent-emerald">
-                <div class="funnel-kpi-title" data-i18n="kpi_reservations">Reservations</div>
-                <div class="funnel-kpi-value" id="kpi-f-reservations">--</div>
+            <div class="funnel-kpi-card accent-emerald" title="الحجوزات العقارية المعتمدة المدعومة بسندات عربون مؤكدة ومطابقة دفترياً">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_reservations">Reservations</div>
+                    <div class="funnel-kpi-value" id="kpi-f-reservations">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_deposit_locked">Deposits Confirmed</div>
             </div>
             <!-- 8. Contracts -->
-            <div class="funnel-kpi-card accent-green">
-                <div class="funnel-kpi-title" data-i18n="kpi_contracts">Contracts</div>
-                <div class="funnel-kpi-value" id="kpi-f-contracts">--</div>
+            <div class="funnel-kpi-card accent-green" title="العقود والاتفاقيات المبرمة والموقعة نظامياً بين الأطراف (بيع وإيجار)">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_contracts">Contracts</div>
+                    <div class="funnel-kpi-value" id="kpi-f-contracts">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_deals_signed">Legally Signed Deeds</div>
             </div>
             <!-- 9. Sales Value -->
-            <div class="funnel-kpi-card" style="background: linear-gradient(135deg, #065f46 0%, #047857 100%); color: white; border: none;">
-                <div class="funnel-kpi-title" style="color: #a7f3d0;" data-i18n="kpi_sales_value">Sales Value (SAR)</div>
-                <div class="funnel-kpi-value" id="kpi-f-sales-val" style="color: white; font-size: 1.5em;">--</div>
-                <div class="funnel-kpi-sub" style="color: #d1fae5;" data-i18n="sub_total_revenue">Closed Contract Gross</div>
+            <div class="funnel-kpi-card accent-revenue" style="background: #f0fdf4; border: 1.5px solid #86efac;" title="القيمة التعاقدية الإجمالية لكافة الصفقات والعقود المعتمدة (ريال سعودي)">
+                <div>
+                    <div class="funnel-kpi-title" style="color: #166534;" data-i18n="kpi_sales_value">Sales Value (SAR)</div>
+                    <div class="funnel-kpi-value" id="kpi-f-sales-val" style="color: #15803d; font-size: 1.55em; font-weight: 800;">--</div>
+                </div>
+                <div class="funnel-kpi-sub" style="color: #16a34a; font-weight: 600;" data-i18n="sub_total_revenue">Closed Contract Gross</div>
             </div>
             <!-- 10. Pending Payments -->
-            <div class="funnel-kpi-card" style="background: linear-gradient(135deg, #9f1239 0%, #be123c 100%); color: white; border: none;">
-                <div class="funnel-kpi-title" style="color: #fecdd3;" data-i18n="kpi_pending_payments">Pending Payments</div>
-                <div class="funnel-kpi-value" id="kpi-f-pending-pay" style="color: white; font-size: 1.5em;">--</div>
-                <div class="funnel-kpi-sub" style="color: #ffe4e6;" data-i18n="sub_cashflow_due">Outstanding Receivables</div>
+            <div class="funnel-kpi-card accent-danger" style="background: #fff1f2; border: 1.5px solid #fecdd3;" title="إجمالي المبالغ والدفعات المستحقة المتبقية قيد السداد والتحصيل">
+                <div>
+                    <div class="funnel-kpi-title" style="color: #9f1239;" data-i18n="kpi_pending_payments">Pending Payments</div>
+                    <div class="funnel-kpi-value" id="kpi-f-pending-pay" style="color: #be123c; font-size: 1.55em; font-weight: 800;">--</div>
+                </div>
+                <div class="funnel-kpi-sub" style="color: #e11d48; font-weight: 600;" data-i18n="sub_cashflow_due">Outstanding Receivables</div>
             </div>
         </div>
 
         <!-- ================= 10 FINANCE & LIQUIDITY KPIS (قاعدة البيانات re_db) ================= -->
-        <div id="kpi-finance-grid" class="funnel-grid" style="display: none; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 14px; margin-bottom: 24px;">
+        <div id="kpi-finance-grid" class="funnel-grid" style="display: none;">
             <!-- 1. Actual Collected Cash -->
-            <div class="funnel-kpi-card accent-emerald" onclick="jumpToFinanceTab('dues')" style="cursor: pointer;" title="انقر للانتقال لسجل التحصيلات">
-                <div class="funnel-kpi-title" data-i18n="kpi_fin_collected">نقدية محصلة فعلية</div>
-                <div class="funnel-kpi-value" id="kpi-fin-collected" style="color: #059669; font-weight: 800;">--</div>
+            <div class="funnel-kpi-card accent-emerald" onclick="jumpToFinanceTab('dues')" style="cursor: pointer;" title="النقدية الفعلية المحصلة والمودعة في الحسابات البنكية (انقر للانتقال لسجل التحصيلات)">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_fin_collected">نقدية محصلة فعلية</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-collected" style="color: #059669; font-weight: 800;">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_fin_collected">تدفقات نقدية داخلة بالبنوك</div>
             </div>
             <!-- 2. Pending Receivables -->
-            <div class="funnel-kpi-card accent-amber" onclick="jumpToFinanceTab('dues')" style="cursor: pointer;" title="انقر للانتقال لجدول الدفعات">
-                <div class="funnel-kpi-title" data-i18n="kpi_fin_receivables">مستحقات تحت التحصيل</div>
-                <div class="funnel-kpi-value" id="kpi-fin-receivables" style="color: #d97706; font-weight: 800;">--</div>
+            <div class="funnel-kpi-card accent-amber" onclick="jumpToFinanceTab('dues')" style="cursor: pointer;" title="الذمم المدينة والأقساط المستحقة قيد السداد (انقر للانتقال لجدول الدفعات)">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_fin_receivables">مستحقات تحت التحصيل</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-receivables" style="color: #d97706; font-weight: 800;">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_fin_receivables">ذمم مدينة وفواتير قيد السداد</div>
             </div>
             <!-- 3. Audited Araboun -->
-            <div class="funnel-kpi-card accent-blue" onclick="jumpToFinanceTab('reservations')" style="cursor: pointer;" title="انقر للانتقال لسجل الحجوزات والعربون">
-                <div class="funnel-kpi-title" data-i18n="kpi_fin_araboun">عربون مدقق ومطابق</div>
-                <div class="funnel-kpi-value" id="kpi-fin-araboun" style="color: #0284c7; font-weight: 800;">--</div>
+            <div class="funnel-kpi-card accent-blue" onclick="jumpToFinanceTab('reservations')" style="cursor: pointer;" title="سندات العربون المدققة والمطابقة بنكياً (انقر للانتقال لسجل الحجوزات والعربون)">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_fin_araboun">عربون مدقق ومطابق</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-araboun" style="color: #0284c7; font-weight: 800;">--</div>
+                </div>
                 <div class="funnel-kpi-sub" id="sub-fin-araboun" data-i18n="sub_fin_araboun">سندات حجز مؤكدة دفترياً</div>
             </div>
             <!-- 4. Brokerage Invoiced -->
-            <div class="funnel-kpi-card accent-indigo" onclick="jumpToFinanceTab('invoices')" style="cursor: pointer;" title="انقر للانتقال لسجل الفواتير الضريبية">
-                <div class="funnel-kpi-title" data-i18n="kpi_fin_brokerage">أتعاب وساطة مفوترة</div>
-                <div class="funnel-kpi-value" id="kpi-fin-brokerage" style="color: #4f46e5; font-weight: 800;">--</div>
+            <div class="funnel-kpi-card accent-indigo" onclick="jumpToFinanceTab('invoices')" style="cursor: pointer;" title="أتعاب ورسوم سعي الوساطة المفوترة رسمياً لصالح المنظمة (انقر للانتقال لسجل الفواتير)">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_fin_brokerage">أتعاب وساطة مفوترة</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-brokerage" style="color: #4f46e5; font-weight: 800;">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_fin_brokerage">سعي الوساطة المستحق للمنظمة</div>
             </div>
             <!-- 5. Rental Inflows -->
-            <div class="funnel-kpi-card accent-purple">
-                <div class="funnel-kpi-title" data-i18n="kpi_fin_rental">تدفقات عقود الإيجار</div>
-                <div class="funnel-kpi-value" id="kpi-fin-rental" style="color: #7c3aed; font-weight: 800;">--</div>
+            <div class="funnel-kpi-card accent-purple" title="إجمالي التدفقات الإيجارية المحصلة لصالح الملاك وفق عقود إدارة الأملاك">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_fin_rental">تدفقات عقود الإيجار</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-rental" style="color: #7c3aed; font-weight: 800;">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_fin_rental">إيجارات محصلة لصالح الملاك</div>
             </div>
             <!-- 6. VAT 15% -->
-            <div class="funnel-kpi-card accent-gold" onclick="jumpToFinanceTab('invoices')" style="cursor: pointer;" title="انقر للانتقال للفواتير الضريبية ZATCA">
-                <div class="funnel-kpi-title" data-i18n="kpi_fin_vat">ضريبة القيمة المضافة 15%</div>
-                <div class="funnel-kpi-value" id="kpi-fin-vat" style="color: #b45309; font-weight: 800;">--</div>
+            <div class="funnel-kpi-card accent-gold" onclick="jumpToFinanceTab('invoices')" style="cursor: pointer;" title="مخصص ضريبة القيمة المضافة 15% المستحقة لهيئة الزكاة والضريبة والجمارك ZATCA (انقر للانتقال للفواتير)">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_fin_vat">ضريبة القيمة المضافة 15%</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-vat" style="color: #b45309; font-weight: 800;">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_fin_vat">مخصص ضريبي مستحق لـ ZATCA</div>
             </div>
             <!-- 7. RETT 5% -->
-            <div class="funnel-kpi-card accent-cyan">
-                <div class="funnel-kpi-title" data-i18n="kpi_fin_rett">ضريبة التصرفات العقارية 5%</div>
-                <div class="funnel-kpi-value" id="kpi-fin-rett" style="color: #0891b2; font-weight: 800;">--</div>
+            <div class="funnel-kpi-card accent-cyan" title="ضريبة التصرفات العقارية RETT 5% الواجبة على الصفقات البيعية المبرمة">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_fin_rett">ضريبة التصرفات العقارية 5%</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-rett" style="color: #0891b2; font-weight: 800;">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_fin_rett">ضريبة الصفقات البيعية الجارية</div>
             </div>
             <!-- 8. Payable Broker Commissions -->
-            <div class="funnel-kpi-card accent-rose" onclick="jumpToFinanceTab('commissions')" style="cursor: pointer;" title="انقر للانتقال لمسير عمولات الوسطاء">
-                <div class="funnel-kpi-title" data-i18n="kpi_fin_comm_payable">عمولات وسطاء مستحقة</div>
-                <div class="funnel-kpi-value" id="kpi-fin-comm-payable" style="color: #e11d48; font-weight: 800;">--</div>
+            <div class="funnel-kpi-card accent-rose" onclick="jumpToFinanceTab('commissions')" style="cursor: pointer;" title="عمولات الوسطاء العقاريين المستحقة الجاهزة للاعتماد والصرف (انقر لمسير العمولات)">
+                <div>
+                    <div class="funnel-kpi-title" data-i18n="kpi_fin_comm_payable">عمولات وسطاء مستحقة</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-comm-payable" style="color: #e11d48; font-weight: 800;">--</div>
+                </div>
                 <div class="funnel-kpi-sub" data-i18n="sub_fin_comm_payable">جاهزة للاعتماد والصرف للوسطاء</div>
             </div>
             <!-- 9. Disbursed Broker Commissions -->
-            <div class="funnel-kpi-card" onclick="jumpToFinanceTab('commissions')" style="background: linear-gradient(135deg, #065f46 0%, #047857 100%); color: white; border: none; cursor: pointer;">
-                <div class="funnel-kpi-title" style="color: #a7f3d0;" data-i18n="kpi_fin_comm_paid">عمولات وسطاء منصرفة</div>
-                <div class="funnel-kpi-value" id="kpi-fin-comm-paid" style="color: white; font-size: 1.5em; font-weight: 800;">--</div>
-                <div class="funnel-kpi-sub" style="color: #d1fae5;" data-i18n="sub_fin_comm_paid">حُوّلت لحسابات الوسطاء البنكية</div>
+            <div class="funnel-kpi-card accent-revenue" onclick="jumpToFinanceTab('commissions')" style="background: #f0fdf4; border: 1.5px solid #86efac; cursor: pointer;" title="مجموع مبالغ العمولات المصروفة والمسددة فعلياً لحسابات الوسطاء البنكية (انقر لمسير العمولات)">
+                <div>
+                    <div class="funnel-kpi-title" style="color: #166534;" data-i18n="kpi_fin_comm_paid">عمولات وسطاء منصرفة</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-comm-paid" style="color: #15803d; font-size: 1.55em; font-weight: 800;">--</div>
+                </div>
+                <div class="funnel-kpi-sub" style="color: #16a34a; font-weight: 600;" data-i18n="sub_fin_comm_paid">حُوّلت لحسابات الوسطاء البنكية</div>
             </div>
             <!-- 10. Overdue Collections -->
-            <div class="funnel-kpi-card" onclick="jumpToFinanceTab('dues')" style="background: linear-gradient(135deg, #9f1239 0%, #be123c 100%); color: white; border: none; cursor: pointer;">
-                <div class="funnel-kpi-title" style="color: #fecdd3;" data-i18n="kpi_fin_overdue">تحصيلات متأخرة ومتعثرة</div>
-                <div class="funnel-kpi-value" id="kpi-fin-overdue" style="color: white; font-size: 1.5em; font-weight: 800;">--</div>
-                <div class="funnel-kpi-sub" id="sub-fin-overdue" style="color: #ffe4e6;" data-i18n="sub_fin_overdue">فواتير ودفعات تجاوزت الاستحقاق</div>
+            <div class="funnel-kpi-card accent-danger" onclick="jumpToFinanceTab('dues')" style="background: #fff1f2; border: 1.5px solid #fecdd3; cursor: pointer;" title="الدفعات والفواتير المتعثرة التي تجاوزت تاريخ الاستحقاق وتتطلب إجراءات تحصيل عاجلة (انقر للانتقال لسجل التحصيلات)">
+                <div>
+                    <div class="funnel-kpi-title" style="color: #9f1239;" data-i18n="kpi_fin_overdue">تحصيلات متأخرة ومتعثرة</div>
+                    <div class="funnel-kpi-value" id="kpi-fin-overdue" style="color: #be123c; font-size: 1.55em; font-weight: 800;">--</div>
+                </div>
+                <div class="funnel-kpi-sub" id="sub-fin-overdue" style="color: #e11d48; font-weight: 600;" data-i18n="sub_fin_overdue">فواتير ودفعات تجاوزت الاستحقاق</div>
             </div>
         </div>
 
         <!-- ================= ARTICLE 7: MANAGERIAL & OPERATIONAL PERFORMANCE KPIS ================= -->
-        <div class="card-box" style="background: white; border: 1px solid var(--border); border-radius: 8px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 24px;">
+        <div class="article7-container" id="managerial-kpis-section">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
                 <div>
                     <h3 style="margin: 0; font-size: 1.18em; color: var(--text-main); display: flex; align-items: center; gap: 8px;">
@@ -931,53 +1458,98 @@
                     <small id="sub-managerial-kpis-text" style="color: var(--text-muted); font-size: 0.85em;" data-i18n="sub_managerial_kpis">Real-time SLA compliance, cohort conversions, task discipline, and income variance</small>
                 </div>
                 <div style="display: flex; align-items: center; gap: 10px;">
-                    <span id="role-perspective-badge" class="badge" style="background: #eff6ff; color: #1d4ed8; font-weight: 600; padding: 4px 10px; border-radius: 6px; border: 1px solid #bfdbfe; font-size: 0.85em;">👤 General Manager View</span>
-                    <button class="btn btn-outline btn-sm" onclick="fetchManagerialKPIs()" style="padding: 4px 10px; font-size: 0.8em;">🔄 <span data-i18n="btn_refresh">Refresh</span></button>
+                    <span id="role-perspective-badge" class="badge" style="background: #eff6ff; color: #1d4ed8; font-weight: 600; padding: 4px 10px; border-radius: 6px; border: 1px solid #bfdbfe; font-size: 0.85em;" title="المنظور الإداري والصلاحيات النشطة للمستخدم">👤 General Manager View</span>
+                    <button class="btn btn-outline btn-sm" onclick="fetchManagerialKPIs()" style="padding: 4px 10px; font-size: 0.8em;" title="تحديث مؤشرات الحوكمة والأداء القيادي">🔄 <span data-i18n="btn_refresh">Refresh</span></button>
                 </div>
             </div>
 
             <!-- 5 Formula KPI Cards (Eq 7.1 - 7.5) -->
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px;">
+            <div class="article7-grid">
                 <!-- Eq 7.1: SLA Compliance -->
-                <div class="funnel-kpi-card accent-cyan" style="border-inline-start: 4px solid #0284c7;">
-                    <div class="funnel-kpi-title" id="title-m-card1" data-i18n="kpi_sla_compliance">⏱️ SLA Compliance Rate</div>
-                    <div class="funnel-kpi-value" id="kpi-m-sla" style="color: #0284c7;">--%</div>
-                    <div class="funnel-kpi-sub" id="sub-m-sla" data-i18n="sub_sla_compliance">Contacted within SLA window</div>
+                <div class="article7-card card-sla" id="card-m-sla" title="المادة 7 (معادلة 7.1): نسبة الطلبات المتجاوب معها ضمن نافذة SLA المحددة (ساعتان للطلبات الفورية). المستهدف: ≥ 85%">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <span class="funnel-kpi-title" id="title-m-card1" style="margin: 0;" data-i18n="kpi_sla_compliance">⏱️ SLA Compliance Rate</span>
+                            <span class="badge" style="background: #e0f2fe; color: #0369a1; font-size: 0.7em; font-weight: 700; padding: 2px 6px; border-radius: 4px;">مادة 7.1</span>
+                        </div>
+                        <div class="funnel-kpi-value" id="kpi-m-sla" style="color: #0284c7;">--%</div>
+                        <div class="funnel-kpi-sub" id="sub-m-sla" data-i18n="sub_sla_compliance">Contacted within SLA window</div>
+                    </div>
+                    <div class="kpi-benefit-box" id="benefit-m-card1">
+                        <span class="benefit-icon">💡</span>
+                        <span class="benefit-text"><strong>الفائدة:</strong> منع تسرب العملاء الجدد وضمان سرعة الاستجابة الأولى</span>
+                    </div>
                 </div>
 
                 <!-- Eq 7.2: Cohort Conversion -->
-                <div class="funnel-kpi-card accent-indigo" style="border-inline-start: 4px solid #4f46e5;">
-                    <div class="funnel-kpi-title" id="title-m-card2" data-i18n="kpi_cohort_conversion">🎯 Cohort Conversion</div>
-                    <div class="funnel-kpi-value" id="kpi-m-cohort" style="color: #4f46e5;">--%</div>
-                    <div class="funnel-kpi-sub" id="sub-m-cohort" data-i18n="sub_cohort_conversion">Won / Qualified in cohort</div>
+                <div class="article7-card card-cohort" id="card-m-cohort" title="المادة 7 (معادلة 7.2): نسبة الصفقات الناجحة من إجمالي الطلبات المؤهلة للدفعة الزمنية. المستهدف: ≥ 25%">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <span class="funnel-kpi-title" id="title-m-card2" style="margin: 0;" data-i18n="kpi_cohort_conversion">🎯 Cohort Conversion</span>
+                            <span class="badge" style="background: #e0e7ff; color: #4338ca; font-size: 0.7em; font-weight: 700; padding: 2px 6px; border-radius: 4px;">مادة 7.2</span>
+                        </div>
+                        <div class="funnel-kpi-value" id="kpi-m-cohort" style="color: #4f46e5;">--%</div>
+                        <div class="funnel-kpi-sub" id="sub-m-cohort" data-i18n="sub_cohort_conversion">Won / Qualified in cohort</div>
+                    </div>
+                    <div class="kpi-benefit-box" id="benefit-m-card2">
+                        <span class="benefit-icon">💡</span>
+                        <span class="benefit-text"><strong>الفائدة:</strong> قياس كفاءة الإغلاق البيعي ومعدل نجاح الدفعة</span>
+                    </div>
                 </div>
 
                 <!-- Eq 7.3: On-Time Task Completion -->
-                <div class="funnel-kpi-card accent-emerald" style="border-inline-start: 4px solid #059669;">
-                    <div class="funnel-kpi-title" id="title-m-card3" data-i18n="kpi_task_ontime">📋 On-Time Task Rate</div>
-                    <div class="funnel-kpi-value" id="kpi-m-task" style="color: #059669;">--%</div>
-                    <div class="funnel-kpi-sub" id="sub-m-task" data-i18n="sub_task_ontime">0 Overdue Tasks</div>
+                <div class="article7-card card-task" id="card-m-task" title="المادة 7 (معادلة 7.3): نسبة المهام المنفذة في موعدها المحدد أو قبله دون تأخير. المستهدف: ≥ 90%">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <span class="funnel-kpi-title" id="title-m-card3" style="margin: 0;" data-i18n="kpi_task_ontime">📋 On-Time Task Rate</span>
+                            <span class="badge" style="background: #d1fae5; color: #065f46; font-size: 0.7em; font-weight: 700; padding: 2px 6px; border-radius: 4px;">مادة 7.3</span>
+                        </div>
+                        <div class="funnel-kpi-value" id="kpi-m-task" style="color: #059669;">--%</div>
+                        <div class="funnel-kpi-sub" id="sub-m-task" data-i18n="sub_task_ontime">0 Overdue Tasks</div>
+                    </div>
+                    <div class="kpi-benefit-box" id="benefit-m-card3">
+                        <span class="benefit-icon">💡</span>
+                        <span class="benefit-text"><strong>الفائدة:</strong> فرض الانضباط ومنع تراكم المهام ومتابعة العملاء</span>
+                    </div>
                 </div>
 
                 <!-- Eq 7.4: Viewing-to-Offer -->
-                <div class="funnel-kpi-card accent-amber" style="border-inline-start: 4px solid #d97706;">
-                    <div class="funnel-kpi-title" id="title-m-card4" data-i18n="kpi_viewing_offer">👁️ Viewing-to-Offer</div>
-                    <div class="funnel-kpi-value" id="kpi-m-viewing" style="color: #d97706;">--%</div>
-                    <div class="funnel-kpi-sub" id="sub-m-viewing" data-i18n="sub_viewing_offer">Offers / Completed viewings</div>
+                <div class="article7-card card-viewing" id="card-m-viewing" title="المادة 7 (معادلة 7.4): نسبة العروض المالية الناتجة عن المعاينات الميدانية المنجزة. المستهدف: ≥ 30%">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <span class="funnel-kpi-title" id="title-m-card4" style="margin: 0;" data-i18n="kpi_viewing_offer">👁️ Viewing-to-Offer</span>
+                            <span class="badge" style="background: #fef3c7; color: #92400e; font-size: 0.7em; font-weight: 700; padding: 2px 6px; border-radius: 4px;">مادة 7.4</span>
+                        </div>
+                        <div class="funnel-kpi-value" id="kpi-m-viewing" style="color: #d97706;">--%</div>
+                        <div class="funnel-kpi-sub" id="sub-m-viewing" data-i18n="sub_viewing_offer">Offers / Completed viewings</div>
+                    </div>
+                    <div class="kpi-benefit-box" id="benefit-m-card4">
+                        <span class="benefit-icon">💡</span>
+                        <span class="benefit-text"><strong>الفائدة:</strong> تقييم جودة المعاينات وملاءمة العقار لرغبة العميل</span>
+                    </div>
                 </div>
 
                 <!-- Eq 7.5: Rental Variance -->
-                <div class="funnel-kpi-card accent-gold" style="border-inline-start: 4px solid #7c3aed;">
-                    <div class="funnel-kpi-title" id="title-m-card5" data-i18n="kpi_rental_variance">💰 Rental Income Variance</div>
-                    <div class="funnel-kpi-value" id="kpi-m-variance" style="color: #7c3aed;">--%</div>
-                    <div class="funnel-kpi-sub" id="sub-m-variance" data-i18n="sub_rental_variance">Actual vs. Forecast</div>
+                <div class="article7-card card-variance" id="card-m-variance" title="المادة 7 (معادلة 7.5): نسبة الانحراف بين الإيراد التأجيري الفعلي المحصل والمستهدف المتوقع. المستهدف: ±5%">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <span class="funnel-kpi-title" id="title-m-card5" style="margin: 0;" data-i18n="kpi_rental_variance">💰 Rental Income Variance</span>
+                            <span class="badge" style="background: #ede9fe; color: #5b21b6; font-size: 0.7em; font-weight: 700; padding: 2px 6px; border-radius: 4px;">مادة 7.5</span>
+                        </div>
+                        <div class="funnel-kpi-value" id="kpi-m-variance" style="color: #7c3aed;">--%</div>
+                        <div class="funnel-kpi-sub" id="sub-m-variance" data-i18n="sub_rental_variance">Actual vs. Forecast</div>
+                    </div>
+                    <div class="kpi-benefit-box" id="benefit-m-card5">
+                        <span class="benefit-icon">💡</span>
+                        <span class="benefit-text"><strong>الفائدة:</strong> قياس دقة التخطيط المالي وتفادي فجوات التدفق النقدي</span>
+                    </div>
                 </div>
             </div>
 
             <!-- Purpose Breakdown Strip (RENT vs BUY vs INVESTMENT) -->
-            <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
-                <div style="font-weight: 600; font-size: 0.9em; color: var(--text-main); display: flex; align-items: center; gap: 6px;">
-                    <span>🏷️</span> <span data-i18n="lbl_pipeline_by_purpose">Pipeline by Customer Purpose:</span>
+            <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                <div style="font-weight: 700; font-size: 0.9em; color: var(--text-main); display: flex; align-items: center; gap: 8px;" title="تصنيف إجمالي الصفقات والفرص البيعية النشطة حسب غرض العميل العقاري">
+                    <span style="font-size: 1.1em;">🏷️</span> <span data-i18n="lbl_pipeline_by_purpose">Pipeline by Customer Purpose:</span>
                 </div>
                 <div id="purpose-breakdown-container" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
                     <!-- Rendered dynamically: Rent, Buy, Investment badges -->
@@ -1166,15 +1738,15 @@
                     <table class="dash-table" id="agenda-timeline-table">
                         <thead>
                             <tr id="agenda-timeline-headers">
-                                <th data-i18n="ag_th_time">الموعد والتوقيت</th>
-                                <th data-i18n="ag_th_type">النوع</th>
-                                <th data-i18n="ag_th_lead">رقم الطلب (Lead_id)</th>
-                                <th data-i18n="ag_th_ref">المعرف المباشر (Task/Viewing/Res ID)</th>
-                                <th data-i18n="ag_th_title">الموضوع والعقار</th>
-                                <th data-i18n="ag_th_assignee">المسؤول والفرع</th>
-                                <th data-i18n="ag_th_status">الحالة</th>
-                                <th data-i18n="ag_th_amount">المبلغ (SAR)</th>
-                                <th data-i18n="ag_th_actions">إجراءات</th>
+                                <th data-i18n="ag_th_time" style="width: 125px; min-width: 125px; text-align: center; white-space: nowrap;">الموعد والتوقيت</th>
+                                <th data-i18n="ag_th_type" style="width: 95px; min-width: 95px; text-align: center;">النوع</th>
+                                <th data-i18n="ag_th_lead" style="width: 125px; min-width: 125px; text-align: center;">رقم الطلب (Lead_id)</th>
+                                <th data-i18n="ag_th_ref" style="width: 155px; min-width: 150px; text-align: center;">المعرف المباشر (Task/Viewing/Res ID)</th>
+                                <th data-i18n="ag_th_title" style="min-width: 180px;">الموضوع والعقار</th>
+                                <th data-i18n="ag_th_assignee" style="width: 125px; min-width: 120px;">المسؤول والفرع</th>
+                                <th data-i18n="ag_th_status" style="width: 140px; min-width: 135px; text-align: center;">الحالة</th>
+                                <th data-i18n="ag_th_amount" style="width: 110px; min-width: 105px; text-align: right; white-space: nowrap;">المبلغ (SAR)</th>
+                                <th data-i18n="ag_th_actions" style="width: 120px; min-width: 120px; text-align: center;">إجراءات</th>
                             </tr>
                         </thead>
                         <tbody id="agenda-timeline-body">
@@ -1229,7 +1801,7 @@
                 </div>
                 <div class="fin-ledger-kpi purple" style="border-inline-start-color: #8b5cf6;">
                     <div id="fin-kpi-5-title" style="font-size: 0.76em; color: #64748b; font-weight: 700; text-transform: uppercase;">🏷️ توزيع البنود حسب القطاع</div>
-                    <div style="font-size: 0.85em; font-weight: 700; color: #475569; margin: 4px 0;">
+                    <div style="font-size: 0.76em; font-weight: 700; color: #334155; margin: 5px 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; white-space: nowrap;">
                         <span>💼 <span id="fin-kpi-cnt-deals">0</span> <span id="lbl-cnt-deals-txt">صفقات</span></span> &bull; 
                         <span>🔑 <span id="fin-kpi-cnt-prop">0</span> <span id="lbl-cnt-prop-txt">أملاك</span></span> &bull; 
                         <span>📢 <span id="fin-kpi-cnt-mkt">0</span> <span id="lbl-cnt-mkt-txt">تسويق</span></span>
@@ -1272,16 +1844,16 @@
                 <table class="dash-table" id="fin-schedule-table">
                     <thead>
                         <tr id="fin-schedule-headers">
-                            <th data-i18n="fin_th_ref">رقم التخصيص والمرجع</th>
-                            <th data-i18n="fin_th_item">البند والتصنيف المالي</th>
-                            <th data-i18n="fin_th_tot">المبلغ الإجمالي (SAR)</th>
-                            <th data-i18n="fin_th_paid">المحصل (SAR)</th>
-                            <th data-i18n="fin_th_rem">المتبقي (SAR)</th>
-                            <th data-i18n="fin_th_status">مؤشر حالة التحصيل</th>
-                            <th data-i18n="fin_th_due">موعد الاستحقاق</th>
-                            <th data-i18n="fin_th_coll">تاريخ التحصيل الفعلي</th>
-                            <th data-i18n="fin_th_agent">المسؤول والفرع</th>
-                            <th data-i18n="fin_th_actions">إجراءات</th>
+                            <th data-i18n="fin_th_ref" style="width: 160px; min-width: 155px; text-align: center;">رقم التخصيص والمرجع</th>
+                            <th data-i18n="fin_th_item" style="min-width: 180px;">البند والتصنيف المالي</th>
+                            <th data-i18n="fin_th_tot" style="width: 120px; min-width: 115px; text-align: right; white-space: nowrap;">المبلغ الإجمالي (SAR)</th>
+                            <th data-i18n="fin_th_paid" style="width: 115px; min-width: 110px; text-align: right; white-space: nowrap;">المحصل (SAR)</th>
+                            <th data-i18n="fin_th_rem" style="width: 115px; min-width: 110px; text-align: right; white-space: nowrap;">المتبقي (SAR)</th>
+                            <th data-i18n="fin_th_status" style="width: 165px; min-width: 160px; text-align: center;">مؤشر حالة التحصيل</th>
+                            <th data-i18n="fin_th_due" style="width: 110px; min-width: 105px; text-align: center; white-space: nowrap;">موعد الاستحقاق</th>
+                            <th data-i18n="fin_th_coll" style="width: 130px; min-width: 125px; text-align: center; white-space: nowrap;">تاريخ التحصيل الفعلي</th>
+                            <th data-i18n="fin_th_agent" style="width: 130px; min-width: 125px;">المسؤول والفرع</th>
+                            <th data-i18n="fin_th_actions" style="width: 120px; min-width: 120px; text-align: center;">إجراءات</th>
                         </tr>
                     </thead>
                     <tbody id="fin-schedule-body">
@@ -1828,7 +2400,8 @@
 
         function updateNavTooltips() {
             const descs = NAV_TOOLTIP_DESCRIPTIONS[currentLang] || NAV_TOOLTIP_DESCRIPTIONS.ar;
-            document.querySelectorAll('.nav ul li').forEach(li => {
+            const isRtl = (document.documentElement.getAttribute('dir') || 'rtl') === 'rtl';
+            document.querySelectorAll('.nav ul li').forEach((li, idx) => {
                 const a = li.querySelector('a');
                 if (!a) return;
                 // Always remove browser native single-line tooltip to prevent duplicate popups
@@ -1843,6 +2416,25 @@
                         li.appendChild(tipBox);
                     }
                     tipBox.textContent = desc;
+
+                    // Dynamically position tooltip to guarantee zero edge clipping
+                    if (!li.dataset.tooltipBound) {
+                        li.dataset.tooltipBound = 'true';
+                        li.addEventListener('mouseenter', () => {
+                            const rect = tipBox.getBoundingClientRect();
+                            const vw = window.innerWidth;
+                            if (rect.right > vw - 12) {
+                                const diff = rect.right - (vw - 12);
+                                tipBox.style.transform = `translateX(-${diff + 8}px) translateY(0)`;
+                            } else if (rect.left < 12) {
+                                const diff = 12 - rect.left;
+                                tipBox.style.transform = `translateX(${diff + 8}px) translateY(0)`;
+                            }
+                        });
+                        li.addEventListener('mouseleave', () => {
+                            tipBox.style.transform = '';
+                        });
+                    }
                 }
             });
         }
@@ -2251,6 +2843,7 @@
 
             // Synchronize static UI text & dynamically re-render all modules
             updateStaticDashboardBilinguals();
+            renderExecutiveAlertsRibbon();
             renderDrilldown();
             renderAgendaHeaderSummary();
             renderAgendaView();
@@ -2697,23 +3290,23 @@
 
                 return `
                     <div style="background:white; border:1px solid var(--border); border-radius:6px; padding:10px 14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
-                        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                            <span style="font-size:0.82em; font-weight:700; color:#475569; background:#f1f5f9; padding:2px 8px; border-radius:4px;">🕒 ${timeStr}</span>
-                            <span class="badge" style="background:#f1f5f9; color:#1e293b; font-weight:700;">${isAr ? ev.event_type_label_ar : (ev.event_type_label_en || ev.event_type)}</span>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <span class="badge" style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;">🕒 ${timeStr}</span>
+                            <span class="badge" style="background:#f1f5f9; color:#1e293b; border:1px solid #cbd5e1;">${isAr ? ev.event_type_label_ar : (ev.event_type_label_en || ev.event_type)}</span>
                             ${leadBadge}
                             <span class="id-badge" style="background:#f1f5f9; font-weight:700; color:#0369a1; cursor:pointer;" onclick="event.stopPropagation(); navigateToEntityPage('${ev.event_type}', '${subId}', ${evExtra})" title="${isAr ? 'الانتقال إلى صفحة السجل' : 'Navigate to record page'}">${subId}</span>
                             <strong style="font-size:0.9em; color:#0f172a; cursor:pointer;" onclick="navigateToEntityPage('${ev.event_type}', '${subId}', ${evExtra})">${ev.title}</strong>
-                            ${ev.unit_number ? `<span style="font-size:0.8em; color:#64748b; background:#f8fafc; border:1px solid #e2e8f0; padding:1px 6px; border-radius:4px;">${isAr ? 'وحدة #' : 'Unit #'}${ev.unit_number}</span>` : ''}
+                            ${ev.unit_number ? `<span class="badge" style="color:#64748b; background:#f8fafc; border:1px solid #e2e8f0;">${isAr ? 'وحدة #' : 'Unit #'}${ev.unit_number}</span>` : ''}
                         </div>
                         <div style="display:flex; align-items:center; gap:8px;">
-                            <span style="font-size:0.8em; color:#64748b;">👤 ${agent} ${branch}</span>
-                            <span class="badge" style="background:${ev.badge_color}15; color:${ev.badge_color}; border:1px solid ${ev.badge_color}40; font-weight:700; padding:2px 8px; border-radius:4px;">
+                            <span style="font-size:0.8em; color:#64748b; white-space:nowrap;">👤 ${agent} ${branch}</span>
+                            <span class="badge" style="background:${ev.badge_color}15; color:${ev.badge_color}; border:1px solid ${ev.badge_color}40;">
                                 ${isAr ? ev.status_label_ar : (ev.status_label_en || ev.status)}
                             </span>
-                            <button type="button" class="btn btn-sm btn-outline" onclick="event.stopPropagation(); navigateToEntityPage('${ev.event_type}', '${subId}', ${evExtra})" style="padding: 3px 8px; font-size: 0.78em; font-weight: 700; display: inline-flex; align-items: center; gap: 3px;" title="${isAr ? 'الانتقال إلى صفحة السجل المخصص' : 'Navigate to record page'}">
+                            <button type="button" class="btn-row-action" onclick="event.stopPropagation(); navigateToEntityPage('${ev.event_type}', '${subId}', ${evExtra})" title="${isAr ? 'الانتقال إلى صفحة السجل المخصص' : 'Navigate to record page'}">
                                 ${isAr ? '🔗 انتقال' : '🔗 Open'}
                             </button>
-                            <button type="button" class="btn btn-sm btn-outline" onclick="event.stopPropagation(); openTaskReminderModal(${rowCtx})" style="padding: 3px 8px; font-size: 0.78em; font-weight: 700; display: inline-flex; align-items: center; gap: 3px; color: #7c3aed; border-color: #ddd6fe; background: #faf5ff;" title="${isAr ? 'إرسال تذكير داخلي بالعملية' : 'Send internal reminder ping'}">
+                            <button type="button" class="btn-row-action ping-btn" onclick="event.stopPropagation(); openTaskReminderModal(${rowCtx})" title="${isAr ? 'إرسال تذكير داخلي بالعملية' : 'Send internal reminder ping'}">
                                 ${isAr ? '💬 تذكير' : '💬 Ping'}
                             </button>
                         </div>
@@ -2768,14 +3361,14 @@
 
                 return `
                     <tr>
-                        <td>
+                        <td style="text-align: center; white-space: nowrap;">
                             <strong style="color:#0f172a;">${dateDisplay}</strong>
                         </td>
-                        <td>
-                            <span class="badge" style="background:#f1f5f9; color:#334155; font-weight:700;">${isAr ? ev.event_type_label_ar : (ev.event_type_label_en || ev.event_type)}</span>
+                        <td style="text-align: center;">
+                            <span class="badge" style="background:#f1f5f9; color:#334155; border:1px solid #cbd5e1;">${isAr ? ev.event_type_label_ar : (ev.event_type_label_en || ev.event_type)}</span>
                         </td>
-                        <td>${leadBadge}</td>
-                        <td>${directBadge}</td>
+                        <td style="text-align: center;">${leadBadge}</td>
+                        <td style="text-align: center;">${directBadge}</td>
                         <td>
                             <div style="font-weight:600; color:#0f172a; cursor:pointer;" onclick="navigateToEntityPage('${ev.event_type}', '${directId}', ${evExtra})">${ev.title}</div>
                             ${ev.customer_name ? `<small style="color:#64748b;">${isAr ? 'العميل: ' : 'Customer: '}${ev.customer_name}</small>` : ''}
@@ -2785,18 +3378,18 @@
                             <div>${ev.assigned_user_name || '--'}</div>
                             <small style="color:#94a3b8;">${ev.branch_name || ''}</small>
                         </td>
-                        <td>
-                            <span class="badge" style="background:${ev.badge_color}15; color:${ev.badge_color}; border:1px solid ${ev.badge_color}40; font-weight:700; padding:2px 8px; border-radius:4px;">
+                        <td style="text-align: center;">
+                            <span class="badge" style="background:${ev.badge_color}15; color:${ev.badge_color}; border:1px solid ${ev.badge_color}40;">
                                 ${isAr ? ev.status_label_ar : (ev.status_label_en || ev.status)}
                             </span>
                         </td>
-                        <td>${amountDisplay}</td>
-                        <td>
-                            <div style="display:flex; align-items:center; gap:4px;">
-                                <button type="button" class="btn btn-sm btn-outline" onclick="navigateToEntityPage('${ev.event_type}', '${directId}', {lead_id: '${ev.lead_id || ''}', opportunity_id: '${ev.opportunity_id || ''}', unit_number: '${ev.unit_number || ''}'})" style="padding: 2px 7px; font-size: 0.78em; font-weight: 700; white-space: nowrap;" title="${isAr ? 'فتح السجل' : 'Open Record'}">
+                        <td style="text-align: right; white-space: nowrap;">${amountDisplay}</td>
+                        <td style="text-align: center;">
+                            <div style="display:flex; align-items:center; justify-content:center; gap:4px;">
+                                <button type="button" class="btn-row-action" onclick="navigateToEntityPage('${ev.event_type}', '${directId}', {lead_id: '${ev.lead_id || ''}', opportunity_id: '${ev.opportunity_id || ''}', unit_number: '${ev.unit_number || ''}'})" title="${isAr ? 'فتح السجل' : 'Open Record'}">
                                     ${isAr ? '🔗 فتح' : '🔗 Open'}
                                 </button>
-                                <button type="button" class="btn btn-sm btn-outline" onclick="openTaskReminderModal(${rowCtx})" style="padding: 2px 7px; font-size: 0.78em; font-weight: 700; white-space: nowrap; color: #7c3aed; border-color: #ddd6fe; background: #faf5ff;" title="${isAr ? 'إرسال تذكير داخلي بالعملية' : 'Send internal reminder ping'}">
+                                <button type="button" class="btn-row-action ping-btn" onclick="openTaskReminderModal(${rowCtx})" title="${isAr ? 'إرسال تذكير داخلي بالعملية' : 'Send internal reminder ping'}">
                                     ${isAr ? '💬 تذكير' : '💬 Ping'}
                                 </button>
                             </div>
@@ -2928,8 +3521,8 @@
 
             tbody.innerHTML = list.map(item => {
                 const leadBadge = item.lead_id ? `<span class="lead-interactive-badge" onclick="event.stopPropagation(); selectLeadFromAgenda('${item.lead_id}')" title="${isAr ? 'عرض مسار الطلب' : 'Inspect Lead Journey'}">👤 ${item.lead_id}</span>` : '';
-                const oppBadge = item.opportunity_id ? `<span class="id-badge" style="background:#ede9fe; color:#6d28d9; margin-inline-start:4px; cursor:pointer;" onclick="event.stopPropagation(); navigateToEntityPage('OPPORTUNITY', '${item.opportunity_id}', {lead_id: '${item.lead_id || ''}'})" title="${isAr ? 'فتح مسار الصفقة' : 'Open Deal Pipeline'}">${item.opportunity_id}</span>` : '';
-                const unitBadge = item.unit_number ? `<span style="font-size:0.78em; color:#0284c7; background:#e0f2fe; padding:2px 6px; border-radius:4px; margin-inline-start:4px;">${isAr ? 'وحدة #' : 'Unit #'}${item.unit_number}</span>` : '';
+                const oppBadge = item.opportunity_id ? `<span class="id-badge" style="background:#ede9fe; color:#6d28d9; cursor:pointer;" onclick="event.stopPropagation(); navigateToEntityPage('OPPORTUNITY', '${item.opportunity_id}', {lead_id: '${item.lead_id || ''}'})" title="${isAr ? 'فتح مسار الصفقة' : 'Open Deal Pipeline'}">${item.opportunity_id}</span>` : '';
+                const unitBadge = item.unit_number ? `<span class="badge" style="background:#e0f2fe; color:#0284c7; border:1px solid #bae6fd;">${isAr ? 'وحدة #' : 'Unit #'}${item.unit_number}</span>` : '';
                 const itemTypeCode = item.item_type_code || item.item_type || '';
                 const itemExtra = `{lead_id: '${item.lead_id || ''}', opportunity_id: '${item.opportunity_id || ''}', unit_number: '${item.unit_number || ''}', ticket_id: '${item.ticket_id || ''}', work_order_id: '${item.work_order_id || ''}'}`;
                 const itemIdBadge = `<span class="id-badge" style="font-weight:700; cursor:pointer;" onclick="event.stopPropagation(); navigateToEntityPage('${itemTypeCode}', '${item.item_id}', ${itemExtra})" title="${isAr ? 'الانتقال إلى السجل' : 'Navigate to record'}">${item.item_id}</span>`;
@@ -2952,8 +3545,8 @@
 
                 return `
                     <tr>
-                        <td>
-                            <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                        <td style="text-align: center;">
+                            <div style="display:flex; align-items:center; justify-content:center; gap:4px; flex-wrap:wrap;">
                                 ${leadBadge || itemIdBadge}
                                 ${oppBadge}
                                 ${unitBadge}
@@ -2964,36 +3557,36 @@
                             <small style="color:#64748b;">${isAr ? item.item_type_label_ar : (item.item_type_label_en || item.item_type_label_ar)} &bull; <span style="color:#475569;">${isAr ? item.category_label_ar : (item.category_label_en || item.category)}</span></small>
                             ${item.customer_name ? `<div style="font-size:0.78em; color:#64748b;">${isAr ? 'العميل: ' : 'Customer: '}${item.customer_name}</div>` : ''}
                         </td>
-                        <td>
+                        <td style="text-align: right; white-space: nowrap;">
                             <strong style="color:#0f172a; font-size:1.02em;">${fmt(item.amount)} SAR</strong>
                         </td>
-                        <td>
+                        <td style="text-align: right; white-space: nowrap;">
                             <span style="color:#15803d; font-weight:700;">${fmt(item.amount_paid)} SAR</span>
                         </td>
-                        <td>
+                        <td style="text-align: right; white-space: nowrap;">
                             <span style="color:${item.amount_remaining > 0 ? '#dc2626' : '#64748b'}; font-weight:700;">${fmt(item.amount_remaining)} SAR</span>
                         </td>
-                        <td>
-                            <span class="badge" style="background:${item.badge_color}15; color:${item.badge_color}; border:1px solid ${item.badge_color}40; font-weight:700; padding:3px 8px; border-radius:4px;">
+                        <td style="text-align: center;">
+                            <span class="badge" style="background:${item.badge_color}15; color:${item.badge_color}; border:1px solid ${item.badge_color}40;">
                                 ${isAr ? item.collection_status_ar : (item.collection_status_en || item.collection_status)}
                             </span>
                         </td>
-                        <td>
+                        <td style="text-align: center; white-space: nowrap;">
                             <span style="font-weight:600; color:#334155;">${dueDateDisplay}</span>
                         </td>
-                        <td>
+                        <td style="text-align: center; white-space: nowrap;">
                             <span style="color:#15803d; font-weight:600;">${collDateDisplay}</span>
                         </td>
                         <td>
                             <div>${item.assigned_user_name || '--'}</div>
                             <small style="color:#94a3b8;">${item.branch_name || ''}</small>
                         </td>
-                        <td>
-                            <div style="display:flex; align-items:center; gap:4px;">
-                                <button type="button" class="btn btn-sm btn-outline" onclick="navigateToEntityPage('${itemTypeCode}', '${item.item_id}', ${itemExtra})" style="padding: 2px 7px; font-size: 0.78em; font-weight: 700; white-space: nowrap;" title="${isAr ? 'فتح السجل' : 'Open Record'}">
+                        <td style="text-align: center;">
+                            <div style="display:flex; align-items:center; justify-content:center; gap:4px;">
+                                <button type="button" class="btn-row-action" onclick="navigateToEntityPage('${itemTypeCode}', '${item.item_id}', ${itemExtra})" title="${isAr ? 'فتح السجل' : 'Open Record'}">
                                     ${isAr ? '🔗 فتح' : '🔗 Open'}
                                 </button>
-                                <button type="button" class="btn btn-sm btn-outline" onclick="openTaskReminderModal(${rowCtx})" style="padding: 2px 7px; font-size: 0.78em; font-weight: 700; white-space: nowrap; color: #7c3aed; border-color: #ddd6fe; background: #faf5ff;" title="${isAr ? 'إرسال تذكير داخلي بالعملية' : 'Send internal reminder ping'}">
+                                <button type="button" class="btn-row-action ping-btn" onclick="openTaskReminderModal(${rowCtx})" title="${isAr ? 'إرسال تذكير داخلي بالعملية' : 'Send internal reminder ping'}">
                                     ${isAr ? '💬 تذكير' : '💬 Ping'}
                                 </button>
                             </div>
@@ -3342,8 +3935,19 @@
                     const s = json.data?.summary || {};
                     const badgeEl = document.getElementById('pings-unread-count');
                     if (badgeEl) {
-                        badgeEl.textContent = s.unread_count || 0;
-                        badgeEl.style.display = (s.unread_count > 0) ? 'inline-block' : 'none';
+                        const count = s.unread_count !== undefined ? s.unread_count : 0;
+                        badgeEl.textContent = count;
+                        badgeEl.style.display = 'inline-flex';
+                        badgeEl.style.alignItems = 'center';
+                        badgeEl.style.justifyContent = 'center';
+                        badgeEl.style.lineHeight = '1';
+                        if (count > 0) {
+                            badgeEl.style.background = '#7c3aed';
+                            badgeEl.style.color = '#ffffff';
+                        } else {
+                            badgeEl.style.background = '#e2e8f0';
+                            badgeEl.style.color = '#475569';
+                        }
                     }
                 }
             } catch (e) {
@@ -3638,6 +4242,7 @@
                     renderFinanceKPIs(json.data.kpis);
                     renderFinanceLedgers(json.data.ledgers);
                     renderPulseFeed();
+                    renderExecutiveAlertsRibbon();
 
                     await Promise.all([
                         fetchManagerialKPIs('FINANCE'),
@@ -3669,6 +4274,7 @@
                     renderFunnelKPIs(json.data.kpis);
                     renderDrilldown();
                     renderPulseFeed();
+                    renderExecutiveAlertsRibbon();
 
                     await Promise.all([
                         fetchManagerialKPIs('SALES'),
@@ -3711,6 +4317,81 @@
                 renderManagerialKPIs(json.data);
             } catch (err) {
                 console.warn('Managerial KPIs error:', err);
+            }
+        }
+
+        function renderExecutiveAlertsRibbon() {
+            const isAr = currentLang === 'ar';
+            const finKpis = (dashboardState.financeCachedData && dashboardState.financeCachedData.kpis) || {};
+            const funnelKpis = (dashboardState.cachedData && dashboardState.cachedData.kpis) || {};
+            const pings = dashboardState.pingsData || { unread_count: 0 };
+            const mData = dashboardState.managerialData || {};
+
+            // 1. Overdue Collections
+            const overdueCount = finKpis.overdue_collections_count !== undefined 
+                ? finKpis.overdue_collections_count 
+                : (mData.task_completion_rate ? mData.task_completion_rate.tasks_overdue : 0);
+            const overdueAmount = finKpis.overdue_collections_amount || 0;
+            const overdueTitleEl = document.getElementById('alert-overdue-title');
+            const overdueDescEl = document.getElementById('alert-overdue-desc');
+            const overdueBadgeEl = document.getElementById('alert-overdue-badge');
+            if (overdueTitleEl) overdueTitleEl.textContent = isAr ? 'تحصيلات متأخرة' : 'Overdue Collections';
+            if (overdueDescEl) {
+                if (overdueCount > 0) {
+                    overdueDescEl.textContent = isAr 
+                        ? (overdueAmount > 0 ? `${overdueCount} فواتير متأخرة (${overdueAmount.toLocaleString()} ر.س)` : `${overdueCount} مهام ومستحقات متأخرة`)
+                        : `${overdueCount} overdue dues (${overdueAmount.toLocaleString()} SAR)`;
+                } else {
+                    overdueDescEl.textContent = isAr ? 'كافة الذمم والدفعات سارية بالموعد' : 'All dues within schedule';
+                }
+            }
+            if (overdueBadgeEl) {
+                overdueBadgeEl.textContent = overdueCount > 0 ? (isAr ? `${overdueCount} متأخر` : `${overdueCount} Overdue`) : (isAr ? 'منضبط' : 'Clear');
+            }
+
+            // 2. SLA Leads
+            const newLeads = funnelKpis.new_leads || 0;
+            const slaTitleEl = document.getElementById('alert-sla-title');
+            const slaDescEl = document.getElementById('alert-sla-desc');
+            const slaBadgeEl = document.getElementById('alert-sla-badge');
+            if (slaTitleEl) slaTitleEl.textContent = isAr ? 'استجابة SLA للطلبات' : 'Lead SLA Response';
+            if (slaDescEl) {
+                slaDescEl.textContent = newLeads > 0 
+                    ? (isAr ? `${newLeads} طلبات جديدة تنتظر التواصل الفوري` : `${newLeads} new leads pending first contact`)
+                    : (isAr ? 'تم استيفاء التواصل مع كافة الطلبات' : 'All incoming leads contacted');
+            }
+            if (slaBadgeEl) {
+                slaBadgeEl.textContent = newLeads > 0 ? (isAr ? `${newLeads} بانتظار` : `${newLeads} Pending`) : (isAr ? 'مستوفى' : 'Compliant');
+            }
+
+            // 3. Viewings
+            const viewingsCount = funnelKpis.viewings || 0;
+            const viewTitleEl = document.getElementById('alert-viewings-title');
+            const viewDescEl = document.getElementById('alert-viewings-desc');
+            const viewBadgeEl = document.getElementById('alert-viewings-badge');
+            if (viewTitleEl) viewTitleEl.textContent = isAr ? 'المعاينات الميدانية' : 'Field Viewings';
+            if (viewDescEl) {
+                viewDescEl.textContent = viewingsCount > 0
+                    ? (isAr ? `${viewingsCount} معاينة مجدولة ومنفذة للعقارات` : `${viewingsCount} scheduled & completed visits`)
+                    : (isAr ? 'جدولة مواعيد معاينات الوحدات مع العملاء' : 'Schedule property client visits');
+            }
+            if (viewBadgeEl) {
+                viewBadgeEl.textContent = viewingsCount > 0 ? (isAr ? `${viewingsCount} معاينة` : `${viewingsCount} Viewings`) : (isAr ? 'جدولة' : 'Schedule');
+            }
+
+            // 4. Reminders / Pings
+            const unreadPings = pings.unread_count || 0;
+            const pingsTitleEl = document.getElementById('alert-pings-title');
+            const pingsDescEl = document.getElementById('alert-pings-desc');
+            const pingsBadgeEl = document.getElementById('alert-pings-badge');
+            if (pingsTitleEl) pingsTitleEl.textContent = isAr ? 'رسائل التذكير والمهام' : 'Operational Pings';
+            if (pingsDescEl) {
+                pingsDescEl.textContent = unreadPings > 0
+                    ? (isAr ? `${unreadPings} تذكيرات عاجلة غير مقروءة بالصندوق` : `${unreadPings} unread operational pings`)
+                    : (isAr ? 'لا توجد تنبيهات عاجلة غير مقروءة' : 'No unread urgent pings');
+            }
+            if (pingsBadgeEl) {
+                pingsBadgeEl.textContent = unreadPings > 0 ? (isAr ? `${unreadPings} جديد` : `${unreadPings} New`) : (isAr ? 'محدث' : 'Up to date');
             }
         }
 
@@ -3824,6 +4505,56 @@
                     ? `الفعلي: ${rv.actual_income.toLocaleString()} | المتوقع: ${rv.forecast_income.toLocaleString()} ر.س`
                     : `Actual: ${rv.actual_income.toLocaleString()} | Forecast: ${rv.forecast_income.toLocaleString()} SAR`);
             }
+
+            // Update Article 7 Benefits and Tooltips Dynamically
+            const setBenefit = (cardId, benefitHtml, tooltipText) => {
+                const card = document.getElementById(cardId);
+                if (card) {
+                    if (tooltipText) card.title = tooltipText;
+                    const bBox = card.querySelector('.kpi-benefit-box');
+                    if (bBox) {
+                        const txt = bBox.querySelector('.benefit-text');
+                        if (txt) txt.innerHTML = benefitHtml;
+                    }
+                }
+            };
+
+            if (isFinanceView) {
+                setBenefit('card-m-sla', 
+                    isAr ? '<strong>الفائدة:</strong> تسريع تدقيق التحويلات وتثبيت حجز الوحدات نظامياً' : '<strong>Benefit:</strong> Fast audit of wire transfers & secure legal booking',
+                    isAr ? 'المادة 7 (معادلة 7.1 للمالية): نسبة سندات العربون والتحويلات البنكية المدققة ضمن المهلة النظامية المعتمدة' : 'Deposit wire transfers audited on time per SLA');
+                setBenefit('card-m-cohort', 
+                    isAr ? '<strong>الفائدة:</strong> تعظيم السيولة النقدية وتقليل الذمم المدينة المتأخرة' : '<strong>Benefit:</strong> Maximize cash inflow & minimize receivables',
+                    isAr ? 'المادة 7 (معادلة 7.2 للمالية): نسبة المبالغ المحصلة فعلياً مقارنة بإجمالي الفواتير والمستحقات الصادرة' : 'Cash collected vs invoiced dues');
+                setBenefit('card-m-task', 
+                    isAr ? '<strong>الفائدة:</strong> حوكمة إقفال المطابقات والفواتير دون أي تأخير' : '<strong>Benefit:</strong> Financial task discipline & timely reconciliations',
+                    isAr ? 'المادة 7 (معادلة 7.3 للمالية): نسبة المهام المالية والمحاسبية المنجزة في موعد استحقاقها' : 'On-time financial tasks completion rate');
+                setBenefit('card-m-viewing', 
+                    isAr ? '<strong>الفائدة:</strong> تحفيز الوسطاء بالصرف العادل والسريع للعمولات المستحقة' : '<strong>Benefit:</strong> Prompt broker commission payouts after deal close',
+                    isAr ? 'المادة 7 (معادلة 7.4 للمالية): نسبة عمولات المبيعات والوساطة المصروفة للوسطاء ضمن مهلة الاستحقاق' : 'Broker commissions disbursed on time');
+                setBenefit('card-m-variance', 
+                    isAr ? '<strong>الفائدة:</strong> المقارنة المعيارية للتحصيل ضد المستهدف المالي المعتمد' : '<strong>Benefit:</strong> Financial forecast accuracy & cash benchmark',
+                    isAr ? 'المادة 7 (معادلة 7.5 للمالية): نسبة الانحراف المالي بين التدفقات النقدية المحصلة والموازنة التقديرية' : 'Variance between actual vs forecast revenue');
+            } else {
+                setBenefit('card-m-sla', 
+                    isAr ? '<strong>الفائدة:</strong> منع تسرب العملاء الجدد وضمان سرعة الاستجابة الأولى' : '<strong>Benefit:</strong> Prevent lead drop-off & enforce rapid first response',
+                    isAr ? 'المادة 7 (معادلة 7.1): نسبة الطلبات المتجاوب معها ضمن نافذة SLA المحددة (ساعتان للطلبات الفورية). المستهدف: ≥ 85%' : 'Leads contacted within SLA window');
+                setBenefit('card-m-cohort', 
+                    isAr ? '<strong>الفائدة:</strong> قياس كفاءة الإغلاق البيعي ومعدل نجاح الدفعة' : '<strong>Benefit:</strong> Measure sales closing efficiency & cohort win rates',
+                    isAr ? 'المادة 7 (معادلة 7.2): نسبة الصفقات الناجحة من إجمالي الطلبات المؤهلة للدفعة الزمنية. المستهدف: ≥ 25%' : 'Won deals out of qualified cohort leads');
+                setBenefit('card-m-task', 
+                    isAr ? '<strong>الفائدة:</strong> فرض الانضباط ومنع تراكم المهام ومتابعة العملاء' : '<strong>Benefit:</strong> Enforce operational discipline & prevent task bottlenecks',
+                    isAr ? 'المادة 7 (معادلة 7.3): نسبة المهام المنفذة في موعدها المحدد أو قبله دون تأخير. المستهدف: ≥ 90%' : 'Tasks completed on-time without delays');
+                setBenefit('card-m-viewing', 
+                    isAr ? '<strong>الفائدة:</strong> تقييم جودة المعاينات وملاءمة العقار لرغبة العميل' : '<strong>Benefit:</strong> Assess viewing quality & lead-unit matching precision',
+                    isAr ? 'المادة 7 (معادلة 7.4): نسبة العروض المالية الناتجة عن المعاينات الميدانية المنجزة. المستهدف: ≥ 30%' : 'Offers generated from completed property viewings');
+                setBenefit('card-m-variance', 
+                    isAr ? '<strong>الفائدة:</strong> قياس دقة التخطيط المالي وتفادي فجوات التدفق النقدي' : '<strong>Benefit:</strong> Forecast precision & rental cashflow variance control',
+                    isAr ? 'المادة 7 (معادلة 7.5): نسبة الانحراف بين الإيراد التأجيري الفعلي والمستهدف المتوقع. المستهدف: ±5%' : 'Variance between actual rental income vs forecast');
+            }
+
+            // Sync alerts ribbon
+            renderExecutiveAlertsRibbon();
 
             // Role Perspective Badge
             if (d.role_perspective) {
@@ -4823,29 +5554,29 @@
                     <table class="dash-table">
                         <thead>
                             <tr>
-                                <th>${isAr ? 'رمز الفرع' : 'Code'}</th>
-                                <th>${isAr ? 'اسم الفرع' : 'Branch Name'}</th>
-                                <th>${isAr ? 'الوسطاء' : 'Agents'}</th>
-                                <th>${isAr ? 'الطلبات' : 'Leads'}</th>
-                                <th>${isAr ? 'الفرص' : 'Open Opps'}</th>
-                                <th>${isAr ? 'المعاينات' : 'Viewings'}</th>
-                                <th>${isAr ? 'العقود' : 'Contracts'}</th>
-                                <th>${isAr ? 'قيمة المبيعات' : 'Sales Value'}</th>
-                                <th>${isAr ? 'التفاصيل' : 'Drilldown'}</th>
+                                <th style="width: 110px; min-width: 110px; text-align: center;">${isAr ? 'رمز الفرع' : 'Code'}</th>
+                                <th style="min-width: 160px;">${isAr ? 'اسم الفرع' : 'Branch Name'}</th>
+                                <th style="width: 85px; min-width: 85px; text-align: center;">${isAr ? 'الوسطاء' : 'Agents'}</th>
+                                <th style="width: 85px; min-width: 85px; text-align: center;">${isAr ? 'الطلبات' : 'Leads'}</th>
+                                <th style="width: 85px; min-width: 85px; text-align: center;">${isAr ? 'الفرص' : 'Open Opps'}</th>
+                                <th style="width: 95px; min-width: 95px; text-align: center;">${isAr ? 'المعاينات' : 'Viewings'}</th>
+                                <th style="width: 95px; min-width: 95px; text-align: center;">${isAr ? 'العقود' : 'Contracts'}</th>
+                                <th style="width: 140px; min-width: 140px; text-align: right; white-space: nowrap;">${isAr ? 'قيمة المبيعات' : 'Sales Value'}</th>
+                                <th style="width: 130px; min-width: 130px; text-align: center;">${isAr ? 'التفاصيل' : 'Drilldown'}</th>
                             </tr>
                         </thead>
                         <tbody>
                             ${branches.map(b => `
                                 <tr>
-                                    <td><span class="id-badge">${b.branch_code}</span></td>
+                                    <td style="text-align: center;"><span class="id-badge">${b.branch_code}</span></td>
                                     <td><strong>${b.name}</strong></td>
-                                    <td>${b.agents_count}</td>
-                                    <td>${b.leads_count}</td>
-                                    <td>${b.open_opps}</td>
-                                    <td><span class="badge" style="background:#e0f2fe; color:#0369a1; font-weight:700; padding:2px 6px; border-radius:4px;">${b.viewings_count || 0}</span></td>
-                                    <td><span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700; padding:2px 6px; border-radius:4px;">${b.contracts_count}</span></td>
-                                    <td><strong style="color:#047857;">${Number(b.sales_value).toLocaleString()} SAR</strong></td>
-                                    <td>
+                                    <td style="text-align: center;">${b.agents_count}</td>
+                                    <td style="text-align: center;">${b.leads_count}</td>
+                                    <td style="text-align: center;">${b.open_opps}</td>
+                                    <td style="text-align: center;"><span class="badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;">${b.viewings_count || 0}</span></td>
+                                    <td style="text-align: center;"><span class="badge" style="background:#dcfce7; color:#15803d; border:1px solid #bbf7d0;">${b.contracts_count}</span></td>
+                                    <td style="text-align: right; white-space: nowrap;"><strong style="color:#047857;">${Number(b.sales_value).toLocaleString()} SAR</strong></td>
+                                    <td style="text-align: center;">
                                         <button class="btn-drill" onclick="drillToBranch('${b.branch_id}', '${b.name.replace(/'/g, "\\'")}', '${b.branch_code}')">
                                             ${isAr ? 'استعراض الوسطاء ❯' : 'View Agents ❯'}
                                         </button>
@@ -4870,14 +5601,14 @@
                     <table class="dash-table">
                         <thead>
                             <tr>
-                                <th>${isAr ? 'الموظف / الوسيط' : 'Agent / Staff'}</th>
-                                <th>${isAr ? 'الفرع' : 'Branch'}</th>
-                                <th>${isAr ? 'الطلبات' : 'Leads'}</th>
-                                <th>${isAr ? 'الفرص البيعية' : 'Open Opps'}</th>
-                                <th>${isAr ? 'المعاينات' : 'Viewings'}</th>
-                                <th>${isAr ? 'العقود المبرمة' : 'Contracts'}</th>
-                                <th>${isAr ? 'قيمة المبيعات' : 'Sales Value'}</th>
-                                <th>${isAr ? 'استعراض الصفقات' : 'Action'}</th>
+                                <th style="min-width: 170px;">${isAr ? 'الموظف / الوسيط' : 'Agent / Staff'}</th>
+                                <th style="width: 140px; min-width: 130px;">${isAr ? 'الفرع' : 'Branch'}</th>
+                                <th style="width: 85px; min-width: 85px; text-align: center;">${isAr ? 'الطلبات' : 'Leads'}</th>
+                                <th style="width: 100px; min-width: 95px; text-align: center;">${isAr ? 'الفرص البيعية' : 'Open Opps'}</th>
+                                <th style="width: 95px; min-width: 95px; text-align: center;">${isAr ? 'المعاينات' : 'Viewings'}</th>
+                                <th style="width: 105px; min-width: 100px; text-align: center;">${isAr ? 'العقود المبرمة' : 'Contracts'}</th>
+                                <th style="width: 140px; min-width: 140px; text-align: right; white-space: nowrap;">${isAr ? 'قيمة المبيعات' : 'Sales Value'}</th>
+                                <th style="width: 130px; min-width: 130px; text-align: center;">${isAr ? 'استعراض الصفقات' : 'Action'}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -4890,12 +5621,12 @@
                                         </div>
                                     </td>
                                     <td>${a.branch_name || '--'}</td>
-                                    <td>${a.leads_count}</td>
-                                    <td>${a.open_opps}</td>
-                                    <td>${a.viewings_count}</td>
-                                    <td><span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700; padding:2px 6px; border-radius:4px;">${a.contracts_count}</span></td>
-                                    <td><strong style="color:#047857;">${Number(a.sales_value).toLocaleString()} SAR</strong></td>
-                                    <td>
+                                    <td style="text-align: center;">${a.leads_count}</td>
+                                    <td style="text-align: center;">${a.open_opps}</td>
+                                    <td style="text-align: center;">${a.viewings_count}</td>
+                                    <td style="text-align: center;"><span class="badge" style="background:#dcfce7; color:#15803d; border:1px solid #bbf7d0;">${a.contracts_count}</span></td>
+                                    <td style="text-align: right; white-space: nowrap;"><strong style="color:#047857;">${Number(a.sales_value).toLocaleString()} SAR</strong></td>
+                                    <td style="text-align: center;">
                                         <button class="btn-drill" onclick="drillToAgent('${a.user_id}', '${a.full_name.replace(/'/g, "\\'")}')">
                                             ${isAr ? 'استعراض الفرص ❯' : 'View Deals ❯'}
                                         </button>
@@ -4955,16 +5686,16 @@
                     <table class="dash-table">
                         <thead>
                             <tr>
-                                <th>${isAr ? 'النوع' : 'Type'}</th>
-                                <th>${isAr ? 'رقم الطلب' : 'Lead ID'}</th>
-                                <th>${isAr ? 'رقم الفرصة' : 'Opportunity ID'}</th>
-                                <th>${isAr ? 'العميل' : 'Customer'}</th>
-                                <th>${isAr ? 'الغرض' : 'Inquiry'}</th>
-                                <th>${isAr ? 'المرحلة / الحالة' : 'Stage / Status'}</th>
-                                <th>${isAr ? 'الميزانية / القيمة' : 'Budget / Value'}</th>
-                                <th>${isAr ? 'العقار / الوحدة' : 'Property / Unit'}</th>
-                                <th>${isAr ? 'المسؤول' : 'Agent'}</th>
-                                <th>${isAr ? 'إجراءات ومسار الطلب' : 'Action & History'}</th>
+                                <th style="width: 105px; min-width: 105px; text-align: center;">${isAr ? 'النوع' : 'Type'}</th>
+                                <th style="width: 120px; min-width: 120px; text-align: center;">${isAr ? 'رقم الطلب' : 'Lead ID'}</th>
+                                <th style="width: 155px; min-width: 155px; text-align: center;">${isAr ? 'رقم الفرصة' : 'Opportunity ID'}</th>
+                                <th style="min-width: 140px;">${isAr ? 'العميل' : 'Customer'}</th>
+                                <th style="width: 75px; min-width: 75px; text-align: center;">${isAr ? 'الغرض' : 'Inquiry'}</th>
+                                <th style="width: 140px; min-width: 135px; text-align: center;">${isAr ? 'المرحلة / الحالة' : 'Stage / Status'}</th>
+                                <th style="width: 125px; min-width: 120px; text-align: right; white-space: nowrap;">${isAr ? 'الميزانية / القيمة' : 'Budget / Value'}</th>
+                                <th style="min-width: 140px;">${isAr ? 'العقار / الوحدة' : 'Property / Unit'}</th>
+                                <th style="width: 120px; min-width: 110px;">${isAr ? 'المسؤول' : 'Agent'}</th>
+                                <th style="width: 205px; min-width: 205px; text-align: center;">${isAr ? 'إجراءات ومسار الطلب' : 'Action & History'}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -4997,41 +5728,41 @@
 
                                 return `
                                     <tr class="workspace-deal-row ${isSelected ? 'selected-deal-row' : ''}" onclick="onWorkspaceDealClick('${safeLeadId}', '${safeOppId}', this, '${safeCust}', '${safeVal}')" title="${isAr ? 'اضغط لتحديد الصفقة وتصفية المفكرات وتاريخ المسار 360°' : 'Click to select deal and filter agendas & 360° journey'}">
-                                        <td>
+                                        <td style="text-align: center;">
                                             ${isLead 
-                                                ? `<span class="badge" style="background:#e0f2fe; color:#0369a1; font-weight:700; font-size:0.75em; padding:3px 7px; border-radius:4px;">🎯 ${isAr ? 'طلب عقاري' : 'Lead'}</span>`
-                                                : `<span class="badge" style="background:#fef3c7; color:#b45309; font-weight:700; font-size:0.75em; padding:3px 7px; border-radius:4px;">💼 ${isAr ? 'فرصة بيعية' : 'Opportunity'}</span>`
+                                                ? `<span class="badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;">🎯 ${isAr ? 'طلب عقاري' : 'Lead'}</span>`
+                                                : `<span class="badge" style="background:#fef3c7; color:#b45309; border:1px solid #fde68a;">💼 ${isAr ? 'فرصة بيعية' : 'Opportunity'}</span>`
                                             }
                                         </td>
-                                        <td>
-                                            ${op.lead_id ? `<span class="badge" style="background:#e0e7ff; color:#3730a3; font-weight:700; font-size:0.82em; padding:3px 8px; border-radius:4px;">${op.lead_id}</span>` : '<span style="color:var(--text-muted);">--</span>'}
+                                        <td style="text-align: center;">
+                                            ${op.lead_id ? `<span class="lead-interactive-badge" onclick="event.stopPropagation(); selectLeadFromAgenda('${op.lead_id}')" title="${isAr ? 'عرض مسار الطلب' : 'View lead'}">👤 ${op.lead_id}</span>` : '<span style="color:var(--text-muted);">--</span>'}
                                         </td>
-                                        <td>
-                                            ${op.opportunity_id ? `<span class="id-badge">${op.opportunity_id}</span>` : `<span style="color:var(--text-muted); font-size:0.78em; font-style:italic;">${isAr ? 'قيد التأهيل' : 'Qualification'}</span>`}
+                                        <td style="text-align: center;">
+                                            ${op.opportunity_id ? `<span class="id-badge">${op.opportunity_id}</span>` : `<span style="color:var(--text-muted); font-size:0.75em; font-style:italic;">${isAr ? 'قيد التأهيل' : 'Qualification'}</span>`}
                                         </td>
                                         <td>
                                             <strong>${op.customer_name || 'Customer'}</strong>
                                             ${op.customer_mobile ? `<div style="font-size:0.75em; color:var(--text-muted);">${op.customer_mobile}</div>` : ''}
                                         </td>
-                                        <td>
-                                            ${inq ? `<span class="badge" style="background:${inq.bg}; color:${inq.color}; font-weight:700; font-size:0.75em; padding:2px 7px; border-radius:4px;">${isAr ? inq.ar : inq.en}</span>` : '<span style="color:var(--text-muted);">--</span>'}
+                                        <td style="text-align: center;">
+                                            ${inq ? `<span class="badge" style="background:${inq.bg}; color:${inq.color}; border:1px solid ${inq.color}30;">${isAr ? inq.ar : inq.en}</span>` : '<span style="color:var(--text-muted);">--</span>'}
                                         </td>
-                                        <td><span class="badge" style="background:${badgeBg}; color:${badgeColor}; font-weight:700; padding:2px 8px; border-radius:4px; font-size:0.75em;">${stageText}</span></td>
-                                        <td><strong>${Number(op.expected_value).toLocaleString()} SAR</strong></td>
+                                        <td style="text-align: center;"><span class="badge" style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeColor}35;">${stageText}</span></td>
+                                        <td style="text-align: right; white-space: nowrap;"><strong>${Number(op.expected_value).toLocaleString()} SAR</strong></td>
                                         <td>
                                             ${op.unit_number 
                                                 ? `<div><strong>Unit ${op.unit_number}</strong> <span style="font-size:0.75em; color:var(--text-muted);">(${op.building_name || op.project_name || 'Asset'})</span></div>` 
                                                 : (op.project_name ? `<span>${op.project_name}</span>` : `<span style="color:var(--text-muted); font-size:0.8em;">${isAr ? 'غير محدد بعد' : 'Unassigned'}</span>`)}
                                         </td>
                                         <td>${op.agent_name || '--'}</td>
-                                        <td>
-                                            <div style="display:flex; gap:6px; align-items:center;" onclick="event.stopPropagation();">
-                                                <button type="button" class="btn-drill" onclick="onWorkspaceDealClick('${safeLeadId}', '${safeOppId}', this.closest('tr'), '${safeCust}', '${safeVal}')" style="background:#0284c7; color:white; border:none; padding:4px 9px; font-size:0.78em; border-radius:4px; font-weight:700;">
+                                        <td style="text-align: center;">
+                                            <div style="display:flex; gap:5px; align-items:center; justify-content:center;" onclick="event.stopPropagation();">
+                                                <button type="button" class="btn-drill primary-drill" onclick="onWorkspaceDealClick('${safeLeadId}', '${safeOppId}', this.closest('tr'), '${safeCust}', '${safeVal}')" title="${isAr ? 'تحديد ومسار 360°' : 'Select & 360°'}">
                                                     🎯 ${isAr ? 'تحديد ومسار 360°' : 'Select & 360°'}
                                                 </button>
                                                 ${isLead 
-                                                    ? `<a href="leads.html" class="btn-drill" style="text-decoration:none; display:inline-block; font-size:0.78em; padding:4px 9px;">${isAr ? 'الطلبات ➔' : 'Leads ➔'}</a>`
-                                                    : `<a href="sales.html" class="btn-drill" style="text-decoration:none; display:inline-block; font-size:0.78em; padding:4px 9px;">${isAr ? 'مسار البيع ➔' : 'Pipeline ➔'}</a>`
+                                                    ? `<a href="leads.html" class="btn-drill" title="${isAr ? 'الانتقال لصفحة الطلبات' : 'Go to Leads'}">${isAr ? 'الطلبات ➔' : 'Leads ➔'}</a>`
+                                                    : `<a href="sales.html" class="btn-drill" title="${isAr ? 'الانتقال لمسار البيع' : 'Go to Pipeline'}">${isAr ? 'مسار البيع ➔' : 'Pipeline ➔'}</a>`
                                                 }
                                             </div>
                                         </td>

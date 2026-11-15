@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field
 
@@ -216,6 +216,16 @@ class OrganizationOut(BaseModel):
     timezone: str
     currency_code: str
     tax_number: Optional[str] = None
+    cr_number: Optional[str] = None
+    fal_license_number: Optional[str] = None
+    fal_license_expiry: Optional[date] = None
+    balady_license_number: Optional[str] = None
+    balady_license_expiry: Optional[str] = None
+    civil_defense_license_number: Optional[str] = None
+    civil_defense_expiry: Optional[str] = None
+    national_address: Optional[str] = None
+    city: Optional[str] = None
+    metadata: Optional[Any] = None
     status: str
     created_at: datetime
     updated_at: datetime
@@ -224,6 +234,15 @@ class OrganizationUpdateIn(BaseModel):
     legal_name: Optional[str] = None
     trade_name: Optional[str] = None
     tax_number: Optional[str] = None
+    cr_number: Optional[str] = None
+    fal_license_number: Optional[str] = None
+    fal_license_expiry: Optional[date] = None
+    balady_license_number: Optional[str] = None
+    balady_license_expiry: Optional[str] = None
+    civil_defense_license_number: Optional[str] = None
+    civil_defense_expiry: Optional[str] = None
+    national_address: Optional[str] = None
+    city: Optional[str] = None
     timezone: Optional[str] = None
     currency_code: Optional[str] = None
 

@@ -367,15 +367,15 @@ class TestWorkflowStage3(unittest.IsolatedAsyncioTestCase):
             opp = await self.conn.fetchrow("SELECT stage FROM opportunities WHERE opportunity_id = $1", opp_id)
             self.assertEqual(opp["stage"], "VIEWING")
 
-            # Check new TASK_VIEWING_SCHEDULE is auto-spawned
+            # Check new TASK_MATCH_PROPERTIES is auto-spawned
             new_sched_task = await self.conn.fetchrow(
                 """
                 SELECT * FROM tasks 
-                WHERE opportunity_id = $1 AND template_id = 'TASK_VIEWING_SCHEDULE' AND status IN ('PENDING', 'OPEN')
+                WHERE opportunity_id = $1 AND template_id = 'TASK_MATCH_PROPERTIES' AND status IN ('PENDING', 'OPEN')
                 """,
                 opp_id
             )
-            self.assertIsNotNone(new_sched_task, "Alternative TASK_VIEWING_SCHEDULE must be auto-spawned")
+            self.assertIsNotNone(new_sched_task, "Alternative TASK_MATCH_PROPERTIES must be auto-spawned")
 
         finally:
             await tr.rollback()
@@ -747,14 +747,14 @@ class TestWorkflowStage3(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(res["status"], "COMPLETED")
             self.assertEqual(res["new_stage"], "VIEWING")
-            self.assertEqual(res["business_transition"]["next_action"]["type"], "VIEWING_TASK_SPAWNED")
+            self.assertEqual(res["business_transition"]["next_action"]["type"], "RESCHEDULE_TASK_SPAWNED")
 
-            # Verify new TASK_VIEWING_SCHEDULE was spawned
+            # Verify new TASK_VIEWING_RESCHEDULE was spawned
             next_task = await self.conn.fetchrow(
-                "SELECT task_id, template_id, status, priority FROM tasks WHERE opportunity_id = $1 AND template_id = 'TASK_VIEWING_SCHEDULE' AND status IN ('PENDING', 'OPEN')",
+                "SELECT task_id, template_id, status, priority FROM tasks WHERE opportunity_id = $1 AND template_id = 'TASK_VIEWING_RESCHEDULE' AND status IN ('PENDING', 'OPEN')",
                 opp_id
             )
-            self.assertIsNotNone(next_task, "TASK_VIEWING_SCHEDULE must be auto-spawned for another viewing")
+            self.assertIsNotNone(next_task, "TASK_VIEWING_RESCHEDULE must be auto-spawned for another viewing")
             self.assertEqual(next_task["priority"], "HIGH")
 
         finally:

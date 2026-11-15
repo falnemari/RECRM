@@ -604,6 +604,7 @@ RESERVATION_SELECT_QUERY = """
     SELECT 
         r.reservation_id,
         r.opportunity_id,
+        opp.lead_id AS lead_id,
         r.unit_id,
         u.unit_number,
         u.owner_customer_id,
@@ -896,7 +897,10 @@ async def list_offers(
             CAST(o.offer_amount AS FLOAT) AS offer_amount,
             o.submitted_at,
             o.valid_until,
-            o.status
+            o.status,
+            o.concession_types,
+            o.concessions_details,
+            o.approval_justification
         FROM offers o
         LEFT JOIN units u ON o.unit_id = u.unit_id
         LEFT JOIN customers owner_c ON u.owner_customer_id = owner_c.customer_id
@@ -932,7 +936,10 @@ async def get_offer(offer_id: str, conn: asyncpg.Connection = Depends(get_db)):
             CAST(o.offer_amount AS FLOAT) AS offer_amount,
             o.submitted_at,
             o.valid_until,
-            o.status
+            o.status,
+            o.concession_types,
+            o.concessions_details,
+            o.approval_justification
         FROM offers o
         LEFT JOIN units u ON o.unit_id = u.unit_id
         LEFT JOIN customers owner_c ON u.owner_customer_id = owner_c.customer_id
@@ -975,7 +982,10 @@ async def create_offer(
             CAST(o.offer_amount AS FLOAT) AS offer_amount,
             o.submitted_at,
             o.valid_until,
-            o.status
+            o.status,
+            o.concession_types,
+            o.concessions_details,
+            o.approval_justification
         FROM offers o
         LEFT JOIN units u ON o.unit_id = u.unit_id
         LEFT JOIN opportunities opp ON o.opportunity_id = opp.opportunity_id
@@ -1038,7 +1048,10 @@ async def update_offer(offer_id: str, payload: OfferUpdateIn, conn: asyncpg.Conn
             CAST(o.offer_amount AS FLOAT) AS offer_amount,
             o.submitted_at,
             o.valid_until,
-            o.status
+            o.status,
+            o.concession_types,
+            o.concessions_details,
+            o.approval_justification
         FROM offers o
         LEFT JOIN units u ON o.unit_id = u.unit_id
         LEFT JOIN opportunities opp ON o.opportunity_id = opp.opportunity_id

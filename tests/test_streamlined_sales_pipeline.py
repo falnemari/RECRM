@@ -63,6 +63,10 @@ async def test_streamlined_sales_pipeline_end_to_end():
             outcome="CONTACTED & QUALIFIED",
             notes="عميل مؤهل ومهتم بشراء فيلا شمال الرياض",
             qualification_data={
+                "inquiry_type": "BUY",
+                "priority": "URGENT",
+                "bedrooms_min": 5,
+                "area_min_sqm": 450,
                 "budget_min": 2500000,
                 "budget_max": 3500000
             }
@@ -70,9 +74,15 @@ async def test_streamlined_sales_pipeline_end_to_end():
         assert complete_res["status"] == "COMPLETED"
         assert complete_res["business_transition"]["status"] == "QUALIFIED"
 
-        # Verify lead status & first_contact_at
-        lead_row = await conn.fetchrow("SELECT status, first_contact_at, budget_min, budget_max FROM leads WHERE lead_id = $1", lead_id)
+        # Verify lead status, first_contact_at, and qualification fields update
+        lead_row = await conn.fetchrow("""
+            SELECT status, priority, first_contact_at, budget_min, budget_max, bedrooms_min, area_min_sqm 
+            FROM leads WHERE lead_id = $1
+        """, lead_id)
         assert lead_row["status"] == "QUALIFIED"
+        assert lead_row["priority"] == "URGENT"
+        assert lead_row["bedrooms_min"] == 5
+        assert float(lead_row["area_min_sqm"]) == 450.0
         assert lead_row["first_contact_at"] is not None
         assert float(lead_row["budget_min"]) == 2500000.0
 
@@ -176,5 +186,73 @@ async def test_streamlined_unreachable_retry_and_terminal():
         await conn.execute("DELETE FROM tasks WHERE lead_id = $1", lead_id)
         await conn.execute("DELETE FROM leads WHERE lead_id = $1", lead_id)
 
+    finally:
+        await conn.close()
+
+
+@pytest.mark.asyncio
+async def test_reservation_deposit_uses_agreed_discounted_offer_price():
+    """
+    Rule: Reservation deposit must be calculated based on the agreed discounted offer price (e.g. 1,300,000 SAR -> 65,000 SAR)
+    and NEVER the original asking/listing price (e.g. 1,350,000 SAR -> 67,500 SAR).
+    """
+    conn = await asyncpg.connect("postgresql://postgres:fAlnemari%401392@localhost:5432/redb")
+    try:
+        tr = conn.transaction()
+        await tr.start()
+
+        org_id = await conn.fetchval("SELECT organization_id FROM organizations LIMIT 1") or "organization-1"
+        cust_id = "test-cust-dep-discount"
+        lead_id = "test-lead-dep-discount"
+        opp_id = "test-opp-dep-discount"
+        unit_id = "test-unit-dep-discount"
+        agent_id = await conn.fetchval("SELECT user_id FROM users WHERE status = 'ACTIVE' LIMIT 1") or "user-51"
+
+        await conn.execute("""
+            INSERT INTO customers (customer_id, organization_id, customer_type, first_name, last_name, mobile, status, created_at, updated_at)
+            VALUES ($1, $2, 'INDIVIDUAL', 'Test', 'Buyer', '+966551122334', 'ACTIVE', NOW(), NOW())
+        """, cust_id, org_id)
+
+        await conn.execute("""
+            INSERT INTO units (unit_id, unit_number, property_type_id, asking_price, status, created_at, updated_at)
+            VALUES ($1, 'Unit-Dep-Test', 'property_type-8', 1350000.0, 'AVAILABLE', NOW(), NOW())
+        """, unit_id)
+
+        await conn.execute("""
+            INSERT INTO leads (lead_id, organization_id, customer_id, inquiry_type, status, priority, created_at, updated_at)
+            VALUES ($1, $2, $3, 'BUY', 'QUALIFIED', 'HIGH', NOW(), NOW())
+        """, lead_id, org_id, cust_id)
+
+        await conn.execute("""
+            INSERT INTO opportunities (opportunity_id, lead_id, customer_id, assigned_user_id, stage, expected_value, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, 'NEGOTIATION', 1300000.0, NOW(), NOW())
+        """, opp_id, lead_id, cust_id, agent_id)
+
+        # Record accepted discounted offer: 1,300,000 SAR
+        await conn.execute("""
+            INSERT INTO offers (offer_id, opportunity_id, unit_id, offer_amount, status, submitted_at, valid_until)
+            VALUES ('offer-dep-test', $1, $2, 1300000.0, 'ACCEPTED', NOW(), NOW() + INTERVAL '7 days')
+        """, opp_id, unit_id)
+
+        # Call create_unit_reservation without explicit deposit_amount
+        res = await WorkflowEngine.create_unit_reservation(
+            conn=conn,
+            opportunity_id=opp_id,
+            unit_id=unit_id,
+            customer_id=cust_id,
+            deposit_amount=None,
+            expiry_hours=48,
+            user_id=agent_id
+        )
+
+        assert res is not None
+        # Assert deposit is exactly 5% of 1,300,000 (= 65,000.0) NOT 5% of 1,350,000 (= 67,500.0)
+        assert float(res["deposit_amount"]) == 65000.0, f"Expected 65,000 SAR (5% of 1.3M) but got {res['deposit_amount']}"
+
+        # Check in DB
+        db_dep = await conn.fetchval("SELECT deposit_amount FROM reservations WHERE reservation_id = $1", res["reservation_id"])
+        assert float(db_dep) == 65000.0
+
+        await tr.rollback()
     finally:
         await conn.close()

@@ -62,6 +62,7 @@ class TestConcurrencyControls(unittest.IsolatedAsyncioTestCase):
         await self.conn.execute("DELETE FROM activities WHERE customer_id = $1", self.test_customer_id)
         await self.conn.execute("DELETE FROM opportunity_units WHERE opportunity_id IN (SELECT opportunity_id FROM opportunities WHERE customer_id = $1)", self.test_customer_id)
         await self.conn.execute("DELETE FROM offers WHERE opportunity_id IN (SELECT opportunity_id FROM opportunities WHERE customer_id = $1)", self.test_customer_id)
+        await self.conn.execute("DELETE FROM invoices WHERE opportunity_id IN (SELECT opportunity_id FROM opportunities WHERE customer_id = $1)", self.test_customer_id)
         await self.conn.execute("DELETE FROM opportunities WHERE customer_id = $1", self.test_customer_id)
         await self.conn.execute("DELETE FROM documents WHERE unit_id = $1 OR customer_id = $2", self.test_unit_id, self.test_customer_id)
         await self.conn.execute("DELETE FROM leads WHERE customer_id = $1", self.test_customer_id)
@@ -123,6 +124,7 @@ class TestConcurrencyControls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(unit_st, "RESERVED")
 
         # Cleanup
+        await self.conn.execute("DELETE FROM invoices WHERE opportunity_id IN ($1, $2)", opp1, opp2)
         await self.conn.execute("DELETE FROM tasks WHERE opportunity_id IN ($1, $2)", opp1, opp2)
         await self.conn.execute("DELETE FROM activities WHERE opportunity_id IN ($1, $2)", opp1, opp2)
         await self.conn.execute("DELETE FROM reservations WHERE unit_id = $1", self.test_unit_id)
@@ -182,6 +184,7 @@ class TestConcurrencyControls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(unit_st, "RENTED")
 
         # Cleanup
+        await self.conn.execute("DELETE FROM invoices WHERE opportunity_id IN ($1, $2)", opp1, opp2)
         await self.conn.execute("DELETE FROM tasks WHERE opportunity_id IN ($1, $2)", opp1, opp2)
         await self.conn.execute("DELETE FROM activities WHERE opportunity_id IN ($1, $2)", opp1, opp2)
         await self.conn.execute("DELETE FROM rent_collections WHERE tenancy_id IN (SELECT tenancy_id FROM tenancies WHERE unit_id = $1)", self.test_unit_id)

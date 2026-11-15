@@ -1,4 +1,4 @@
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from uuid import uuid4
 from datetime import datetime, timezone
 import json
@@ -222,24 +222,35 @@ async def list_tasks(
             u.full_name AS assigned_user_name,
             t.customer_id,
             COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
-            t.lead_id,
-            t.opportunity_id,
-            COALESCE(l.inquiry_type, lo.inquiry_type) AS inquiry_type,
-            COALESCE(l.preferred_property_type_id, lo.preferred_property_type_id) AS preferred_property_type_id,
+            COALESCE(t.lead_id, pt_task.lead_id) AS lead_id,
+            COALESCE(t.opportunity_id, pt_task.opportunity_id) AS opportunity_id,
+            COALESCE(l.inquiry_type, lo.inquiry_type, plo.inquiry_type) AS inquiry_type,
+            COALESCE(l.preferred_property_type_id, lo.preferred_property_type_id, plo.preferred_property_type_id) AS preferred_property_type_id,
             pt.name_en AS preferred_property_type_name,
             pt.name_ar AS preferred_property_type_name_ar,
             t.parent_task_id,
-            COALESCE(l.budget_max, lo.budget_max) AS lead_budget_max,
-            o.expected_value AS opp_expected_value,
-            o.stage AS opp_stage,
+            COALESCE(l.budget_max, lo.budget_max, plo.budget_max) AS lead_budget_max,
+            COALESCE(o.expected_value, po.expected_value) AS opp_expected_value,
+            COALESCE(o.stage, po.stage) AS opp_stage,
+            COALESCE(u_unit.unit_number, pu_unit.unit_number, SUBSTRING(t.title FROM 'للوحدة\\s+#?([A-Za-z0-9\\-_]+)')) AS unit_number,
+            COALESCE(
+                (SELECT c_lookup.contract_number FROM contracts c_lookup WHERE (c_lookup.opportunity_id IS NOT NULL AND c_lookup.opportunity_id = COALESCE(t.opportunity_id, pt_task.opportunity_id)) OR c_lookup.reservation_id IN (SELECT r_lookup.reservation_id FROM reservations r_lookup WHERE r_lookup.opportunity_id = COALESCE(t.opportunity_id, pt_task.opportunity_id)) ORDER BY c_lookup.signed_at DESC NULLS LAST LIMIT 1),
+                (SELECT ten_lookup.contract_number FROM tenancies ten_lookup WHERE (ten_lookup.opportunity_id IS NOT NULL AND ten_lookup.opportunity_id = COALESCE(t.opportunity_id, pt_task.opportunity_id)) OR (ten_lookup.lead_id IS NOT NULL AND ten_lookup.lead_id = COALESCE(t.lead_id, pt_task.lead_id)) ORDER BY ten_lookup.start_date DESC LIMIT 1),
+                SUBSTRING(t.title FROM 'عقد\\s+([A-Za-z0-9\\-_]+)')
+            ) AS contract_number,
             CASE WHEN t.status IN ('OPEN', 'PENDING', 'IN_PROGRESS') AND t.due_at < NOW() THEN true ELSE false END AS is_overdue
         FROM tasks t
         LEFT JOIN users u ON t.assigned_user_id = u.user_id
         LEFT JOIN customers c ON t.customer_id = c.customer_id
-        LEFT JOIN leads l ON t.lead_id = l.lead_id
-        LEFT JOIN opportunities o ON t.opportunity_id = o.opportunity_id
+        LEFT JOIN tasks pt_task ON t.parent_task_id = pt_task.task_id
+        LEFT JOIN leads l ON COALESCE(t.lead_id, pt_task.lead_id) = l.lead_id
+        LEFT JOIN opportunities o ON COALESCE(t.opportunity_id, pt_task.opportunity_id) = o.opportunity_id
         LEFT JOIN leads lo ON o.lead_id = lo.lead_id
-        LEFT JOIN property_types pt ON COALESCE(l.preferred_property_type_id, lo.preferred_property_type_id) = pt.property_type_id
+        LEFT JOIN opportunities po ON pt_task.opportunity_id = po.opportunity_id
+        LEFT JOIN leads plo ON po.lead_id = plo.lead_id
+        LEFT JOIN property_types pt ON COALESCE(l.preferred_property_type_id, lo.preferred_property_type_id, plo.preferred_property_type_id) = pt.property_type_id
+        LEFT JOIN units u_unit ON COALESCE(l.unit_id, lo.unit_id) = u_unit.unit_id
+        LEFT JOIN units pu_unit ON plo.unit_id = pu_unit.unit_id
         WHERE {where_clause}
         ORDER BY {order_clause}
         LIMIT ${p_idx} OFFSET ${p_idx + 1}
@@ -299,17 +310,33 @@ async def create_task(payload: TaskCreateIn, conn: asyncpg.Connection = Depends(
         if c:
             cust_name = (f"{c['first_name'] or ''} {c['last_name'] or ''}").strip() or c["company_name"]
 
-    await conn.execute(
-        """
-        INSERT INTO tasks (
-            task_id, assigned_user_id, customer_id, lead_id, opportunity_id,
-            title, due_at, priority, status, template_id, parent_task_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-        """,
-        task_id, payload.assigned_user_id, eff_cust,
-        eff_lead, eff_opp, payload.title,
-        payload.due_at, pri, st, payload.template_id, payload.parent_task_id
-    )
+    eff_parent_id = payload.parent_task_id
+    if payload.replace_previous_task and payload.parent_task_id:
+        parent_task = await conn.fetchrow(
+            "SELECT task_id, status, parent_task_id FROM tasks WHERE task_id = $1",
+            payload.parent_task_id
+        )
+        if parent_task:
+            eff_parent_id = parent_task["parent_task_id"]
+            await conn.execute("DELETE FROM tasks WHERE task_id = $1", payload.parent_task_id)
+
+    try:
+        await conn.execute(
+            """
+            INSERT INTO tasks (
+                task_id, assigned_user_id, customer_id, lead_id, opportunity_id,
+                title, due_at, priority, status, template_id, parent_task_id
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            """,
+            task_id, payload.assigned_user_id, eff_cust,
+            eff_lead, eff_opp, payload.title,
+            payload.due_at, pri, st, payload.template_id, eff_parent_id
+        )
+    except asyncpg.exceptions.UniqueViolationError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="توجد بالفعل مهمة جارية مفتوحة لنفس هذه المعاملة والطلب من نفس هذا القالب، ولا يمكن تكرار نفس المهمة وهي لا تزال قيد التنفيذ."
+        )
 
     is_od = False
     if payload.due_at and payload.due_at < datetime.now(timezone.utc) and st == "OPEN":
@@ -328,7 +355,7 @@ async def create_task(payload: TaskCreateIn, conn: asyncpg.Connection = Depends(
         customer_name=cust_name,
         lead_id=eff_lead,
         opportunity_id=eff_opp,
-        parent_task_id=payload.parent_task_id,
+        parent_task_id=eff_parent_id,
         is_overdue=is_od
     )
     return ResponseEnvelope(data=out)
@@ -570,10 +597,16 @@ async def get_task_completion_details(
 
     # 4. Check for linked Viewing
     viewing = None
-    if "VIEWING" in (task_data.get("template_id") or ""):
+    if "VIEWING" in (task_data.get("template_id") or "") or "معاينة" in (task_data.get("title") or "") or "زيارة" in (task_data.get("title") or ""):
         v_row = await conn.fetchrow(
             """
-            SELECT v.*, u.unit_number, COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name
+            SELECT v.*, u.unit_number, u.asking_price, u.rent_price,
+                   COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+                   COALESCE(
+                       (SELECT CAST(offered_price AS FLOAT) FROM opportunity_units WHERE opportunity_id = v.opportunity_id AND unit_id = v.unit_id AND offered_price IS NOT NULL LIMIT 1),
+                       (SELECT CAST(offered_price AS FLOAT) FROM opportunity_units WHERE opportunity_id = v.opportunity_id AND offered_price IS NOT NULL ORDER BY is_primary DESC LIMIT 1),
+                       (SELECT CAST(offer_amount AS FLOAT) FROM offers WHERE opportunity_id = v.opportunity_id ORDER BY submitted_at DESC LIMIT 1)
+                   ) AS proposed_offer_amount
             FROM viewings v
             LEFT JOIN units u ON v.unit_id = u.unit_id
             LEFT JOIN customers c ON v.customer_id = c.customer_id
@@ -585,6 +618,13 @@ async def get_task_completion_details(
         )
         if v_row:
             viewing = dict(v_row)
+            if viewing.get("asking_price") is not None:
+                viewing["asking_price"] = float(viewing["asking_price"])
+            if viewing.get("rent_price") is not None:
+                viewing["rent_price"] = float(viewing["rent_price"])
+            if viewing.get("proposed_offer_amount") is not None:
+                viewing["proposed_offer_amount"] = float(viewing["proposed_offer_amount"])
+                task_data["proposed_offer_amount"] = viewing["proposed_offer_amount"]
 
     # 5. Check for linked Offer
     offer = None
@@ -740,7 +780,18 @@ async def complete_task(
             "budget_min": payload.budget_min,
             "budget_max": payload.budget_max,
             "preferred_property_type_id": payload.preferred_property_type_id,
-            "preferred_city_id": payload.preferred_city_id
+            "preferred_city_id": payload.preferred_city_id,
+            "inquiry_type": payload.inquiry_type,
+            "priority": payload.priority,
+            "bedrooms_min": payload.bedrooms_min,
+            "area_min_sqm": payload.area_min_sqm,
+            "project_id": payload.project_id,
+            "building_id": payload.building_id,
+            "floor_no": payload.floor_no,
+            "total_floors": payload.total_floors,
+            "bathrooms_min": payload.bathrooms_min,
+            "parking_spaces": payload.parking_spaces,
+            "orientation": payload.orientation
         }
         viewing_data = {
             "assigned_user_id": payload.assigned_user_id,
@@ -757,6 +808,9 @@ async def complete_task(
             "counter_amount": payload.counter_amount,
             "negotiated_price": payload.negotiated_price,
             "payment_terms": payload.payment_terms,
+            "concession_types": payload.concession_types,
+            "concessions_details": payload.concessions_details,
+            "approval_justification": payload.approval_justification,
             "rent_amount": payload.rent_amount,
             "start_date": payload.start_date,
             "end_date": payload.end_date,
@@ -808,7 +862,13 @@ async def complete_task(
             "bank_iban": payload.bank_iban,
             "bank_beneficiary": payload.bank_beneficiary,
             "maintenance_terms": payload.maintenance_terms,
-            "ejar_contract_number": payload.ejar_contract_number
+            "ejar_contract_number": payload.ejar_contract_number,
+            "contract_type": payload.contract_type,
+            "custom_installments": payload.custom_installments,
+            "pre_approval_status": payload.pre_approval_status,
+            "pre_approval_channel": payload.pre_approval_channel,
+            "utility_terms": payload.utility_terms,
+            "special_conditions": payload.special_conditions
         }
         if payload.viewing_data and isinstance(payload.viewing_data, dict):
             for k, v in payload.viewing_data.items():
@@ -1761,5 +1821,22 @@ async def get_row_pings_thread(
             created_at=r["created_at"]
         ))
     return ResponseEnvelope(data=pings)
+
+
+@router.post("/communications/check-waitlist-reminders", response_model=ResponseEnvelope[Dict[str, Any]])
+async def check_waitlist_matching_reminders_endpoint(
+    conn: asyncpg.Connection = Depends(get_db)
+):
+    """
+    Checks for all active leads / opportunities currently on waitlist (WAITING_INVENTORY)
+    and issues periodic 48-hour reminders with automatic CC to direct branch managers.
+    """
+    spawned = await WorkflowEngine.check_and_spawn_waitlist_matching_reminders(conn)
+    return ResponseEnvelope(data={
+        "spawned_reminders_count": len(spawned),
+        "reminders": spawned,
+        "checked_at": datetime.now(timezone.utc).isoformat()
+    })
+
 
 

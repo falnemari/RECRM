@@ -91,7 +91,7 @@ class TestRentalWorkflow(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("task", res)
         task = res["task"]
-        self.assertEqual(task["template_id"], "TASK_RENT_LEAD_FIRST_CONTACT")
+        self.assertEqual(task["template_id"], "TASK_RENT_LEAD_CONTACT_QUALIFY")
         self.assertEqual(task["status"], "PENDING")
         self.assertEqual(task["priority"], "HIGH")
 
@@ -130,7 +130,7 @@ class TestRentalWorkflow(unittest.IsolatedAsyncioTestCase):
         # Spawn initial contact task
         task, _ = await WorkflowEngine.spawn_task_from_template(
             conn=self.conn,
-            template_id="TASK_RENT_LEAD_FIRST_CONTACT",
+            template_id="TASK_RENT_LEAD_CONTACT_QUALIFY",
             lead_id=lead_id,
             customer_id=self.test_customer_id,
             assigned_user_id=self.agent_id,
@@ -169,9 +169,9 @@ class TestRentalWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(act)
         self.assertEqual(act["outcome"], "QUALIFIED")
 
-        # Verify next task is TASK_RENT_MATCH_PROPERTIES with 24h SLA
+        # Verify next task is TASK_MATCH_PROPERTIES with 24h SLA
         match_task = await self.conn.fetchrow(
-            "SELECT template_id, status FROM tasks WHERE lead_id = $1 AND template_id = 'TASK_RENT_MATCH_PROPERTIES'",
+            "SELECT template_id, status FROM tasks WHERE lead_id = $1 AND template_id = 'TASK_MATCH_PROPERTIES'",
             lead_id
         )
         self.assertIsNotNone(match_task)
@@ -214,7 +214,7 @@ class TestRentalWorkflow(unittest.IsolatedAsyncioTestCase):
 
         match_task, _ = await WorkflowEngine.spawn_task_from_template(
             conn=self.conn,
-            template_id="TASK_RENT_MATCH_PROPERTIES",
+            template_id="TASK_MATCH_PROPERTIES",
             lead_id=lead_id,
             opportunity_id=opp_id,
             customer_id=self.test_customer_id,
@@ -379,9 +379,9 @@ class TestRentalWorkflow(unittest.IsolatedAsyncioTestCase):
             feedback_notes="المساحة صغيرة ويرغب في 3 غرف بدلاً من غرفتين."
         )
 
-        # Must spawn TASK_RENT_MATCH_PROPERTIES
+        # Must spawn TASK_MATCH_PROPERTIES
         self.assertEqual(report_res["next_action"]["type"], "RENT_MATCH_SPAWNED")
-        self.assertEqual(report_res["next_action"]["task"]["template_id"], "TASK_RENT_MATCH_PROPERTIES")
+        self.assertEqual(report_res["next_action"]["task"]["template_id"], "TASK_MATCH_PROPERTIES")
 
         # Lead must still be QUALIFIED (not closed!)
         lead_row = await self.conn.fetchrow("SELECT status FROM leads WHERE lead_id = $1", lead_id)
@@ -566,6 +566,7 @@ class TestRentalWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertIn(mon_task["role_code"], ("ACCOUNTANT", "FINANCE"))
 
         # Cleanup
+        await self.conn.execute("DELETE FROM invoices WHERE lead_id = $1 OR opportunity_id = $2", lead_id, opp_id)
         await self.conn.execute("DELETE FROM documents WHERE lead_id = $1 OR opportunity_id = $2", lead_id, opp_id)
         await self.conn.execute("DELETE FROM rent_collections WHERE tenancy_id = $1", tenancy_id)
         await self.conn.execute("DELETE FROM tenancies WHERE tenancy_id = $1", tenancy_id)
@@ -704,6 +705,7 @@ class TestRentalWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(total_mon_tasks, 2)
 
         # Cleanup
+        await self.conn.execute("DELETE FROM invoices WHERE lead_id = $1 OR opportunity_id = $2", lead_id, opp_id)
         await self.conn.execute("DELETE FROM documents WHERE lead_id = $1 OR opportunity_id = $2", lead_id, opp_id)
         await self.conn.execute("DELETE FROM rent_collections WHERE tenancy_id = $1", tenancy_id)
         await self.conn.execute("DELETE FROM tenancies WHERE tenancy_id = $1", tenancy_id)

@@ -3673,18 +3673,37 @@
                 } else {
                     // BUY
                     const askingFormatted = unit.asking_price ? `${Number(unit.asking_price).toLocaleString()} SAR` : '--';
+                    const isLandUnit = selPtName && (selPtName.includes('أرض') || selPtName.toUpperCase().includes('LAND'));
+                    const buyIcon = isLandUnit ? '🏞️' : '🏠';
+
+                    let buyPills = '';
+                    if (isLandUnit) {
+                        buyPills = `
+                            <span>📐 ${area}</span>
+                            <span>🏷️ ${isAr ? 'نوع العقار:' : 'Type:'} ${selPtName}</span>
+                            ${unit.orientation ? `<span>🧭 ${isAr ? 'الواجهة:' : 'Facing:'} ${unit.orientation}</span>` : ''}
+                        `;
+                    } else {
+                        const floorText = unit.floor_no != null 
+                            ? (unit.floor_no === 0 ? (isAr ? 'الأرضي' : 'Ground') : unit.floor_no)
+                            : '--';
+                        buyPills = `
+                            <span>🛏️ ${beds} ${isAr ? 'غرف نوم' : 'Bedrooms'}</span>
+                            <span>🚿 ${baths} ${isAr ? 'دورات مياه' : 'Baths'}</span>
+                            <span>📐 ${area}</span>
+                            <span>🏢 ${isAr ? 'الطابق:' : 'Floor:'} ${floorText}</span>
+                        `;
+                    }
+
                     inquirySpecificDetailsHtml = `
                         <div style="display: flex; gap: 12px; margin-top: 8px; align-items: center; flex-wrap: wrap;">
                             <div style="background: #eff6ff; border: 1.5px solid #bfdbfe; border-radius: 6px; padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px;">
-                                <span style="font-size: 1.15em;">🏠</span>
+                                <span style="font-size: 1.15em;">${buyIcon}</span>
                                 <span>${isAr ? 'ميزانية الشراء / سعر البيع المطلوب:' : 'Purchase / Asking Sell Budget:'} <strong style="color: #1d4ed8; font-size: 1.1em;">${askingFormatted}</strong></span>
                             </div>
                         </div>
                         <div style="display: flex; gap: 14px; margin-top: 8px; color: var(--text-muted); font-size: 0.88em; flex-wrap: wrap;">
-                            <span>🛏️ ${beds} ${isAr ? 'غرف نوم' : 'Bedrooms'}</span>
-                            <span>🚿 ${baths} ${isAr ? 'دورات مياه' : 'Baths'}</span>
-                            <span>📐 ${area}</span>
-                            <span>🏢 ${isAr ? 'الطابق:' : 'Floor:'} ${unit.floor_no != null ? unit.floor_no : '--'}</span>
+                            ${buyPills}
                         </div>
                     `;
                 }

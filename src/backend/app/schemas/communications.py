@@ -36,6 +36,8 @@ class TaskOut(BaseModel):
     lead_budget_max: Optional[float] = None
     opp_expected_value: Optional[float] = None
     opp_stage: Optional[str] = None
+    unit_number: Optional[str] = None
+    contract_number: Optional[str] = None
 
 class TaskCompleteIn(BaseModel):
     model_config = ConfigDict(extra="allow")
@@ -48,6 +50,17 @@ class TaskCompleteIn(BaseModel):
     budget_max: Optional[float] = None
     preferred_property_type_id: Optional[str] = None
     preferred_city_id: Optional[str] = None
+    inquiry_type: Optional[str] = None
+    priority: Optional[str] = None
+    bedrooms_min: Optional[int] = None
+    area_min_sqm: Optional[float] = None
+    project_id: Optional[str] = None
+    building_id: Optional[str] = None
+    floor_no: Optional[int] = None
+    total_floors: Optional[int] = None
+    bathrooms_min: Optional[int] = None
+    parking_spaces: Optional[int] = None
+    orientation: Optional[str] = None
     # Stage B Callback field
     callback_at: Optional[datetime] = None
     # Stage C Property Matching fields
@@ -64,6 +77,9 @@ class TaskCompleteIn(BaseModel):
     counter_amount: Optional[float] = None
     negotiated_price: Optional[float] = None
     payment_terms: Optional[str] = None
+    concession_types: Optional[list[str]] = None
+    concessions_details: Optional[str] = None
+    approval_justification: Optional[str] = None
     # Rental agreement / tenancy fields
     rent_amount: Optional[float] = None
     start_date: Optional[Union[date, datetime, str]] = None
@@ -74,6 +90,12 @@ class TaskCompleteIn(BaseModel):
     installments_count: Optional[int] = 1
     contract_number: Optional[str] = None
     ejar_contract_number: Optional[str] = None
+    contract_type: Optional[str] = "RESIDENTIAL"
+    custom_installments: Optional[List[Dict[str, Any]]] = None
+    pre_approval_status: Optional[str] = None
+    pre_approval_channel: Optional[str] = None
+    utility_terms: Optional[str] = None
+    special_conditions: Optional[str] = None
     bank_name: Optional[str] = None
     bank_iban: Optional[str] = None
     bank_beneficiary: Optional[str] = None
@@ -140,6 +162,7 @@ class TaskCreateIn(BaseModel):
     lead_id: Optional[str] = None
     opportunity_id: Optional[str] = None
     parent_task_id: Optional[str] = None
+    replace_previous_task: Optional[bool] = False
 
 class TaskUpdateIn(BaseModel):
     title: Optional[str] = None

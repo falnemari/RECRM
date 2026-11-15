@@ -104,7 +104,7 @@ class TestInvestmentWorkflow(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("task", res)
         task = res["task"]
-        self.assertEqual(task["template_id"], "TASK_INVEST_LEAD_FIRST_CONTACT")
+        self.assertEqual(task["template_id"], "TASK_INVEST_LEAD_CONTACT_QUALIFY")
         self.assertEqual(task["status"], "PENDING")
         self.assertEqual(task["priority"], "HIGH")
 
@@ -179,6 +179,79 @@ class TestInvestmentWorkflow(unittest.IsolatedAsyncioTestCase):
         await self.conn.execute("DELETE FROM tasks WHERE lead_id = $1", lead_id)
         await self.conn.execute("DELETE FROM activities WHERE lead_id = $1", lead_id)
         await self.conn.execute("DELETE FROM opportunities WHERE opportunity_id = $1", opp_id)
+        await self.conn.execute("DELETE FROM leads WHERE lead_id = $1", lead_id)
+
+    async def test_02b_investment_lead_callback_and_invest_followup_qualification(self):
+        """
+        2b. Verify that:
+        - TASK_INVEST_LEAD_CONTACT_QUALIFY with CALLBACK_REQUESTED spawns TASK_INVEST_FOLLOWUP_QUALIFY
+        - Completing TASK_INVEST_FOLLOWUP_QUALIFY with CONTACTED_QUALIFIED qualifies the lead and spawns TASK_INVEST_CONFIRM_OBJECTIVES
+        - Completing TASK_INVEST_FOLLOWUP_QUALIFY with CALLBACK_REQUESTED respawns TASK_INVEST_FOLLOWUP_QUALIFY
+        """
+        lead_id = "lead-test-invest-followup"
+        await self.conn.execute(
+            """
+            INSERT INTO leads (
+                lead_id, organization_id, customer_id, assigned_user_id,
+                status, priority, inquiry_type, budget_min, budget_max, created_at, updated_at
+            ) VALUES ($1, $2, $3, $4, 'NEW', 'HIGH', 'INVESTMENT', 1500000, 3000000, NOW(), NOW())
+            """,
+            lead_id, self.org_id, self.test_customer_id, self.agent_id
+        )
+
+        contact_task, _ = await WorkflowEngine.spawn_task_from_template(
+            conn=self.conn,
+            template_id="TASK_INVEST_LEAD_CONTACT_QUALIFY",
+            lead_id=lead_id,
+            customer_id=self.test_customer_id,
+            assigned_user_id=self.agent_id,
+            priority="HIGH"
+        )
+
+        # 1. Complete with CALLBACK_REQUESTED
+        cb_time = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+        res_cb = await WorkflowEngine.complete_task_with_outcome(
+            conn=self.conn,
+            task_id=contact_task["task_id"],
+            user_id=self.agent_id,
+            outcome="CALLBACK_REQUESTED",
+            viewing_data={"callback_at": cb_time}
+        )
+
+        self.assertEqual(res_cb["status"], "COMPLETED")
+        b_trans = res_cb["business_transition"]
+        self.assertIn("followup_task", b_trans)
+        followup_task = b_trans["followup_task"]
+        self.assertEqual(followup_task["template_id"], "TASK_INVEST_FOLLOWUP_QUALIFY")
+
+        # 2. Complete TASK_INVEST_FOLLOWUP_QUALIFY with CONTACTED_QUALIFIED
+        res_qual = await WorkflowEngine.complete_task_with_outcome(
+            conn=self.conn,
+            task_id=followup_task["task_id"],
+            user_id=self.agent_id,
+            outcome="CONTACTED_QUALIFIED",
+            qualification_data={"budget_min": 1500000, "budget_max": 3000000}
+        )
+
+        self.assertEqual(res_qual["status"], "COMPLETED")
+        self.assertIn("business_transition", res_qual)
+        qual_trans = res_qual["business_transition"]
+        self.assertEqual(qual_trans["status"], "QUALIFIED")
+
+        # Verify TASK_INVEST_CONFIRM_OBJECTIVES spawned
+        next_obj_task = await self.conn.fetchrow(
+            "SELECT task_id, template_id, status FROM tasks WHERE lead_id = $1 AND template_id = 'TASK_INVEST_CONFIRM_OBJECTIVES'",
+            lead_id
+        )
+        self.assertIsNotNone(next_obj_task)
+        self.assertEqual(next_obj_task["status"], "PENDING")
+
+        opp_id = qual_trans.get("opportunity_id")
+        # Cleanup
+        await self.conn.execute("DELETE FROM tasks WHERE lead_id = $1", lead_id)
+        await self.conn.execute("DELETE FROM activities WHERE lead_id = $1", lead_id)
+        if opp_id:
+            await self.conn.execute("DELETE FROM opportunities WHERE opportunity_id = $1", opp_id)
         await self.conn.execute("DELETE FROM leads WHERE lead_id = $1", lead_id)
 
     async def test_03_confirm_objectives_to_return_comparison(self):

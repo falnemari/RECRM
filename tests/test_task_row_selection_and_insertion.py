@@ -96,5 +96,40 @@ class TestTaskRowSelectionAndWorkflowInsertion(unittest.TestCase):
         self.assertIn("modal-task-context-card", html_content)
         self.assertIn("getTaskRequirementsSpecs", html_content)
         self.assertIn("task-parent-id", html_content)
+        self.assertIn("task-replace-previous", html_content)
         self.assertIn("TASK_INVEST_NEGOTIATE_PRICE_DISCOUNT", html_content)
+
+    def test_insert_task_replaces_and_deletes_previous_uncompleted_task(self):
+        # 1. Create a dummy task to be superseded
+        p_resp = self.client.post("/api/v1/tasks", json={
+            "title": "مهمة سابقة يراد استبدالها",
+            "priority": "NORMAL",
+            "template_id": "TASK_LEAD_QUALIFY"
+        })
+        self.assertEqual(p_resp.status_code, 201)
+        prev_task_id = p_resp.json()["data"]["task_id"]
+
+        # 2. Insert new task replacing the previous one
+        new_resp = self.client.post("/api/v1/tasks", json={
+            "title": "مهمة بديلة أدرجت بالمسار",
+            "priority": "HIGH",
+            "template_id": "TASK_LEAD_ASSIGN",
+            "parent_task_id": prev_task_id,
+            "replace_previous_task": True
+        })
+        self.assertEqual(new_resp.status_code, 201)
+        new_task_id = new_resp.json()["data"]["task_id"]
+
+        # 3. Verify previous task was deleted
+        chk_prev = self.client.get(f"/api/v1/tasks/{prev_task_id}")
+        self.assertEqual(chk_prev.status_code, 404)
+
+        # Cleanup
+        import asyncio, asyncpg
+        from app.config import settings
+        async def _cleanup():
+            conn = await asyncpg.connect(settings.asyncpg_dsn)
+            await conn.execute("DELETE FROM tasks WHERE task_id = $1", new_task_id)
+            await conn.close()
+        asyncio.run(_cleanup())
 

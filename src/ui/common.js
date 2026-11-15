@@ -514,7 +514,7 @@
         `;
 
         overlay.innerHTML = `
-            <div style="background: #ffffff; border-radius: 14px; max-width: 860px; width: 94%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.3); animation: recrmModalIn 0.2s ease-out;">
+            <div style="background: #ffffff; border-radius: 14px; max-width: 1140px; width: 96%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.3); animation: recrmModalIn 0.2s ease-out;">
                 <div style="padding: 16px 22px; background: #0f172a; color: white; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b;">
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <span style="font-size: 1.3em;">📍</span>

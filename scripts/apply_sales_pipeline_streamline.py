@@ -25,22 +25,24 @@ MATCH_PROPERTIES_OUTCOMES = {
         "requires_fields": "match"
     },
     "REVISE_CRITERIA": {
-        "next_template_id": None,
-        "label_ar": "🔄 تعديل شروط وميزانية البحث",
-        "label_en": "🔄 Revise Search Criteria",
-        "description_ar": "تحديث وتعديل متطلبات البحث والميزانية مع العميل",
-        "description_en": "Update search preferences and budget criteria with client",
+        "next_template_id": "TASK_LEAD_FOLLOWUP_QUALIFY",
+        "label_ar": "🔄 تعديل الشروط والمتابعة مع العميل",
+        "label_en": "🔄 Revise Criteria & Follow-up",
+        "description_ar": "تحديث متطلبات البحث وتوليد مهمة متابعة وتأهيل لاستيفاء الشروط الجديدة مع العميل",
+        "description_en": "Update search criteria and spawn follow-up & qualification task with client",
         "style": "info",
-        "requires_fields": None
+        "requires_fields": None,
+        "sort_order": 2
     },
     "NONE_FOUND": {
         "next_template_id": None,
-        "label_ar": "🔍 لا توجد وحدات مطابقة بالمخزون",
-        "label_en": "🔍 No Units Found in Inventory",
-        "description_ar": "وضع الطلب في الانتظار للمطابقة التلقائية مع المخزون الجديد",
-        "description_en": "Place deal on waitlist for auto-matching with new listings",
+        "label_ar": "🔍 لا توجد وحدات مطابقة (قائمة الانتظار وتذكير دوري)",
+        "label_en": "🔍 No Units Found (Waitlist & 48h Reminder)",
+        "description_ar": "إبقاء الطلب مفتوحاً في قائمة الانتظار مع تفعيل تذكيرات دورية كل 48 ساعة للوسيط ومديره لمتابعة جديد المخزون",
+        "description_en": "Keep deal open on waitlist with recurring 48-hour system reminders for agent and manager to check new inventory",
         "style": "warning",
-        "requires_fields": None
+        "requires_fields": None,
+        "sort_order": 3
     }
 }
 
@@ -257,16 +259,8 @@ async def apply_to_database(db_name: str):
                 "style": "success",
                 "requires_fields": "assign"
             }
-            # Keep ASSIGNED for backward compatibility
-            assign_outcomes["ASSIGNED"] = {
-                "next_template_id": "TASK_SALES_LEAD_CONTACT_QUALIFY",
-                "label_ar": "👤 تم تعيين وسيط البيع",
-                "label_en": "👤 Agent Assigned",
-                "description_ar": "إتمام التعيين وتوليد مهمة الاتصال الأولي والتأهيل للوسيط بمهلة SLA قدرها 30 دقيقة",
-                "description_en": "Complete assignment and spawn 30-min first contact & qualification SLA task",
-                "style": "success",
-                "requires_fields": "assign"
-            }
+            if "ASSIGNED" in assign_outcomes:
+                del assign_outcomes["ASSIGNED"]
             
             await conn.execute("""
                 UPDATE workflow_templates
@@ -274,7 +268,7 @@ async def apply_to_database(db_name: str):
                     outcome_transitions = $1::json
                 WHERE template_id = 'TASK_LEAD_ASSIGN'
             """, json.dumps(assign_outcomes))
-            print("✓ Updated: TASK_LEAD_ASSIGN (next_template_id: TASK_SALES_LEAD_CONTACT_QUALIFY, outcomes: SALES + ASSIGNED)")
+            print("✓ Updated: TASK_LEAD_ASSIGN (next_template_id: TASK_SALES_LEAD_CONTACT_QUALIFY, outcomes: SALES)")
 
     finally:
         await conn.close()

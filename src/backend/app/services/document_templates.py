@@ -6,8 +6,9 @@ and technical documents compliant with Saudi Real Estate General Authority (REGA
 ZATCA e-invoicing, Taqeem, and Saudi Building Code standards.
 """
 
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from datetime import datetime, date
+import json
 
 
 def get_base_html_wrapper(title: str, content: str, doc_ref: str, doc_date: str) -> str:
@@ -362,8 +363,8 @@ def get_base_html_wrapper(title: str, content: str, doc_ref: str, doc_date: str)
                 <h1>مكتب معاذ خضر النمري للخدمات العقارية</h1>
                 <h2>Muath Khidr Al-Nemari Real Estate Services Office</h2>
                 <p>
-                    ترخيص الهيئة العامة للعقار (فال): <strong>1200000000</strong> &bull; ترخيص الإعلان: <strong>7200000000</strong><br>
-                    سجل تجاري: <strong>4030000000</strong> &bull; الرياض - المملكة العربية السعودية
+                    ترخيص الهيئة العامة للعقار (فال للوساطة والتسويق): <strong>1200050420</strong> &bull; السجل التجاري: <strong>7038078296</strong><br>
+                    رخصة البلدية: <strong>480325607096</strong> &bull; العاصمة المقدسة (مكة المكرمة) - حي العتيبية - شارع الحج
                 </p>
             </div>
             <div style="display: flex; gap: 14px; align-items: center;">
@@ -1283,7 +1284,235 @@ def render_commercial_offer(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
     project_or_bld = meta.get("project_name") or meta.get("building_name") or ""
     city_district = f"{city} - {project_or_bld}" if project_or_bld else city
 
+    # Parse and inspect concessions & approval requirements
+    raw_concessions = meta.get("concession_types") or []
+    if isinstance(raw_concessions, str):
+        try:
+            raw_concessions = json.loads(raw_concessions)
+        except Exception:
+            raw_concessions = [c.strip() for c in raw_concessions.split(",") if c.strip()]
+    if not isinstance(raw_concessions, list):
+        raw_concessions = [str(raw_concessions)]
+    raw_concessions = [c for c in raw_concessions if c]
+
+    concessions_details = (meta.get("concessions_details") or "").strip()
+    approval_justification = (meta.get("approval_justification") or "").strip()
+    offer_status = str(meta.get("offer_status") or meta.get("status") or "").upper()
+    has_concessions = bool(raw_concessions or concessions_details)
+    requires_approval = bool(
+        meta.get("requires_manager_approval") or 
+        (offer_status == "PENDING_APPROVAL") or 
+        has_concessions
+    )
+
+    concession_types_map = {
+        "PRICE_DISCOUNT": ("💰", "خصم سعري إضافي"),
+        "PAYMENT_SCHEDULE": ("📅", "جدول سداد ميسر (أقساط / شيكات مؤجلة)"),
+        "DEPOSIT_EXTENSION": ("⏳", "مهلة تمديد العربون"),
+        "MAINTENANCE_MODIFICATIONS": ("🛠️", "اشتراطات الموقع والكروكيات والمواصفات"),
+        "COMMISSION_DISCOUNT": ("💼", "تسهيلات أتعاب السعي والوساطة"),
+        "CUSTOM_CONTRACT_CLAUSES": ("📝", "بنود وشروط تعاقدية استثنائية"),
+    }
+
+    # Top Status Banner (if requires manager approval or contains concessions)
+    banner_html = ""
+    if requires_approval:
+        status_text = "قيد اعتماد مدير المبيعات" if offer_status == "PENDING_APPROVAL" or not offer_status else "معتمد من إدارة المبيعات"
+        status_bg = "#f59e0b" if offer_status == "PENDING_APPROVAL" or not offer_status else "#16a34a"
+        banner_html = f"""
+    <div style="background:#fffbeb; border:2px solid #f59e0b; border-radius:8px; padding:12px 18px; margin-bottom:20px; display:flex; align-items:center; justify-content:space-between; box-shadow:0 2px 6px rgba(245,158,11,0.08);">
+        <div style="display:flex; align-items:center; gap:12px;">
+            <span style="font-size:1.8em;">⚠️</span>
+            <div>
+                <div style="font-weight:800; color:#92400e; font-size:1.05em;">خطاب عرض شراء مالي مشروط بتسهيلات استثنائية — يتطلب اعتماد إدارة المبيعات</div>
+                <div style="color:#b45309; font-size:0.83em;">Conditional Acquisition Offer Subject to Executive Sales Management Approval</div>
+            </div>
+        </div>
+        <div style="background:{status_bg}; color:#ffffff; font-weight:800; font-size:0.82em; padding:5px 14px; border-radius:14px; white-space:nowrap;">
+            {status_text}
+        </div>
+    </div>
+    """
+
+    # Dynamic Payment Method in KPI Block
+    if "PAYMENT_SCHEDULE" in raw_concessions or "شيك" in concessions_details or "دفعتين" in concessions_details or "تجزئة" in concessions_details:
+        kpi_payment_title = "جدول سداد استثنائي"
+        kpi_payment_desc = "مجزأة بشيكات مصدقة (مهلة 45 يوماً)"
+        kpi_payment_color = "#b45309"
+    else:
+        kpi_payment_title = "نقد وفوري"
+        kpi_payment_desc = "تحويل عبر السجل العقاري / البورصة"
+        kpi_payment_color = "#334155"
+
+    # Base Legal Contractual Clauses
+    brokerage_clause = (
+        "<strong>سعي وعمولة الوساطة العقارية:</strong> تُستحق أتعاب الوسيط العقاري المرخص (مكتب معاذ خضر النمري للخدمات العقارية) بنسبة (2.5%) مضافاً إليها ضريبة القيمة المضافة طبقاً للائحة الهيئة العامة للعقار، مع تطبيق أي تسهيلات معتمدة ومثبتة في ملحق الشروط."
+        if has_concessions
+        else "<strong>سعي الوساطة العقارية:</strong> تُستحق عمولة الوسيط المرخص (مكتب معاذ النمري للخدمات العقارية) بنسبة (2.5%) مضافاً إليها ضريبة القيمة المضافة طبقاً للائحة الوساطة العقارية لهيئة العقار."
+    )
+
+    contract_clauses = [
+        "<strong>خلو الصك من الموانع والرهونات:</strong> يتعهد البائع بأن الصك الإلكتروني سليم ومحدث وخالٍ تماماً من أي رهونات، حجوزات، حقوق عينية، أو منازعات قضائية تعيق الإفراغ الفوري لدى البورصة العقارية أو كتابة العدل.",
+        "<strong>الضرائب والرسوم الحكومية:</strong> يلتزم المشتري بسداد ضريبة التصرفات العقارية بنسبة (5%) المقررة نظاماً لدى هيئة الزكاة والضريبة والجمارك (ZATCA)، ما لم ينص الاتفاق الكتابي المعتمد على خلاف ذلك صراحة.",
+        brokerage_clause
+    ]
+
+    # Additional Concession-Driven Legal Clauses
+    if "PAYMENT_SCHEDULE" in raw_concessions or "شيك" in concessions_details or "دفعتين" in concessions_details:
+        contract_clauses.append(
+            "<strong>جدول وآلية السداد الاستثنائية:</strong> بناءً على رغبة المشتري وموافقة الإدارة، يتم سداد إجمالي قيمة الصفقة على دفعتين بشيكين مصرفيين مصدقين: الشيك الأول يُسلّم لدى مجلس الإفراغ العقاري، والشيك المتبقي مؤجل يستحق بعد مهلة قدرها (45) يوماً من تاريخ الإفراغ، ويُعد عدم تحصيل الشيك في موعده إخلالاً جوهرياً بالعقد."
+        )
+
+    if "MAINTENANCE_MODIFICATIONS" in raw_concessions or "كروكي" in concessions_details or "بلدية" in concessions_details:
+        contract_clauses.append(
+            "<strong>الاشتراطات المساحية والتنظيمية للموقع:</strong> يلتزم الطرف البائع/المسوّق بتمكين المشتري من كروكيات مساحية هندسية معتمدة ومطابقة للصك توضح الأبعاد والحدود والارتدادات، مع توفير وثيقة الاشتراطات البلدية والتنظيمية للموقع قبل استحقاق الدفعة الثانية."
+        )
+
+    if "COMMISSION_DISCOUNT" in raw_concessions:
+        contract_clauses.append(
+            "<strong>تسهيلات أتعاب الوساطة:</strong> تسري التسهيلات المقررة بملحق الشروط بشأن أتعاب السعي استثناءً وفق ما تم رفعه واعتماده من الإدارة المختصة."
+        )
+
+    if requires_approval:
+        contract_clauses.append(
+            "<strong>الصفة المشروطة للعرض المالي:</strong> يُعد هذا العرض المالي مشروطاً بصدور المصادقة الإدارية الرسمية وتوقيع مدير المبيعات التنفيذي على ملحق التسهيلات والشروط أدناه، ولا يرتب أي التزام تعاقدي نهائي قبل اكتمال الاعتماد."
+        )
+    else:
+        contract_clauses.append(
+            "<strong>تسليم العين المؤجرة / العقار:</strong> يتم تحويل حقوق عقود الإيجار السارية وتحصيل المستحقات التناسبية للمشتري أو تسليم العين خالية اعتباراً من تاريخ الإفراغ الرسمي."
+        )
+
+    clauses_items_html = "\n".join([f"            <li style='margin-bottom:8px;'>{clause}</li>" for clause in contract_clauses])
+
+    # Concessions Annex Block (ملحق الشروط والتسهيلات الاستثنائية المرفوعة للاعتماد الإداري)
+    concessions_annex_html = ""
+    if has_concessions or (requires_approval and (concessions_details or approval_justification)):
+        pills_list = []
+        for c in raw_concessions:
+            if c in concession_types_map:
+                icon, label = concession_types_map[c]
+                pills_list.append(f"<span style='display:inline-flex; align-items:center; gap:5px; background:#fef3c7; color:#92400e; border:1px solid #fde68a; font-size:0.84em; font-weight:700; padding:4px 10px; border-radius:6px;'>{icon} {label}</span>")
+            else:
+                pills_list.append(f"<span style='display:inline-flex; align-items:center; gap:5px; background:#fef3c7; color:#92400e; border:1px solid #fde68a; font-size:0.84em; font-weight:700; padding:4px 10px; border-radius:6px;'>📌 {c}</span>")
+        pills_html = " ".join(pills_list) if pills_list else "<span style='color:#64748b; font-size:0.85em;'>تسهيلات استثنائية عامة</span>"
+
+        details_lines = [l.strip() for l in concessions_details.split("\n") if l.strip()]
+        if not details_lines:
+            details_formatted = "<div style='color:#64748b;'>لم يتم إدخال تفاصيل إضافية.</div>"
+        else:
+            details_formatted = "<ul style='margin:0; padding-right:18px; color:#1e293b; line-height:1.7;'>" + "".join([f"<li><strong>{line}</strong></li>" for line in details_lines]) + "</ul>"
+
+        justification_display = approval_justification if approval_justification else "تم رفع الطلب بناءً على فحص مؤشرات جدية العميل وملاءته المالية وقدرته على الإنجاز السريع."
+
+        # Structured Installments Table
+        raw_sched = meta.get("installments_schedule")
+        if isinstance(raw_sched, str):
+            try:
+                raw_sched = json.loads(raw_sched)
+            except Exception:
+                raw_sched = None
+
+        sched_table_html = ""
+        if raw_sched and isinstance(raw_sched, list) and len(raw_sched) > 0:
+            inst_rows = []
+            for item in raw_sched:
+                s_num = item.get("seq", len(inst_rows) + 1)
+                s_name = item.get("name", "دفعة مجدولة")
+                s_method = "شيك مصرفي مصدق" if item.get("method") == "CASHIER_CHECK" else ("تحويل بنكي" if item.get("method") == "BANK_TRANSFER" else item.get("method", "حوالة"))
+                s_timing = item.get("timing_desc", "--")
+                s_amt = float(item.get("amount") or 0.0)
+                s_pct = float(item.get("pct") or 0.0)
+                inst_rows.append(f"""
+                <tr>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700; color:#475569;">#{s_num}</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700; color:#0f172a;">{s_name}</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0;"><span style="background:#e0f2fe; color:#0369a1; padding:2px 8px; border-radius:4px; font-weight:600; font-size:0.85em;">{s_method}</span></td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; color:#334155;">{s_timing}</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700; text-align:left;">{s_amt:,.2f} ر.س</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; text-align:center; color:#64748b; font-weight:700;">{s_pct:.1f}%</td>
+                </tr>
+                """)
+            sched_table_html = f"""
+            <div style="margin-top:14px; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:12px;">
+                <div style="font-weight:800; color:#0f172a; font-size:0.92em; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
+                    <span>📅 تفنيد جدول السداد والدفعات الاستثنائي المعتمد بالعرض:</span>
+                    <span style="font-size:0.8em; color:#0284c7; font-weight:700;">إجمالي {len(raw_sched)} دفعات مجدولة</span>
+                </div>
+                <table style="width:100%; border-collapse:collapse; font-size:0.84em;">
+                    <thead>
+                        <tr style="background:#f8fafc; color:#64748b; font-weight:700; text-align:right;">
+                            <th style="padding:6px 10px; border-bottom:1px solid #e2e8f0; width:40px;">#</th>
+                            <th style="padding:6px 10px; border-bottom:1px solid #e2e8f0;">مسمى الدفعة</th>
+                            <th style="padding:6px 10px; border-bottom:1px solid #e2e8f0; width:130px;">وسيلة السداد</th>
+                            <th style="padding:6px 10px; border-bottom:1px solid #e2e8f0;">موعد واستحقاق السداد</th>
+                            <th style="padding:6px 10px; border-bottom:1px solid #e2e8f0; width:130px; text-align:left;">المبلغ المستحق</th>
+                            <th style="padding:6px 10px; border-bottom:1px solid #e2e8f0; width:60px; text-align:center;">النسبة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {"".join(inst_rows)}
+                    </tbody>
+                </table>
+            </div>
+            """
+
+        concessions_annex_html = f"""
+    <div style="margin-top:28px; background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:10px; padding:20px; box-shadow:0 2px 8px rgba(0,0,0,0.03);">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1.5px solid #cbd5e1; padding-bottom:10px; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+            <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size:1.3em;">📋</span>
+                <span style="font-size:1.05em; font-weight:800; color:#0f172a;">ملحق الشروط والتسهيلات الاستثنائية المرفوعة للاعتماد الإداري</span>
+            </div>
+            <div style="font-size:0.8em; font-weight:700; background:#e0e7ff; color:#3730a3; padding:4px 12px; border-radius:12px;">
+                وثيقة إسناد قرار البيع
+            </div>
+        </div>
+
+        <div style="margin-bottom:14px; display:flex; flex-wrap:wrap; gap:6px;">
+            {pills_html}
+        </div>
+
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:14px; margin-bottom:14px;">
+            <div style="background:#ffffff; border:1px solid #fde68a; border-radius:8px; padding:14px; border-right:4px solid #f59e0b;">
+                <div style="font-weight:800; color:#92400e; font-size:0.92em; margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+                    <span>📝</span>
+                    <span>صياغة التسهيلات والشروط المطلوبة من العميل:</span>
+                </div>
+                {details_formatted}
+            </div>
+
+            <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:14px; border-right:4px solid #2563eb;">
+                <div style="font-weight:800; color:#1e40af; font-size:0.92em; margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+                    <span>⚖️</span>
+                    <span>سند القرار ومسوغات الوسيط المرفوعة للمدير:</span>
+                </div>
+                <div style="color:#1e293b; font-size:0.88em; line-height:1.7;">
+                    {justification_display}
+                </div>
+                <div style="margin-top:8px; padding-top:8px; border-top:1px dashed #e2e8f0; font-size:0.8em; color:#64748b;">
+                    ✓ تم التحقق من الملاءة المالية وجدية التعاقد الفوري.
+                </div>
+            </div>
+        </div>
+        {sched_table_html}
+    </div>
+    """
+
+    manager_sig_box = ""
+    if requires_approval:
+        manager_sig_box = """
+        <div class="signature-box" style="border:1.5px solid #f59e0b; background:#fffbeb;">
+            <div class="signature-role" style="color:#92400e;">اعتماد مدير المبيعات التنفيذي</div>
+            <div class="signature-stamp" style="color:#b45309; border-color:#f59e0b;">قيد الاعتماد والمصادقة</div>
+            <div style="font-size:0.75em; color:#92400e; margin-top:4px;">إدارة المبيعات والتسويق العقاري</div>
+        </div>
+        """
+
+    sig_grid_cols = "repeat(4, 1fr)" if requires_approval else "repeat(3, 1fr)"
+
     content = f"""
+    {banner_html}
+
     <div class="doc-title-block">
         <h3>خطاب عرض الاستحواذ والشراء المالي الرسمي</h3>
         <div class="doc-subtitle">Official Commercial Acquisition & Purchase Offer</div>
@@ -1309,8 +1538,8 @@ def render_commercial_offer(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
         </div>
         <div class="kpi-box">
             <div class="kpi-txt">طريقة السداد</div>
-            <div class="kpi-num" style="font-size:1.05em; color:#334155;">نقد وفوري</div>
-            <div class="kpi-txt">تحويل عبر السجل العقاري / البورصة</div>
+            <div class="kpi-num" style="font-size:1.02em; color:{kpi_payment_color};">{kpi_payment_title}</div>
+            <div class="kpi-txt">{kpi_payment_desc}</div>
         </div>
         <div class="kpi-box">
             <div class="kpi-txt">مدة صلاحية العرض</div>
@@ -1322,14 +1551,13 @@ def render_commercial_offer(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
     <div class="section-title">الشروط الأساسية والالتزامات التعاقدية:</div>
     <div style="font-size:0.9em; line-height:1.8; color:#1e293b;">
         <ol>
-            <li><strong>خلو الصك من الموانع:</strong> يتعهد البائع بأن الصك الإلكتروني سليم وخالٍ تماماً من أي رهونات، حجوزات، أو منازعات قضائية تعيق الإفراغ الفوري لدى كتابة العدل أو البورصة العقارية.</li>
-            <li><strong>الضرائب والرسوم:</strong> يلتزم المشتري بسداد ضريبة التصرفات العقارية (5%) وفق أنظمة هيئة الزكاة والضريبة والجمارك (ZATCA)، ما لم ينص الاتفاق على خلاف ذلك نظاماً.</li>
-            <li><strong>سعي الوساطة العقارية:</strong> تُستحق عمولة الوسيط المرخص (مكتب معاذ النمري للخدمات العقارية) بنسبة (2.5%) مضافاً إليها ضريبة القيمة المضافة طبقاً للائحة الوساطة العقارية لهيئة العقار.</li>
-            <li><strong>تسليم العين المؤجرة:</strong> يتم تحويل حقوق عقود الإيجار السارية وتحصيل المستحقات التناسبية للمشتري اعتباراً من تاريخ الإفراغ الرسمي.</li>
+{clauses_items_html}
         </ol>
     </div>
 
-    <div class="signatures-area">
+    {concessions_annex_html}
+
+    <div class="signatures-area" style="grid-template-columns: {sig_grid_cols};">
         <div class="signature-box">
             <div class="signature-role">المشتري مقدم العرض</div>
             <div class="signature-space">{buyer_name}</div>
@@ -1337,12 +1565,13 @@ def render_commercial_offer(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
         <div class="signature-box">
             <div class="signature-role">اعتماد الوسيط العقاري المرخص</div>
             <div class="signature-stamp">معتمد وساطة</div>
-            <div style="font-size:0.75em; color:#64748b; margin-top:4px;">ترخيص فال 1200000000</div>
+            <div style="font-size:0.75em; color:#64748b; margin-top:4px;">مكتب معاذ خضر النمري (ترخيص فال: 1200050420)</div>
         </div>
         <div class="signature-box">
             <div class="signature-role">الطرف البائع (القبول والاعتماد)</div>
             <div class="signature-space">{seller_name}</div>
         </div>
+{manager_sig_box}
     </div>
     """
     return content
@@ -1429,7 +1658,7 @@ def render_offer_decision(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
         <div class="signature-box">
             <div class="signature-role">اعتماد الوسيط العقاري المرخص</div>
             <div class="signature-stamp">قرار معتمد</div>
-            <div style="font-size:0.75em; color:#64748b; margin-top:4px;">ترخيص فال 1200000000</div>
+            <div style="font-size:0.75em; color:#64748b; margin-top:4px;">مكتب معاذ خضر النمري (ترخيص فال: 1200050420)</div>
         </div>
         <div class="signature-box">
             <div class="signature-role">المالك / المفوض بالاعتماد</div>
@@ -1583,7 +1812,7 @@ def render_invoice_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
     else:
         table_rows = f"""
         <tr>
-            <td>أتعاب وسعي الوساطة العقارية المعتمدة (ترخيص فال 1200000000)</td>
+            <td>أتعاب وسعي الوساطة العقارية المعتمدة (ترخيص فال: 1200050420 - س.ت: 7038078296)</td>
             <td>{subtotal:,.2f}</td>
             <td>15%</td>
             <td>{vat:,.2f}</td>
@@ -1621,10 +1850,14 @@ def render_invoice_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
     </div>
 
     <div class="info-grid">
+        <div class="info-item"><span class="info-label">المنشأة المصدرة:</span><span class="info-val" style="font-weight:700;">مكتب معاذ خضر النمري للخدمات العقارية</span></div>
         <div class="info-item"><span class="info-label">الطرف الملزم بالسداد:</span><span class="info-val" style="font-weight:700;">{cust_name} ({payer_role})</span></div>
+        <div class="info-item"><span class="info-label">السجل التجاري / الرقم الوطني:</span><span class="info-val" style="font-family:monospace; font-weight:700;">7038078296</span></div>
         <div class="info-item"><span class="info-label">الوحدة والصفقة:</span><span class="info-val">وحدة #{unit_num} ({tx_type})</span></div>
+        <div class="info-item"><span class="info-label">رقم رخصة فال العقارية:</span><span class="info-val" style="font-family:monospace; font-weight:700;">1200050420</span></div>
+        <div class="info-item"><span class="info-label">رقم رخصة البلدية:</span><span class="info-val" style="font-family:monospace;">480325607096</span></div>
+        <div class="info-item"><span class="info-label">العنوان الوطني المعتمد:</span><span class="info-val">مكة المكرمة - حي العتيبية - شارع الحج</span></div>
         <div class="info-item"><span class="info-label">الرقم الضريبي للمنشأة (VAT ID):</span><span class="info-val" style="font-family:monospace;">300984920100003</span></div>
-        <div class="info-item"><span class="info-label">رقم رخصة فال العقارية:</span><span class="info-val" style="font-family:monospace;">1200018890</span></div>
         <div class="info-item"><span class="info-label">تاريخ الاستحقاق:</span><span class="info-val">{due_date}</span></div>
         <div class="info-item"><span class="info-label">حالة الفاتورة:</span><span class="info-val" style="font-weight:700; color:{'#15803d' if inv_status == 'PAID' else '#b45309'};">{status_label}</span></div>
     </div>
@@ -1655,15 +1888,18 @@ def render_invoice_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
 
 
 def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
-    """Renders Official Sale / Lease Agreement (عقد البيع أو الإيجار الموحد)."""
+    """Renders Official Sale / Lease Agreement (عقد البيع أو الإيجار الموحد المعتمد)."""
     is_lease = "LEASE" in (doc.get("document_type_code") or "").upper() or (str(meta.get("inquiry_type", "")).upper() == "RENT")
-    doc_title = "عقد إيجار عقاري موحد موثق" if is_lease else "عقد بيع وتمليك عقاري نهائي موثق"
+    c_type = str(meta.get("contract_type") or "RESIDENTIAL").upper()
+    c_type_label = "عقد إيجار تجاري موحد" if c_type == "COMMERCIAL" else "عقد إيجار سكني موحد"
+    doc_title = c_type_label if is_lease else "عقد بيع وتمليك عقاري نهائي موثق"
     price = float(meta.get("contract_amount") or meta.get("offer_amount") or meta.get("asking_price") or meta.get("rent_price") or 0.0)
     party_a_title = "الطرف الأول (المؤجر):" if is_lease else "الطرف الأول (البائع):"
     party_b_title = "الطرف الثاني (المستأجر):" if is_lease else "الطرف الثاني (المشتري):"
     party_a = meta.get("owner_name") or meta.get("seller_name") or meta.get("party_a") or ("المؤجر / مالك العقار" if is_lease else "البائع / مالك العقار")
     party_b = meta.get("customer_name") or meta.get("buyer_name") or meta.get("party_b") or ("المستأجر" if is_lease else "المشتري")
     prop_name = meta.get("property_name") or f"الوحدة العقارية {meta.get('unit_number', '')}"
+    ejar_num = meta.get("ejar_contract_number") or meta.get("contract_number") or doc.get("contract_number") or "--"
 
     freq_map = {
         "MONTHLY": "شهري (12 دفعة)",
@@ -1673,9 +1909,52 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
     }
     freq_label = freq_map.get(str(meta.get("payment_frequency", "")).upper(), meta.get("payment_frequency") or "سنوي")
 
+    pre_app_map = {
+        "APPROVED_BY_BOTH": "✓ موافقة واعتماد الطرفين (المؤجر والمستأجر)",
+        "PENDING_REVIEW": "⏳ قيد مراجعة وتدقيق الطرفين",
+        "REJECTED_BY_TENANT": "✗ اعتراض المستأجر على بعض البنود",
+        "REJECTED_BY_OWNER": "✗ اعتراض المؤجر على بعض البنود"
+    }
+    pre_ch_map = {
+        "WHATSAPP": "واتساب (WhatsApp Document & Chat)",
+        "EMAIL": "البريد الإلكتروني المعتمد",
+        "SMS": "رسالة نصية SMS",
+        "IN_PERSON": "حضورياً بالمكتب"
+    }
+    pre_app_status = meta.get("pre_approval_status")
+    pre_app_channel = meta.get("pre_approval_channel")
+    pre_approval_html = ""
+    if pre_app_status:
+        st_label = pre_app_map.get(pre_app_status, pre_app_status)
+        ch_label = pre_ch_map.get(pre_app_channel, pre_app_channel or "واتساب")
+        pre_approval_html = f"""
+        <div class="info-item" style="grid-column: 1 / -1; background:#f0fdf4; padding:8px 12px; border-radius:6px; border:1px solid #bbf7d0;">
+            <span class="info-label" style="color:#166534; font-weight:700;">الموافقة المبدئية للأطراف (Pre-Approval):</span>
+            <span class="info-val" style="color:#15803d; font-weight:700;">{st_label} — عبر {ch_label}</span>
+        </div>
+        """
+
+    ejar_top_badge = ""
+    if is_lease:
+        ejar_top_badge = f"""
+        <div style="display:flex; justify-content:space-between; align-items:center; background:#f0f9ff; border:1.5px solid #7dd3fc; border-radius:8px; padding:10px 14px; margin-bottom:14px;">
+            <div style="display:flex; align-items:center; gap:8px;">
+                <span style="background:#0284c7; color:#fff; font-size:0.78em; padding:3px 10px; border-radius:4px; font-weight:800; letter-spacing:0.5px;">شبكة إيجار الموحدة (EJAR)</span>
+                <span style="background:#dcfce7; color:#15803d; border:1px solid #86efac; font-size:0.78em; padding:3px 8px; border-radius:4px; font-weight:700;">سند تنفيذي معتمد</span>
+                <span style="background:#fef3c7; color:#b45309; border:1px solid #fde68a; font-size:0.78em; padding:3px 8px; border-radius:4px; font-weight:700;">{c_type_label}</span>
+            </div>
+            <div style="text-align:left;">
+                <span style="font-size:0.75em; color:#64748b; display:block;">رقم العقد في شبكة إيجار:</span>
+                <strong style="font-family:monospace; font-size:1.15em; color:#0369a1; letter-spacing:1px;">{ejar_num}</strong>
+            </div>
+        </div>
+        """
+
     lease_extra = ""
     if is_lease:
         lease_extra = f"""
+        <div class="info-item"><span class="info-label">رقم عقد شبكة إيجار:</span><span class="info-val" style="font-family:monospace; font-weight:800; color:#0284c7;">{ejar_num}</span></div>
+        <div class="info-item"><span class="info-label">نوع العقد:</span><span class="info-val">{c_type_label}</span></div>
         <div class="info-item"><span class="info-label">سريان العقد:</span><span class="info-val">من {meta.get("start_date", "--")} إلى {meta.get("end_date", "--")}</span></div>
         <div class="info-item"><span class="info-label">دورية سداد الدفعات:</span><span class="info-val">{freq_label}</span></div>
         <div class="info-item"><span class="info-label">مبلغ الضمان / التأمين:</span><span class="info-val">{float(meta.get("deposit_amount") or 0.0):,.2f} ريال</span></div>
@@ -1691,6 +1970,15 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
                 <div><span style="color:#64748b;">رقم الآيبان (IBAN):</span> <strong style="font-family:monospace; font-size:1.05em; color:#0f172a;">{meta.get('bank_iban', '--')}</strong></div>
                 <div><span style="color:#64748b;">المستفيد المعتمد:</span> <strong>{meta.get('bank_beneficiary', '--')}</strong></div>
             </div>
+        </div>
+        """
+
+    utility_info = ""
+    if meta.get("utility_terms"):
+        utility_info = f"""
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px; margin-top:14px;">
+            <div style="font-weight:700; color:#334155; font-size:0.92em; margin-bottom:6px;">💡 الخدمات والمرافق المستحقة (كهرباء، مياه، غاز، خدمات مشتركة):</div>
+            <div style="font-size:0.86em; color:#1e293b; line-height:1.5;">{meta.get('utility_terms')}</div>
         </div>
         """
 
@@ -1718,10 +2006,10 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
         inst_rows = "".join([
             f"""
             <tr>
-                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-family:monospace;">{inst.get('ref', f'INST-{idx+1}')}</td>
+                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-family:monospace;">{inst.get('rent_collection_id') or inst.get('ref', f'INST-{idx+1}')}</td>
                 <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0;">الدفعة {idx+1} من {len(meta['installments'])}</td>
                 <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0;">{inst.get('due_date', '--')}</td>
-                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700;">{float(inst.get('amount_due', 0.0)):,.2f} ر.س</td>
+                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700;">{float(inst.get('amount_due') or inst.get('amount') or 0.0):,.2f} ر.س</td>
                 <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; color:#16a34a;">{float(inst.get('amount_paid', 0.0)):,.2f} ر.س</td>
                 <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0;"><span style="background:{'#dcfce7' if inst.get('status') == 'PAID' else '#fffbeb'}; color:{'#15803d' if inst.get('status') == 'PAID' else '#b45309'}; padding:2px 8px; border-radius:4px; font-weight:700; font-size:0.85em;">{inst.get('status', 'DUE')}</span></td>
             </tr>
@@ -1730,7 +2018,10 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
         ])
         installments_table = f"""
         <div style="margin-top:16px;">
-            <div style="font-weight:700; color:#0f172a; font-size:0.92em; margin-bottom:8px;">📅 جدول دفعات وأقساط العقد المعتمد:</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <div style="font-weight:700; color:#0f172a; font-size:0.92em;">📅 جدول دفعات وأقساط العقد المعتمد في شبكة إيجار:</div>
+                <div style="font-size:0.82em; color:#0284c7; font-weight:700;">إجمالي {len(meta['installments'])} دفعات مجدولة</div>
+            </div>
             <table style="width:100%; border-collapse:collapse; font-size:0.84em; background:#fff; border:1px solid #e2e8f0; border-radius:6px; overflow:hidden;">
                 <thead>
                     <tr style="background:#f8fafc; color:#64748b; font-weight:600; text-align:right;">
@@ -1749,7 +2040,54 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
         </div>
         """
 
+    if not installments_table and meta.get("installments_schedule"):
+        raw_s = meta.get("installments_schedule")
+        if isinstance(raw_s, str):
+            try:
+                raw_s = json.loads(raw_s)
+            except Exception:
+                raw_s = None
+        if raw_s and isinstance(raw_s, list) and len(raw_s) > 0:
+            inst_rows = "".join([
+                f"""
+                <tr>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-family:monospace; font-weight:700;">#{inst.get('seq', idx+1)}</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700;">{inst.get('name', f'الدفعة {idx+1}')}</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; color:#0369a1; font-weight:600;">{('شيك مصرفي مصدق' if inst.get('method') == 'CASHIER_CHECK' else ('تحويل بنكي' if inst.get('method') == 'BANK_TRANSFER' else inst.get('method', 'حوالة')))}</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0;">{inst.get('timing_desc') or inst.get('due_date', '--')}</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700; text-align:left;">{float(inst.get('amount') or 0.0):,.2f} ر.س</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; text-align:center;"><span style="background:{'#dcfce7' if inst.get('type') == 'DEPOSIT' else '#fffbeb'}; color:{'#15803d' if inst.get('type') == 'DEPOSIT' else '#b45309'}; padding:2px 8px; border-radius:4px; font-weight:700; font-size:0.85em;">{'مسدد (عربون)' if inst.get('type') == 'DEPOSIT' else 'مستحق'}</span></td>
+                </tr>
+                """
+                for idx, inst in enumerate(raw_s)
+            ])
+            table_title = "📅 جدول وآلية دفعات وأقساط العقد الاستثنائي المعتمد:"
+            installments_table = f"""
+            <div style="margin-top:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <div style="font-weight:700; color:#0f172a; font-size:0.92em;">{table_title}</div>
+                    <div style="font-size:0.82em; color:#0284c7; font-weight:700;">إجمالي {len(raw_s)} دفعات مجدولة</div>
+                </div>
+                <table style="width:100%; border-collapse:collapse; font-size:0.84em; background:#fff; border:1px solid #e2e8f0; border-radius:6px; overflow:hidden;">
+                    <thead>
+                        <tr style="background:#f8fafc; color:#64748b; font-weight:600; text-align:right;">
+                            <th style="padding:8px 10px; border-bottom:1px solid #e2e8f0; width:40px;">#</th>
+                            <th style="padding:8px 10px; border-bottom:1px solid #e2e8f0;">الدفعة / الاستحقاق</th>
+                            <th style="padding:8px 10px; border-bottom:1px solid #e2e8f0; width:140px;">وسيلة السداد</th>
+                            <th style="padding:8px 10px; border-bottom:1px solid #e2e8f0;">موعد الاستحقاق</th>
+                            <th style="padding:8px 10px; border-bottom:1px solid #e2e8f0; width:130px; text-align:left;">المبلغ المستحق</th>
+                            <th style="padding:8px 10px; border-bottom:1px solid #e2e8f0; width:110px; text-align:center;">الحالة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {inst_rows}
+                    </tbody>
+                </table>
+            </div>
+            """
+
     return f"""
+    {ejar_top_badge}
     <div class="doc-title-block">
         <h3>{doc_title}</h3>
         <div class="doc-subtitle">Standard Real Estate Unified Agreement (REGA Compliant)</div>
@@ -1761,14 +2099,17 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
         <div class="info-item"><span class="info-label">{party_b_title}</span><span class="info-val">{party_b}</span></div>
         <div class="info-item"><span class="info-label">العين العقارية:</span><span class="info-val">{prop_name}</span></div>
         <div class="info-item"><span class="info-label">القيمة المالية الإجمالية للعقد:</span><span class="info-val">{price:,.2f} ريال سعودي</span></div>
+        <div class="info-item" style="grid-column: 1 / -1;"><span class="info-label">الوسيط العقاري المعتمد والمسوق:</span><span class="info-val">مكتب معاذ خضر النمري للخدمات العقارية (ترخيص فال: 1200050420 &bull; س.ت: 7038078296 &bull; رخصة بلدية: 480325607096)</span></div>
         {lease_extra}
+        {pre_approval_html}
     </div>
     {bank_info}
+    {utility_info}
     {maintenance_info}
     {notes_info}
     {installments_table}
     <div class="notice-box" style="margin-top:16px;">
-        <strong>حجية العقد:</strong> يعتبر هذا العقد سنداً تنفيذياً ملزماً لطرفيه طبقاً للأنظمة واللوائح الصادرة عن الهيئة العامة للعقار ووزارة العدل بالمملكة العربية السعودية.
+        <strong>حجية العقد:</strong> يعتبر هذا العقد سنداً تنفيذياً ملزماً لطرفيه طبقاً للأنظمة واللوائح الصادرة عن الهيئة العامة للعقار ومنصة إيجار ووزارة العدل بالمملكة العربية السعودية.
     </div>
     """
 
@@ -1778,7 +2119,7 @@ def render_commission_settlement(doc: Dict[str, Any], meta: Dict[str, Any]) -> s
     comm_amount = float(meta.get("commission_amount") or meta.get("amount") or doc.get("amount") or 0.0)
     deal_value = float(meta.get("contract_amount") or meta.get("offer_amount") or meta.get("gross_deal_value") or doc.get("gross_deal_value") or (comm_amount / 0.0075 if comm_amount > 0 else 0.0))
     broker_name = meta.get("user_name") or meta.get("broker_name") or doc.get("broker_name") or doc.get("user_name") or "الوسيط المعتمد"
-    fal_no = meta.get("fal_license_number") or "1200018890"
+    fal_no = meta.get("fal_license_number") or "1200050420"
     iban = meta.get("iban") or "SA0380000000608010167519"
     contract_ref = meta.get("contract_number") or doc.get("contract_number") or "عقد موثق"
     unit_ref = meta.get("unit_number") or doc.get("unit_number") or "--"
@@ -2006,6 +2347,87 @@ def render_payment_receipt_document(doc: Dict[str, Any], meta: Dict[str, Any]) -
     """
 
 
+def render_company_license_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders official company legal licenses, permits, and registration documents with embedded viewer."""
+    doc_type_name = doc.get("document_type_name") or "وثيقة رسمية للمنشأة"
+    file_name = doc.get("file_name", "")
+    notes = doc.get("notes") or meta.get("notes") or ""
+    storage_uri = doc.get("storage_uri") or ""
+
+    issuer = meta.get("issuer") or meta.get("municipality") or "الجهات الحكومية والرقابية بالمملكة"
+    lic_num = meta.get("license_number") or meta.get("cr_number") or meta.get("certificate_number") or meta.get("national_unified_number") or "--"
+    issue_date = str(doc.get("issued_at") or meta.get("issue_date") or "--")
+    issue_hijri = meta.get("issue_date_hijri") or ""
+    expiry_date = str(doc.get("expires_at") or meta.get("expiry_date") or "دائم / غير محدد")
+    expiry_hijri = meta.get("expiry_date_hijri") or meta.get("expiry_hijri") or ""
+
+    dates_display = f"{expiry_date}"
+    if expiry_hijri:
+        dates_display += f" (الموافق {expiry_hijri} هـ)"
+
+    issue_display = f"{issue_date}"
+    if issue_hijri:
+        issue_display += f" (الموافق {issue_hijri} هـ)"
+
+    activities_html = ""
+    if "activities" in meta and isinstance(meta["activities"], list):
+        acts = meta["activities"]
+        acts_rows = "".join([f'<div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 10px; font-size: 0.9em;"><strong>كود {a.get("code")}:</strong> {a.get("name")}</div>' for a in acts])
+        activities_html = f"""
+        <div style="margin-top: 15px;">
+            <strong style="color: #1e3a8a;">الأنشطة العقارية والتجارية المعتمدة بالسجل:</strong>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; margin-top: 8px;">
+                {acts_rows}
+            </div>
+        </div>
+        """
+
+    preview_embed = ""
+    if storage_uri:
+        if storage_uri.lower().endswith(".pdf"):
+            preview_embed = f"""
+            <div style="margin-top: 20px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff;">
+                <div style="background: #f1f5f9; padding: 8px 14px; font-size: 0.88em; font-weight: 700; color: #475569; display: flex; justify-content: space-between; align-items: center;">
+                    <span>📄 معاينة الوثيقة الأصلية المعتمدة (PDF)</span>
+                    <a href="{storage_uri}" target="_blank" style="color: #2563eb; text-decoration: none;">فتح في نافذة مستقلة ↗</a>
+                </div>
+                <iframe src="{storage_uri}" style="width: 100%; height: 750px; border: none;"></iframe>
+            </div>
+            """
+        elif any(storage_uri.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png"]):
+            preview_embed = f"""
+            <div style="margin-top: 20px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; text-align: center; padding: 15px;">
+                <div style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
+                    <span style="font-size: 0.88em; font-weight: 700; color: #475569;">🖼️ معاينة الوثيقة الأصلية المعتمدة</span>
+                    <a href="{storage_uri}" target="_blank" style="color: #2563eb; text-decoration: none;">فتح بحجم كامل ↗</a>
+                </div>
+                <img src="{storage_uri}" style="max-width: 100%; height: auto; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);" alt="{file_name}" />
+            </div>
+            """
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>{doc_type_name}</h3>
+        <div class="doc-subtitle">{file_name}</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">رقم الترخيص / السجل:</span><span class="info-val" style="font-family: monospace; font-weight: 800; color: #1e3a8a;">{lic_num}</span></div>
+        <div class="info-item"><span class="info-label">جهة الإصدار والاعتماد:</span><span class="info-val">{issuer}</span></div>
+        <div class="info-item"><span class="info-label">المنشأة المرخصة:</span><span class="info-val">مكتب معاذ خضر النمري للخدمات العقارية</span></div>
+        <div class="info-item"><span class="info-label">حالة الوثيقة:</span><span class="info-val" style="color: #16a34a; font-weight: 700;">ساري ومعتمد رسميـاً</span></div>
+        <div class="info-item"><span class="info-label">تاريخ الإصدار:</span><span class="info-val">{issue_display}</span></div>
+        <div class="info-item"><span class="info-label">تاريخ نهاية السريان:</span><span class="info-val" style="color: #b45309; font-weight: 700;">{dates_display}</span></div>
+    </div>
+
+    {activities_html}
+
+    {f'<div class="notice-box" style="margin-top: 15px;"><strong>بيان الوثيقة:</strong><br>{notes}</div>' if notes else ''}
+
+    {preview_embed}
+    """
+
+
 def render_generic_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
     """Fallback renderer for any official document."""
     doc_type_name = doc.get("document_type_name") or doc.get("document_type_code") or "مستند رسمي"
@@ -2127,7 +2549,7 @@ def render_reservation_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> st
         <div class="info-item"><span class="info-label">{buyer_role_title}:</span><span class="info-val">{customer_name}</span></div>
         <div class="info-item"><span class="info-label">{owner_role_title}:</span><span class="info-val">{owner_name}</span></div>
         <div class="info-item"><span class="info-label">صلاحية الحجز حتى:</span><span class="info-val">{expiry_date}</span></div>
-        <div class="info-item"><span class="info-label">الوسيط العقاري المعتمد:</span><span class="info-val">مكتب معاذ خضر النمري (ترخيص فال: 1200000000)</span></div>
+        <div class="info-item"><span class="info-label">الوسيط العقاري المعتمد:</span><span class="info-val">مكتب معاذ خضر النمري للخدمات العقارية (ترخيص فال: 1200050420 &bull; س.ت: 7038078296)</span></div>
     </div>
 
     <div class="section-title">ثانياً: الشروط والأحكام النظامية للحجز والعربون (وفق لائحة الهيئة العامة للعقار)</div>
@@ -2190,7 +2612,7 @@ def render_document_html(doc_row: Dict[str, Any]) -> str:
         content = render_baseline_financial_sheet(doc_row, meta)
     elif "OFFER_DECISION" in code or "DECISION" in code:
         content = render_offer_decision(doc_row, meta)
-    elif "COMMERCIAL_OFFER" in code or "OFFER" in code:
+    elif "COMMERCIAL_OFFER" in code or "OFFER" in code or "عرض_سعر" in (doc_row.get("file_name") or "") or "عرض_مالي" in (doc_row.get("file_name") or "") or meta.get("offer_id"):
         content = render_commercial_offer(doc_row, meta)
     elif "RESERV" in code or "EARNEST" in code:
         content = render_reservation_document(doc_row, meta)
@@ -2208,6 +2630,8 @@ def render_document_html(doc_row: Dict[str, Any]) -> str:
         content = render_commission_settlement(doc_row, meta)
     elif "SOIL" in code or "ENVIRONMENTAL" in code:
         content = render_soil_report(doc_row, meta)
+    elif code in ("COMMERCIAL_REGISTER", "FAL_LICENSE", "MUNICIPAL_LICENSE", "CIVIL_DEFENSE_LICENSE", "COMMERCIAL_ACTIVITIES") or str(doc_row.get("document_id", "")).startswith("doc-comp-"):
+        content = render_company_license_document(doc_row, meta)
     else:
         content = render_generic_document(doc_row, meta)
 

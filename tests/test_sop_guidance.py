@@ -40,7 +40,7 @@ class TestSOPGuidance(unittest.TestCase):
         self.assertEqual(data.get("template_id"), "TASK_INVEST_CONFIRM_OBJECTIVES")
 
     def test_rent_pipeline_guides(self):
-        for code in ["TASK_RENT_LEAD_FIRST_CONTACT", "TASK_RENT_MATCH_PROPERTIES", "TASK_RENT_VIEWING_FOLLOW_UP", "TASK_RENT_PREPARE_TENANCY", "TASK_RENT_COLLECTION_MONITORING"]:
+        for code in ["TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_MATCH_PROPERTIES", "TASK_RENT_VIEWING_FOLLOW_UP", "TASK_RENT_PREPARE_TENANCY", "TASK_RENT_COLLECTION_MONITORING"]:
             res = self.client.get(f"/api/v1/sop-guide/{urllib.parse.quote(code)}")
             self.assertEqual(res.status_code, 200)
             data = res.json().get("data", {})

@@ -1017,18 +1017,32 @@ async def create_login_event(payload: LoginEventCreateIn, conn: asyncpg.Connecti
 async def get_organization(conn: asyncpg.Connection = Depends(get_db)):
     row = await conn.fetchrow("""
         SELECT organization_id, organization_code, legal_name, trade_name, country_code,
-               timezone, currency_code, tax_number, status, created_at, updated_at
+               timezone, currency_code, tax_number, cr_number, fal_license_number, fal_license_expiry,
+               balady_license_number, balady_license_expiry, civil_defense_license_number, civil_defense_expiry,
+               national_address, city, metadata, status, created_at, updated_at
         FROM organizations
         ORDER BY created_at ASC
         LIMIT 1
     """)
     if not row:
         raise HTTPException(status_code=404, detail="Organization record not found")
-    return ResponseEnvelope(data=OrganizationOut(**dict(row)), meta=BaseMeta())
+    data_dict = dict(row)
+    if isinstance(data_dict.get("metadata"), str):
+        try:
+            data_dict["metadata"] = json.loads(data_dict["metadata"])
+        except Exception:
+            pass
+    return ResponseEnvelope(data=OrganizationOut(**data_dict), meta=BaseMeta())
 
 @router.put("/organization", response_model=ResponseEnvelope[OrganizationOut])
 async def update_organization(payload: OrganizationUpdateIn, conn: asyncpg.Connection = Depends(get_db)):
-    org = await conn.fetchrow("SELECT organization_id, legal_name, trade_name, tax_number, timezone, currency_code FROM organizations LIMIT 1")
+    org = await conn.fetchrow("""
+        SELECT organization_id, legal_name, trade_name, tax_number, cr_number, fal_license_number,
+               fal_license_expiry, balady_license_number, balady_license_expiry,
+               civil_defense_license_number, civil_defense_expiry, national_address, city,
+               timezone, currency_code
+        FROM organizations LIMIT 1
+    """)
     if not org:
         raise HTTPException(status_code=404, detail="Organization record not found")
     org_id = org["organization_id"]
@@ -1036,22 +1050,18 @@ async def update_organization(payload: OrganizationUpdateIn, conn: asyncpg.Conne
     updates = []
     params = []
     p_idx = 1
-    if payload.legal_name is not None:
-        updates.append(f"legal_name = ${p_idx}")
-        params.append(payload.legal_name)
-        p_idx += 1
-    if payload.trade_name is not None:
-        updates.append(f"trade_name = ${p_idx}")
-        params.append(payload.trade_name)
-        p_idx += 1
-    if payload.tax_number is not None:
-        updates.append(f"tax_number = ${p_idx}")
-        params.append(payload.tax_number)
-        p_idx += 1
-    if payload.timezone is not None:
-        updates.append(f"timezone = ${p_idx}")
-        params.append(payload.timezone)
-        p_idx += 1
+    for field in [
+        "legal_name", "trade_name", "tax_number", "cr_number", "fal_license_number",
+        "fal_license_expiry", "balady_license_number", "balady_license_expiry",
+        "civil_defense_license_number", "civil_defense_expiry", "national_address",
+        "city", "timezone"
+    ]:
+        val = getattr(payload, field, None)
+        if val is not None:
+            updates.append(f"{field} = ${p_idx}")
+            params.append(val)
+            p_idx += 1
+
     if payload.currency_code is not None:
         updates.append(f"currency_code = ${p_idx}")
         params.append(payload.currency_code.upper())
@@ -1068,10 +1078,18 @@ async def update_organization(payload: OrganizationUpdateIn, conn: asyncpg.Conne
 
     row = await conn.fetchrow("""
         SELECT organization_id, organization_code, legal_name, trade_name, country_code,
-               timezone, currency_code, tax_number, status, created_at, updated_at
+               timezone, currency_code, tax_number, cr_number, fal_license_number, fal_license_expiry,
+               balady_license_number, balady_license_expiry, civil_defense_license_number, civil_defense_expiry,
+               national_address, city, metadata, status, created_at, updated_at
         FROM organizations
         WHERE organization_id = $1
     """, org_id)
-    return ResponseEnvelope(data=OrganizationOut(**dict(row)), meta=BaseMeta())
+    data_dict = dict(row)
+    if isinstance(data_dict.get("metadata"), str):
+        try:
+            data_dict["metadata"] = json.loads(data_dict["metadata"])
+        except Exception:
+            pass
+    return ResponseEnvelope(data=OrganizationOut(**data_dict), meta=BaseMeta())
 
 

@@ -224,7 +224,7 @@ class TestTaskParentResolutionAndNoDuplicateUpdates(unittest.IsolatedAsyncioTest
             conn=self.conn,
             task_id=assign_task_id,
             user_id="user-5",
-            outcome="ASSIGNED",
+            outcome="SALES",
             viewing_data={"assigned_user_id": "user-43"}
         )
         self.assertEqual(res["status"], "COMPLETED")

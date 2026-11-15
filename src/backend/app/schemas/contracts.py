@@ -20,6 +20,7 @@ class PaymentOut(BaseModel):
     unit_number: Optional[str] = None
     lead_id: Optional[str] = None
     opportunity_id: Optional[str] = None
+    notes: Optional[str] = None
 
 class PaymentCreate(BaseModel):
     due_date: Optional[date] = None

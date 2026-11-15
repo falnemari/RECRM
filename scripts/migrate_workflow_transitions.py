@@ -22,7 +22,7 @@ TRANSITIONS_CATALOG = {
     "TASK_LEAD_ASSIGN": {
         "next": "TASK_LEAD_FIRST_CONTACT",
         "outcomes": {
-            "ASSIGNED": "TASK_LEAD_FIRST_CONTACT",
+            "SALES": "TASK_LEAD_FIRST_CONTACT",
             "RENT": "TASK_RENT_LEAD_FIRST_CONTACT",
             "INVESTMENT": "TASK_INVEST_LEAD_FIRST_CONTACT"
         }

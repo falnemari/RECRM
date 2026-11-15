@@ -494,7 +494,7 @@ class TestWorkflowStage1(unittest.IsolatedAsyncioTestCase):
                 conn=self.conn,
                 task_id=task_id,
                 user_id="user-1",
-                outcome="ASSIGNED",
+                outcome="SALES",
                 notes="تم تعيين الوسيط المختص بنجاح",
                 viewing_data={
                     "assigned_user_id": target_agent,

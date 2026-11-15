@@ -1,4 +1,4 @@
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Header
 import asyncpg
 from app.database import get_db, get_next_id
@@ -621,6 +621,123 @@ async def delete_building(
 
     await conn.execute("DELETE FROM buildings WHERE building_id = $1", building_id)
 
+async def validate_unit_property_and_floors(
+    conn: asyncpg.Connection,
+    property_type_id: Optional[str],
+    building_id: Optional[str],
+    floor_no: Optional[int],
+    total_floors: Optional[int],
+    bedrooms: Optional[int],
+    bathrooms: Optional[int],
+    current_unit_id: Optional[str] = None
+) -> Tuple[Optional[int], Optional[int], Optional[int], Optional[int]]:
+    """
+    Validates unit property type, floors and spatial consistency rules:
+      1. Land has no floors: floor_no=None, total_floors=None, bedrooms=None, bathrooms=None, building_id=None.
+      2. Apartment in building: floor_no <= building.floors_count.
+      3. Villa in building (فلة في عمارة): total_floors is villa's floors, floor_no is starting floor,
+         span_end = floor_no + total_floors - 1 <= building.floors_count.
+      4. Exclusive Floor rule:
+         - A unit of type 'دور' (Floor) cannot share a floor with another apartment/unit in the building.
+         - No unit can be placed on a floor occupied by a unit defined as 'دور'.
+    """
+    eff_floor_no = floor_no
+    eff_total_floors = total_floors
+    eff_bedrooms = bedrooms
+    eff_bathrooms = bathrooms
+
+    if not property_type_id:
+        return eff_floor_no, eff_total_floors, eff_bedrooms, eff_bathrooms
+
+    pt_row = await conn.fetchrow(
+        "SELECT property_type_id, code, category, name_ar, name_en FROM property_types WHERE property_type_id = $1",
+        property_type_id
+    )
+    if not pt_row:
+        return eff_floor_no, eff_total_floors, eff_bedrooms, eff_bathrooms
+
+    code = (pt_row["code"] or "").upper()
+    cat = (pt_row["category"] or "").upper()
+    name_ar = pt_row["name_ar"] or ""
+    name_en = (pt_row["name_en"] or "").upper()
+    text = f"{code} {cat} {name_en} {name_ar}".upper()
+
+    is_land = "LAND" in text or "أرض" in name_ar
+    is_floor_full = (code == "FLOOR" or "دور" in name_ar or "FLOOR" in name_en)
+    is_villa_like = any(k in text for k in ["VILLA", "DUPLEX", "PENTHOUSE", "TOWNHOUSE"]) or any(k in name_ar for k in ["فيلا", "دوبلكس", "بنتهاوس", "تاون"])
+
+    if is_land:
+        if building_id:
+            raise HTTPException(status_code=400, detail="نوع العقار (أرض) لا يمكن ربطه بمبنى/عمارة، الأرض عقار مستقل غير مبني.")
+        eff_floor_no = None
+        eff_total_floors = None
+        eff_bedrooms = None
+        eff_bathrooms = None
+        return eff_floor_no, eff_total_floors, eff_bedrooms, eff_bathrooms
+
+    if building_id:
+        bld = await conn.fetchrow("SELECT building_id, floors_count FROM buildings WHERE building_id = $1", building_id)
+        if not bld:
+            raise HTTPException(status_code=400, detail="Invalid building_id: building does not exist.")
+        
+        bld_floors = bld["floors_count"]
+        is_villa_in_bld = (code == "VILLA" or "فيلا" in name_ar or "فلة" in name_ar or code == "DUPLEX" or "دوبلكس" in name_ar) and bool(building_id)
+        if is_villa_in_bld:
+            # Villa in building: multiple floors starting at floor_no
+            eff_total_floors = total_floors or 1
+            if eff_floor_no is not None and bld_floors is not None:
+                span_end = eff_floor_no + eff_total_floors - 1
+                if span_end > bld_floors:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"طوابق الفيلا/الدوبلكس في العمارة (تبدأ من الطابق {eff_floor_no} لتمتد {eff_total_floors} طوابق حتى الطابق {span_end}) تتجاوز إجمالي عدد طوابق المبنى ({bld_floors})."
+                    )
+        else:
+            if bld_floors is not None:
+                eff_total_floors = bld_floors
+                if eff_floor_no is not None and eff_floor_no > bld_floors:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"رقم الطابق ({eff_floor_no}) لا يمكن أن يتجاوز إجمالي عدد طوابق المبنى ({bld_floors})."
+                    )
+
+        # Floor occupancy and 'دور' exclusive floor rule check
+        if eff_floor_no is not None:
+            span_len = eff_total_floors if (is_villa_like and eff_total_floors) else 1
+            target_floors = set(range(eff_floor_no, eff_floor_no + span_len))
+
+            other_units = await conn.fetch("""
+                SELECT u.unit_id, u.unit_number, u.floor_no, u.total_floors, pt.code, pt.name_ar, pt.name_en
+                FROM units u
+                LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
+                WHERE u.building_id = $1 AND ($2::text IS NULL OR u.unit_id != $2)
+                  AND u.floor_no IS NOT NULL
+            """, building_id, current_unit_id)
+
+            for ou in other_units:
+                ou_code = (ou["code"] or "").upper()
+                ou_name = ou["name_ar"] or ou["name_en"] or ""
+                ou_is_floor = (ou_code == "FLOOR" or "دور" in ou_name or "FLOOR" in (ou["name_en"] or "").upper())
+                ou_is_villa = any(k in (ou_code + " " + ou_name).upper() for k in ["VILLA", "DUPLEX", "PENTHOUSE", "TOWNHOUSE", "فيلا", "دوبلكس", "بنتهاوس"])
+                ou_span = ou["total_floors"] if (ou_is_villa and ou["total_floors"]) else 1
+                ou_floors = set(range(ou["floor_no"], ou["floor_no"] + ou_span))
+                overlap = target_floors.intersection(ou_floors)
+
+                if overlap:
+                    overlap_fl = sorted(list(overlap))[0]
+                    if is_floor_full:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"لا يمكن تعريف نوع الوحدة السكنية كـ 'دور' كامل في الطابق ({overlap_fl}) لوجود وحدة سكنية/شقة أخرى ({ou['unit_number']} - {ou_name}) تشغل أو تشارك نفس هذا الطابق."
+                        )
+                    elif ou_is_floor:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"لا يمكن إضافة أو نقل الوحدة إلى الطابق ({overlap_fl}) لوجود وحدة سكنية سابقة ({ou['unit_number']}) معرفة كـ 'دور' كامل تشغل هذا الطابق بأكمله ولا يمكن مشاركتها بشقة سكنية في نفس الطابق."
+                        )
+
+    return eff_floor_no, eff_total_floors, eff_bedrooms, eff_bathrooms
+
 @router.post("/units", response_model=ResponseEnvelope[UnitOut], status_code=status.HTTP_201_CREATED)
 async def create_unit(
     payload: UnitCreateIn,
@@ -630,7 +747,7 @@ async def create_unit(
     effective_building_id = payload.building_id
     effective_total_floors = payload.total_floors
 
-    # If building provided, verify it exists and inherit its project_id and floors_count
+    # If building provided, verify it exists and inherit its project_id
     if effective_building_id:
         bld = await conn.fetchrow("SELECT building_id, project_id, floors_count FROM buildings WHERE building_id = $1", effective_building_id)
         if not bld:
@@ -638,14 +755,21 @@ async def create_unit(
         if not effective_project_id:
             effective_project_id = bld["project_id"]
 
-        # Enforce total_floors from building floors_count
-        if bld["floors_count"] is not None:
-            effective_total_floors = bld["floors_count"]
-            if payload.floor_no is not None and payload.floor_no > bld["floors_count"]:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"رقم الطابق ({payload.floor_no}) لا يمكن أن يتجاوز إجمالي عدد طوابق المبنى ({bld['floors_count']})."
-                )
+        # Validate property type, floors, and exclusive 'دور' rule
+        eff_fno, eff_tot_f, eff_beds, eff_baths = await validate_unit_property_and_floors(
+            conn=conn,
+            property_type_id=payload.property_type_id,
+            building_id=effective_building_id,
+            floor_no=payload.floor_no,
+            total_floors=effective_total_floors,
+            bedrooms=payload.bedrooms,
+            bathrooms=payload.bathrooms,
+            current_unit_id=None
+        )
+        effective_floor_no = eff_fno
+        effective_total_floors = eff_tot_f
+        effective_bedrooms = eff_beds
+        effective_bathrooms = eff_baths
 
         # Check if unit_number already exists in this building
         existing = await conn.fetchval(
@@ -656,6 +780,20 @@ async def create_unit(
             raise HTTPException(status_code=409, detail=f"Unit number '{payload.unit_number}' already exists in this building.")
     else:
         # Standalone property / Land without building
+        eff_fno, eff_tot_f, eff_beds, eff_baths = await validate_unit_property_and_floors(
+            conn=conn,
+            property_type_id=payload.property_type_id,
+            building_id=None,
+            floor_no=payload.floor_no,
+            total_floors=effective_total_floors,
+            bedrooms=payload.bedrooms,
+            bathrooms=payload.bathrooms,
+            current_unit_id=None
+        )
+        effective_floor_no = eff_fno
+        effective_total_floors = eff_tot_f
+        effective_bedrooms = eff_beds
+        effective_bathrooms = eff_baths
         if not effective_project_id:
             raise HTTPException(status_code=400, detail="يجب تحديد المشروع أو المبنى التابع له الوحدة العقارية.")
 
@@ -699,8 +837,8 @@ async def create_unit(
             $13, $14, $15, $16, $17,
             $18, $19, $20, $21
         )
-    """, unit_id, effective_project_id, effective_building_id, payload.unit_number.strip(), payload.property_type_id, payload.floor_no, effective_total_floors,
-         payload.area_sqm, payload.bedrooms, payload.bathrooms, payload.parking_spaces, payload.orientation,
+    """, unit_id, effective_project_id, effective_building_id, payload.unit_number.strip(), payload.property_type_id, effective_floor_no, effective_total_floors,
+         payload.area_sqm, effective_bedrooms, effective_bathrooms, payload.parking_spaces, payload.orientation,
          payload.asking_price, payload.rent_price, payload.annual_operating_expenses, payload.annual_vacancy_rate, payload.investment_notes,
          lp, st, payload.owner_customer_id, payload.assigned_user_id
     )
@@ -714,7 +852,7 @@ async def update_unit(
     payload: UnitUpdateIn,
     conn: asyncpg.Connection = Depends(get_db)
 ):
-    current = await conn.fetchrow("SELECT unit_id, building_id, project_id, unit_number, floor_no, total_floors, status FROM units WHERE unit_id = $1", unit_id)
+    current = await conn.fetchrow("SELECT unit_id, building_id, project_id, unit_number, property_type_id, floor_no, total_floors, bedrooms, bathrooms, status FROM units WHERE unit_id = $1", unit_id)
     if not current:
         raise HTTPException(status_code=404, detail="Unit not found")
 
@@ -762,6 +900,24 @@ async def update_unit(
         if not u:
             raise HTTPException(status_code=400, detail=f"User '{payload.assigned_user_id}' not found.")
 
+    # Validate property type, floors and exclusive 'دور' occupancy rule
+    target_pt_id = payload.property_type_id if "property_type_id" in payload_dict else current["property_type_id"]
+    target_fno = payload.floor_no if "floor_no" in payload_dict else current["floor_no"]
+    target_tot_f = payload.total_floors if "total_floors" in payload_dict else current["total_floors"]
+    target_beds = payload.bedrooms if "bedrooms" in payload_dict else current["bedrooms"]
+    target_baths = payload.bathrooms if "bathrooms" in payload_dict else current["bathrooms"]
+
+    eff_fno, eff_tot_f, eff_beds, eff_baths = await validate_unit_property_and_floors(
+        conn=conn,
+        property_type_id=target_pt_id,
+        building_id=target_bld_id,
+        floor_no=target_fno,
+        total_floors=target_tot_f,
+        bedrooms=target_beds,
+        bathrooms=target_baths,
+        current_unit_id=unit_id
+    )
+
     updates = []
     params = []
     p_idx = 1
@@ -770,12 +926,12 @@ async def update_unit(
         "project_id": target_prj_id,
         "building_id": payload.building_id if "building_id" in payload_dict else current["building_id"],
         "unit_number": payload.unit_number.strip() if payload.unit_number else None,
-        "property_type_id": payload.property_type_id,
-        "floor_no": payload.floor_no if "floor_no" in payload_dict else current["floor_no"],
-        "total_floors": payload.total_floors if "total_floors" in payload_dict else current["total_floors"],
+        "property_type_id": target_pt_id,
+        "floor_no": eff_fno,
+        "total_floors": eff_tot_f,
         "area_sqm": payload.area_sqm,
-        "bedrooms": payload.bedrooms,
-        "bathrooms": payload.bathrooms,
+        "bedrooms": eff_beds,
+        "bathrooms": eff_baths,
         "parking_spaces": payload.parking_spaces,
         "orientation": payload.orientation,
         "asking_price": payload.asking_price,
@@ -789,19 +945,14 @@ async def update_unit(
         "assigned_user_id": payload.assigned_user_id,
     }
 
-    # Enforce total_floors and validate floor_no when unit belongs to a building
-    if target_bld_id:
-        bld = await conn.fetchrow("SELECT floors_count FROM buildings WHERE building_id = $1", target_bld_id)
-        if bld and bld["floors_count"] is not None:
-            field_map["total_floors"] = bld["floors_count"]
-            if "total_floors" not in payload_dict:
-                payload_dict["total_floors"] = bld["floors_count"]
-            target_floor_no = field_map["floor_no"]
-            if target_floor_no is not None and target_floor_no > bld["floors_count"]:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"رقم الطابق ({target_floor_no}) لا يمكن أن يتجاوز إجمالي عدد طوابق المبنى ({bld['floors_count']})."
-                )
+    if "floor_no" in payload_dict or eff_fno != current["floor_no"]:
+        payload_dict["floor_no"] = eff_fno
+    if "total_floors" in payload_dict or eff_tot_f != current["total_floors"]:
+        payload_dict["total_floors"] = eff_tot_f
+    if "bedrooms" in payload_dict or eff_beds != current["bedrooms"]:
+        payload_dict["bedrooms"] = eff_beds
+    if "bathrooms" in payload_dict or eff_baths != current["bathrooms"]:
+        payload_dict["bathrooms"] = eff_baths
 
     # Ensure project_id is always synced
     if "project_id" in payload_dict or ("building_id" in payload_dict and target_prj_id != current["project_id"]):

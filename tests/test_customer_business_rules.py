@@ -121,7 +121,7 @@ class TestCustomerBusinessRulesGoldenAcceptance(unittest.IsolatedAsyncioTestCase
             assigned_user_id=self.agent_id
         )
         task_rent = res_rent["task"]
-        self.assertEqual(task_rent["template_id"], "TASK_RENT_LEAD_FIRST_CONTACT")
+        self.assertEqual(task_rent["template_id"], "TASK_RENT_LEAD_CONTACT_QUALIFY")
 
         # 2. BUY Lead
         lead_buy_id = "lead-gold-buy"
@@ -161,7 +161,7 @@ class TestCustomerBusinessRulesGoldenAcceptance(unittest.IsolatedAsyncioTestCase
             assigned_user_id=self.agent_id
         )
         task_invest = res_invest["task"]
-        self.assertEqual(task_invest["template_id"], "TASK_INVEST_LEAD_FIRST_CONTACT")
+        self.assertEqual(task_invest["template_id"], "TASK_INVEST_LEAD_CONTACT_QUALIFY")
 
     # =========================================================================
     # Test 2: Multi-Opportunity Isolation (Simultaneous Rental & Investment)
@@ -189,7 +189,7 @@ class TestCustomerBusinessRulesGoldenAcceptance(unittest.IsolatedAsyncioTestCase
         # Spawning tasks for each opportunity concurrently must not collide
         task1, _ = await WorkflowEngine.spawn_task_from_template(
             conn=self.conn,
-            template_id="TASK_RENT_MATCH_PROPERTIES",
+            template_id="TASK_MATCH_PROPERTIES",
             assigned_user_id=self.agent_id,
             customer_id=self.cust_id,
             opportunity_id=opp_rent

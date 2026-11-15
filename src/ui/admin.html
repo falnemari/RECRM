@@ -352,20 +352,28 @@
         <!-- ================= TAB 1: BRANCHES ================= -->
         <div class="tab-pane active" id="pane-branches">
             <!-- Organization Profile Card -->
-            <div id="org-profile-card" style="background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; margin-bottom: 20px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; box-shadow: var(--shadow-sm);">
-                <div>
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span style="font-size: 1.4em;">🏢</span>
-                        <h3 id="org-legal-name" style="margin: 0; font-size: 1.15em; font-weight: 700; color: var(--navy);">Demo Real Estate Company</h3>
-                        <span id="org-code-badge" class="badge badge-primary">DEMO-RE</span>
+            <div id="org-profile-card" style="background: #fff; border: 1.5px solid #bfdbfe; border-radius: 10px; padding: 18px 22px; margin-bottom: 20px; box-shadow: var(--shadow-sm); background: linear-gradient(180deg, #ffffff 0%, #f8faff 100%);">
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-size: 1.6em;">🏢</span>
+                        <div>
+                            <h3 id="org-legal-name" style="margin: 0; font-size: 1.2em; font-weight: 800; color: #1e3a8a;">مكتب معاذ خضر النمري للخدمات العقارية</h3>
+                            <div style="font-size: 0.84em; color: #64748b; margin-top: 2px;" id="org-address">العاصمة المقدسة - مكة المكرمة - حي العتيبية - شارع الحج</div>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 6px; align-items: center;">
+                        <span id="org-code-badge" class="badge badge-primary">NEMARI-RE</span>
                         <span class="badge badge-success">ORGANIZATION</span>
+                        <a href="/ui/documents.html" class="btn btn-sm" style="background: #1e3a8a; color: #fff; text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 0.82em; font-weight: 700;">📂 وثائق وتراخيص المنشأة</a>
                     </div>
-                    <div style="margin-top: 6px; font-size: 0.88em; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 16px;">
-                        <span><strong data-i18n="lbl_tax_no">Tax No:</strong> <span id="org-tax-no">300000000100003</span></span>
-                        <span><strong data-i18n="lbl_currency">Currency:</strong> <span id="org-currency">SAR</span></span>
-                        <span><strong data-i18n="lbl_timezone">Timezone:</strong> <span id="org-timezone">Asia/Riyadh</span></span>
-                        <span><strong data-i18n="lbl_country">Country:</strong> <span id="org-country">SA (Saudi Arabia)</span></span>
-                    </div>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 16px; font-size: 0.86em; color: #334155;">
+                    <div><span style="color: #64748b;">السجل التجاري / الرقم الوطني:</span> <strong id="org-cr-no" style="font-family: monospace; color: #0f172a;">7038078296</strong></div>
+                    <div><span style="color: #64748b;">ترخيص فال العقاري:</span> <strong id="org-fal-no" style="font-family: monospace; color: #166534;">1200050420</strong> <span id="org-fal-exp" style="font-size: 0.8em; color: #15803d;">(ينتهي: 2027-08-15)</span></div>
+                    <div><span style="color: #64748b;">رخصة البلدية الموحدة:</span> <strong id="org-balady-no" style="font-family: monospace; color: #0369a1;">480325607096</strong> <span id="org-balady-exp" style="font-size: 0.8em; color: #0284c7;">(تنتهي: 1449/03/12 هـ)</span></div>
+                    <div><span style="color: #64748b;">شهادة سلامة (الدفاع المدني):</span> <strong id="org-salamah-no" style="font-family: monospace; color: #c2410c;">101477667</strong></div>
+                    <div><span style="color: #64748b;" data-i18n="lbl_tax_no">الرقم الضريبي:</span> <span id="org-tax-no" style="font-family: monospace;">300000000100003</span></div>
+                    <div><span style="color: #64748b;">العملة / التوقيت:</span> <span id="org-currency">SAR</span> &bull; <span id="org-timezone">Asia/Riyadh</span></div>
                 </div>
             </div>
 
@@ -1842,19 +1850,40 @@
                 if (!org) return;
 
                 if (document.getElementById('org-legal-name')) {
-                    document.getElementById('org-legal-name').textContent = org.trade_name ? `${org.legal_name} (${org.trade_name})` : org.legal_name;
+                    document.getElementById('org-legal-name').textContent = org.legal_name || 'مكتب معاذ خضر النمري للخدمات العقارية';
+                }
+                if (document.getElementById('org-address')) {
+                    document.getElementById('org-address').textContent = org.national_address || 'العاصمة المقدسة - مكة المكرمة - حي العتيبية - شارع الحج';
                 }
                 if (document.getElementById('org-code-badge')) {
-                    document.getElementById('org-code-badge').textContent = org.organization_code;
+                    document.getElementById('org-code-badge').textContent = org.organization_code || 'NEMARI-RE';
+                }
+                if (document.getElementById('org-cr-no')) {
+                    document.getElementById('org-cr-no').textContent = org.cr_number || '7038078296';
+                }
+                if (document.getElementById('org-fal-no')) {
+                    document.getElementById('org-fal-no').textContent = org.fal_license_number || '1200050420';
+                }
+                if (document.getElementById('org-fal-exp')) {
+                    document.getElementById('org-fal-exp').textContent = org.fal_license_expiry ? `(ينتهي: ${org.fal_license_expiry})` : '(ينتهي: 2027-08-15)';
+                }
+                if (document.getElementById('org-balady-no')) {
+                    document.getElementById('org-balady-no').textContent = org.balady_license_number || '480325607096';
+                }
+                if (document.getElementById('org-balady-exp')) {
+                    document.getElementById('org-balady-exp').textContent = org.balady_license_expiry ? `(تنتهي: ${org.balady_license_expiry} هـ)` : '(تنتهي: 1449/03/12 هـ)';
+                }
+                if (document.getElementById('org-salamah-no')) {
+                    document.getElementById('org-salamah-no').textContent = org.civil_defense_license_number || '101477667';
                 }
                 if (document.getElementById('org-tax-no')) {
-                    document.getElementById('org-tax-no').textContent = org.tax_number || '--';
+                    document.getElementById('org-tax-no').textContent = org.tax_number || '300000000100003';
                 }
                 if (document.getElementById('org-currency')) {
-                    document.getElementById('org-currency').textContent = org.currency_code;
+                    document.getElementById('org-currency').textContent = org.currency_code || 'SAR';
                 }
                 if (document.getElementById('org-timezone')) {
-                    document.getElementById('org-timezone').textContent = org.timezone;
+                    document.getElementById('org-timezone').textContent = org.timezone || 'Asia/Riyadh';
                 }
                 if (document.getElementById('org-country')) {
                     document.getElementById('org-country').textContent = org.country_code === 'SA' ? (currentLang === 'ar' ? 'SA (المملكة العربية السعودية)' : 'SA (Saudi Arabia)') : org.country_code;

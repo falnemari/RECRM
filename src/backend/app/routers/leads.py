@@ -64,10 +64,22 @@ LEAD_SELECT_QUERY = """
         pt.name_ar AS preferred_property_type_name_ar,
         l.bedrooms_min,
         CAST(l.area_min_sqm AS FLOAT) AS area_min_sqm,
+        l.project_id,
+        l.building_id,
+        l.floor_no,
+        l.total_floors,
+        l.bathrooms_min,
+        l.parking_spaces,
+        l.orientation,
+        CAST(l.annual_operating_expenses AS FLOAT) AS annual_operating_expenses,
+        CAST(l.annual_vacancy_rate AS FLOAT) AS annual_vacancy_rate,
+        l.investment_notes,
         l.unit_id,
         un.unit_number,
-        b.name AS building_name,
-        p.name_en AS project_name,
+        COALESCE(b_lead.name, b.name) AS building_name,
+        COALESCE(p_lead.name_en, p.name_en) AS project_name,
+        COALESCE(p_lead.name_ar, p.name_ar) AS project_name_ar,
+        b_lead.building_code,
         CAST(COALESCE(un.asking_price, un.rent_price) AS FLOAT) AS unit_price,
         l.first_contact_due_at,
         l.first_contact_at,
@@ -82,6 +94,8 @@ LEAD_SELECT_QUERY = """
     LEFT JOIN units un ON l.unit_id = un.unit_id
     LEFT JOIN buildings b ON un.building_id = b.building_id
     LEFT JOIN projects p ON b.project_id = p.project_id
+    LEFT JOIN buildings b_lead ON l.building_id = b_lead.building_id
+    LEFT JOIN projects p_lead ON COALESCE(l.project_id, b_lead.project_id) = p_lead.project_id
 """
 
 @router.get("", response_model=CollectionEnvelope[LeadOut])
@@ -352,9 +366,20 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
         now_dt = datetime.now(timezone.utc)
         first_contact_due_at = (now_dt + timedelta(minutes=30)) if assigned_user_id else None
 
-        # If preferred property type is Land, bedrooms_min should be None
+        # Unit Specifications consistency & business rules
         eff_bedrooms_min = payload.bedrooms_min
         eff_area_min_sqm = payload.area_min_sqm
+        eff_bathrooms_min = payload.bathrooms_min
+        eff_parking_spaces = payload.parking_spaces
+        eff_orientation = payload.orientation
+        eff_floor_no = payload.floor_no
+        eff_total_floors = payload.total_floors
+        eff_project_id = payload.project_id
+        eff_building_id = payload.building_id
+        eff_annual_operating_expenses = payload.annual_operating_expenses
+        eff_annual_vacancy_rate = payload.annual_vacancy_rate
+        eff_investment_notes = payload.investment_notes
+
         if payload.preferred_property_type_id:
             pt_info = await conn.fetchrow(
                 "SELECT code, category, name_en, name_ar FROM property_types WHERE property_type_id = $1",
@@ -362,31 +387,64 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
             )
             if pt_info:
                 pt_text = f"{pt_info['code'] or ''} {pt_info['category'] or ''} {pt_info['name_en'] or ''} {pt_info['name_ar'] or ''}".upper()
-                if "LAND" in pt_text or "أرض" in (pt_info['name_ar'] or ""):
+                is_land = "LAND" in pt_text or "أرض" in (pt_info['name_ar'] or "")
+                if is_land:
+                    # Rule: Land has no floors or building, and no bedrooms/bathrooms
                     if eff_bedrooms_min and not eff_area_min_sqm:
                         eff_area_min_sqm = float(eff_bedrooms_min)
                     eff_bedrooms_min = None
+                    eff_bathrooms_min = None
+                    eff_floor_no = None
+                    eff_total_floors = None
+                    eff_building_id = None
+                else:
+                    if eff_building_id:
+                        bld = await conn.fetchrow("SELECT building_id, project_id, floors_count FROM buildings WHERE building_id = $1", eff_building_id)
+                        if bld:
+                            if not eff_project_id:
+                                eff_project_id = bld["project_id"]
+                            is_villa = any(k in pt_text for k in ["VILLA", "DUPLEX", "PENTHOUSE", "TOWNHOUSE"]) or any(k in (pt_info['name_ar'] or "") for k in ["فيلا", "دوبلكس", "بنتهاوس"])
+                            if is_villa:
+                                if eff_floor_no is not None and bld["floors_count"] is not None:
+                                    span_end = eff_floor_no + (eff_total_floors or 1) - 1
+                                    if span_end > bld["floors_count"]:
+                                        raise HTTPException(
+                                            status_code=400,
+                                            detail=f"طوابق الفيلا/الدوبلكس في العمارة (تبدأ من الطابق {eff_floor_no} لتمتد {eff_total_floors or 1} طوابق حتى {span_end}) تتجاوز إجمالي عدد طوابق المبنى ({bld['floors_count']})."
+                                        )
+                            else:
+                                if eff_floor_no is not None and bld["floors_count"] is not None and eff_floor_no > bld["floors_count"]:
+                                    raise HTTPException(
+                                        status_code=400,
+                                        detail=f"رقم طابق الشقة ({eff_floor_no}) لا يمكن أن يتجاوز إجمالي عدد طوابق المبنى ({bld['floors_count']})."
+                                    )
 
         # 4. Generate Sequential Lead ID
         lead_id = await get_next_id(conn, "leads", "lead")
 
-        # 5. Insert Lead in 'NEW' status
+        # 5. Insert Lead in 'NEW' status with all unit specifications
         await conn.execute(
             """
             INSERT INTO leads (
                 lead_id, organization_id, customer_id, lead_source_id, assigned_user_id,
                 branch_id, unit_id, status, priority, inquiry_type, budget_min, budget_max,
                 bedrooms_min, area_min_sqm, preferred_city_id, preferred_property_type_id,
+                project_id, building_id, floor_no, total_floors, bathrooms_min, parking_spaces,
+                orientation, annual_operating_expenses, annual_vacancy_rate, investment_notes,
                 first_contact_due_at, created_at, updated_at
             ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, 'NEW', $8::text, $9, $10, $11, $12, $13, $14, $15,
-                $16, NOW(), NOW()
+                $16, $17, $18, $19, $20, $21, $22, $23, $24, $25,
+                $26, NOW(), NOW()
             )
             """,
             lead_id, org_id, customer_id, payload.lead_source_id, assigned_user_id,
             branch_id, payload.unit_id or None, payload.priority, payload.inquiry_type,
             payload.budget_min, payload.budget_max, eff_bedrooms_min, eff_area_min_sqm,
-            payload.preferred_city_id, payload.preferred_property_type_id, first_contact_due_at
+            payload.preferred_city_id, payload.preferred_property_type_id,
+            eff_project_id, eff_building_id, eff_floor_no, eff_total_floors, eff_bathrooms_min, eff_parking_spaces,
+            eff_orientation, eff_annual_operating_expenses, eff_annual_vacancy_rate, eff_investment_notes,
+            first_contact_due_at
         )
 
         # 6. Insert Unit Associations
@@ -410,9 +468,9 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
         if assigned_user_id:
             inq = (payload.inquiry_type or "").upper()
             if inq == "RENT":
-                contact_tmpl = "TASK_RENT_LEAD_FIRST_CONTACT"
+                contact_tmpl = "TASK_RENT_LEAD_CONTACT_QUALIFY"
             elif inq in ("INVEST", "INVESTMENT"):
-                contact_tmpl = "TASK_INVEST_LEAD_FIRST_CONTACT"
+                contact_tmpl = "TASK_INVEST_LEAD_CONTACT_QUALIFY"
             else:
                 contact_tmpl = "TASK_SALES_LEAD_CONTACT_QUALIFY"
             await WorkflowEngine.spawn_task_from_template(
@@ -488,7 +546,7 @@ async def update_lead(
 ):
 
     current_lead = await conn.fetchrow(
-        "SELECT assigned_user_id, status, preferred_property_type_id, bedrooms_min, area_min_sqm FROM leads WHERE lead_id = $1",
+        "SELECT assigned_user_id, status, preferred_property_type_id, bedrooms_min, area_min_sqm, building_id, floor_no, total_floors, project_id, bathrooms_min, parking_spaces, orientation FROM leads WHERE lead_id = $1",
         lead_id
     )
     if not current_lead:
@@ -575,6 +633,83 @@ async def update_lead(
     elif is_land_type and current_lead["bedrooms_min"] is not None:
         updates.append("bedrooms_min = NULL")
 
+    if is_land_type:
+        updates.append("bathrooms_min = NULL")
+        updates.append("floor_no = NULL")
+        updates.append("total_floors = NULL")
+        updates.append("building_id = NULL")
+    else:
+        eff_bld_id = payload.building_id if "building_id" in fields_set else current_lead["building_id"]
+        eff_f_no = payload.floor_no if "floor_no" in fields_set else current_lead["floor_no"]
+        eff_tot_f = payload.total_floors if "total_floors" in fields_set else current_lead["total_floors"]
+        if eff_bld_id and eff_f_no is not None:
+            bld = await conn.fetchrow("SELECT building_id, floors_count FROM buildings WHERE building_id = $1", eff_bld_id)
+            if bld and bld["floors_count"] is not None:
+                is_villa = any(k in pt_text for k in ["VILLA", "DUPLEX", "PENTHOUSE", "TOWNHOUSE"]) or any(k in ((pt_row and pt_row['name_ar']) or "") for k in ["فيلا", "دوبلكس", "بنتهاوس"]) if eff_prop_type_id else False
+                if is_villa:
+                    span_end = eff_f_no + (eff_tot_f or 1) - 1
+                    if span_end > bld["floors_count"]:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"طوابق الفيلا/الدوبلكس في العمارة (تبدأ من الطابق {eff_f_no} لتمتد {eff_tot_f or 1} طوابق حتى {span_end}) تتجاوز إجمالي عدد طوابق المبنى ({bld['floors_count']})."
+                        )
+                else:
+                    if eff_f_no > bld["floors_count"]:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"رقم الطابق المطلوب للشقة ({eff_f_no}) يتجاوز إجمالي عدد طوابق المبنى ({bld['floors_count']})."
+                        )
+
+        if "bathrooms_min" in fields_set:
+            updates.append(f"bathrooms_min = ${p_idx}")
+            params.append(payload.bathrooms_min)
+            p_idx += 1
+
+        if "building_id" in fields_set:
+            updates.append(f"building_id = ${p_idx}")
+            params.append(payload.building_id)
+            p_idx += 1
+
+        if "floor_no" in fields_set:
+            updates.append(f"floor_no = ${p_idx}")
+            params.append(payload.floor_no)
+            p_idx += 1
+
+        if "total_floors" in fields_set:
+            updates.append(f"total_floors = ${p_idx}")
+            params.append(payload.total_floors)
+            p_idx += 1
+
+    if "parking_spaces" in fields_set:
+        updates.append(f"parking_spaces = ${p_idx}")
+        params.append(payload.parking_spaces)
+        p_idx += 1
+
+    if "orientation" in fields_set:
+        updates.append(f"orientation = ${p_idx}")
+        params.append(payload.orientation)
+        p_idx += 1
+
+    if "project_id" in fields_set:
+        updates.append(f"project_id = ${p_idx}")
+        params.append(payload.project_id)
+        p_idx += 1
+
+    if "annual_operating_expenses" in fields_set:
+        updates.append(f"annual_operating_expenses = ${p_idx}")
+        params.append(payload.annual_operating_expenses)
+        p_idx += 1
+
+    if "annual_vacancy_rate" in fields_set:
+        updates.append(f"annual_vacancy_rate = ${p_idx}")
+        params.append(payload.annual_vacancy_rate)
+        p_idx += 1
+
+    if "investment_notes" in fields_set:
+        updates.append(f"investment_notes = ${p_idx}")
+        params.append(payload.investment_notes)
+        p_idx += 1
+
     if "area_min_sqm" in fields_set:
         updates.append(f"area_min_sqm = ${p_idx}")
         params.append(payload.area_min_sqm)
@@ -650,7 +785,18 @@ async def update_lead(
                     budget_min=payload.budget_min,
                     budget_max=payload.budget_max,
                     preferred_property_type_id=payload.preferred_property_type_id,
-                    preferred_city_id=payload.preferred_city_id
+                    preferred_city_id=payload.preferred_city_id,
+                    inquiry_type=payload.inquiry_type,
+                    priority=payload.priority,
+                    bedrooms_min=payload.bedrooms_min,
+                    area_min_sqm=payload.area_min_sqm,
+                    project_id=payload.project_id,
+                    building_id=payload.building_id,
+                    floor_no=payload.floor_no,
+                    total_floors=payload.total_floors,
+                    bathrooms_min=payload.bathrooms_min,
+                    parking_spaces=payload.parking_spaces,
+                    orientation=payload.orientation
                 )
             elif st in ("LOST", "DISQUALIFIED"):
                 await conn.execute("UPDATE opportunities SET stage = 'LOST', updated_at = now() WHERE lead_id = $1 AND stage NOT IN ('WON', 'LOST')", lead_id)
@@ -683,7 +829,7 @@ async def mark_lead_contacted(
         open_task = await conn.fetchrow(
             """
             SELECT task_id FROM tasks 
-            WHERE lead_id = $1 AND template_id IN ('TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_LEAD_FOLLOWUP')
+            WHERE lead_id = $1 AND template_id IN ('TASK_LEAD_FIRST_CONTACT', 'TASK_RENT_LEAD_FIRST_CONTACT', 'TASK_INVEST_LEAD_FIRST_CONTACT', 'TASK_SALES_LEAD_CONTACT_QUALIFY', 'TASK_RENT_LEAD_CONTACT_QUALIFY', 'TASK_INVEST_LEAD_CONTACT_QUALIFY', 'TASK_LEAD_FOLLOWUP', 'TASK_LEAD_FOLLOWUP_QUALIFY', 'TASK_INVEST_FOLLOWUP_QUALIFY')
               AND status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
             LIMIT 1
             """,
@@ -787,6 +933,17 @@ async def qualify_lead(
             budget_max=payload.budget_max if payload else None,
             preferred_property_type_id=payload.preferred_property_type_id if payload else None,
             preferred_city_id=payload.preferred_city_id if payload else None,
+            inquiry_type=payload.inquiry_type if payload else None,
+            priority=payload.priority if payload else None,
+            bedrooms_min=payload.bedrooms_min if payload else None,
+            area_min_sqm=payload.area_min_sqm if payload else None,
+            project_id=payload.project_id if payload else None,
+            building_id=payload.building_id if payload else None,
+            floor_no=payload.floor_no if payload else None,
+            total_floors=payload.total_floors if payload else None,
+            bathrooms_min=payload.bathrooms_min if payload else None,
+            parking_spaces=payload.parking_spaces if payload else None,
+            orientation=payload.orientation if payload else None,
             notes=payload.notes if payload else None
         )
 

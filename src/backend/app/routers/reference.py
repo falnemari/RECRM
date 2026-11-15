@@ -288,7 +288,7 @@ async def get_sop_guide(code: str, conn: asyncpg.Connection = Depends(get_db)):
         "ACT_INVEST_RETURNS_MONITORED": "TASK_INVEST_MONITOR_ACTUAL_RETURNS",
         "ACT_INVEST_PORTFOLIO_REVIEWED": "TASK_INVEST_PORTFOLIO_REVIEW",
         "ACT_INVEST_LEAD_QUALIFIED": "TASK_INVEST_CONFIRM_OBJECTIVES",
-        "ACT_RENT_LEAD_QUALIFIED": "TASK_RENT_LEAD_FIRST_CONTACT",
+        "ACT_RENT_LEAD_QUALIFIED": "TASK_RENT_LEAD_CONTACT_QUALIFY",
         "ACT_RENT_PROPERTIES_MATCHED": "TASK_RENT_MATCH_PROPERTIES",
         "ACT_TENANCY_ACTIVATED": "TASK_RENT_PREPARE_TENANCY",
         "ACT_RENT_PAYMENT_COLLECTED": "TASK_RENT_COLLECTION_MONITORING",
@@ -406,10 +406,10 @@ async def get_sop_guide(code: str, conn: asyncpg.Connection = Depends(get_db)):
             elif any(w in norm for w in ["محفظة", "portfolio"]):
                 resolved_template = "TASK_INVEST_PORTFOLIO_REVIEW"
             else:
-                resolved_template = "TASK_INVEST_LEAD_FIRST_CONTACT"
+                resolved_template = "TASK_INVEST_LEAD_CONTACT_QUALIFY"
         elif "إيجار" in norm or "تأجير" in norm or "rent" in norm:
             if any(w in norm for w in ["مطابقة", "ترشيح", "وحدات", "match"]):
-                resolved_template = "TASK_RENT_MATCH_PROPERTIES"
+                resolved_template = "TASK_MATCH_PROPERTIES"
             elif any(w in norm for w in ["جدولة", "موعد", "schedule"]):
                 resolved_template = "TASK_VIEWING_SCHEDULE"
             elif any(w in norm for w in ["معاينة", "زيارة", "متابعة", "رغبة", "view", "follow"]):
@@ -419,7 +419,7 @@ async def get_sop_guide(code: str, conn: asyncpg.Connection = Depends(get_db)):
             elif any(w in norm for w in ["تحصيل", "دفعات", "قسط", "collect"]):
                 resolved_template = "TASK_RENT_COLLECTION_MONITORING"
             else:
-                resolved_template = "TASK_RENT_LEAD_FIRST_CONTACT"
+                resolved_template = "TASK_RENT_LEAD_CONTACT_QUALIFY"
         elif "عقد" in norm or "contract" in norm:
             if any(w in norm for w in ["صياغة", "مسودة", "draft"]):
                 resolved_template = "TASK_CONTRACT_DRAFT"
