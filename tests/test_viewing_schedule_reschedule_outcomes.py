@@ -1,9 +1,10 @@
 import pytest
 import asyncpg
 from datetime import datetime, timezone, timedelta
+from app.config import settings
 from app.services.workflow_engine import WorkflowEngine
 
-DB_URL = f"postgresql://postgres:fAlnemari%401392@localhost:5432/re_db"
+DB_URL = settings.asyncpg_dsn
 
 @pytest.mark.asyncio
 async def test_viewing_schedule_rescheduled_outcome():

@@ -385,7 +385,7 @@ class WorkflowEngine:
         agent_name = agent_row["full_name"] if agent_row else assigned_user_id
         user_branch_id = agent_row["branch_id"] if agent_row else None
 
-        lead = await conn.fetchrow("SELECT customer_id, priority, branch_id, inquiry_type FROM leads WHERE lead_id = $1", lead_id)
+        lead = await conn.fetchrow("SELECT customer_id, priority, branch_id, inquiry_type, status FROM leads WHERE lead_id = $1", lead_id)
         if not lead:
             return {"status": "lead_not_found"}
 
@@ -4776,7 +4776,8 @@ class WorkflowEngine:
         outcome: str,
         notes: Optional[str] = None,
         qualification_data: Optional[Dict[str, Any]] = None,
-        viewing_data: Optional[Dict[str, Any]] = None
+        viewing_data: Optional[Dict[str, Any]] = None,
+        completion_payload: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """
         Completes a task, generates the corresponding Activity, and evaluates
@@ -4802,14 +4803,40 @@ class WorkflowEngine:
         else:
             outcome = norm_outcome
 
-        # 1. Complete Task
+        # Build or normalize completion_payload
+        if completion_payload is None:
+            completion_payload = {
+                "outcome": outcome,
+                "notes": notes,
+                **{k: v for k, v in (qualification_data or {}).items() if v is not None},
+                **{k: v for k, v in (viewing_data or {}).items() if v is not None}
+            }
+
+        def _json_serial(obj):
+            if isinstance(obj, (datetime, date)):
+                return obj.isoformat()
+            if hasattr(obj, "isoformat"):
+                return obj.isoformat()
+            if hasattr(obj, "to_dict"):
+                return obj.to_dict()
+            try:
+                from decimal import Decimal
+                if isinstance(obj, Decimal):
+                    return float(obj)
+            except ImportError:
+                pass
+            return str(obj)
+
+        payload_json = json.dumps(completion_payload, default=_json_serial)
+
+        # 1. Complete Task and persist immutable completion payload
         await conn.execute(
             """
             UPDATE tasks
-            SET status = 'COMPLETED', completed_at = $1
-            WHERE task_id = $2
+            SET status = 'COMPLETED', completed_at = $1, completion_payload = $2::jsonb
+            WHERE task_id = $3
             """,
-            now_dt, task_id
+            now_dt, payload_json, task_id
         )
 
         # 1.b Complete any planned / pending activities linked to this task
@@ -4893,7 +4920,18 @@ class WorkflowEngine:
                 curr_retries = int(task["retry_count"]) if "retry_count" in task and task["retry_count"] is not None else 0
                 next_retries = curr_retries + 1
                 if next_retries < 3:
-                    followup_due = now_dt + timedelta(hours=3)
+                    v_data = viewing_data or {}
+                    cb_time = v_data.get("callback_at")
+                    if cb_time:
+                        if isinstance(cb_time, str):
+                            followup_due = datetime.fromisoformat(cb_time.replace("Z", "+00:00"))
+                        elif isinstance(cb_time, datetime):
+                            followup_due = cb_time
+                        else:
+                            followup_due = now_dt + timedelta(hours=3)
+                    else:
+                        followup_due = now_dt + timedelta(hours=3)
+
                     if tmpl_id in ("TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY"):
                         target_followup_tmpl = "TASK_INVEST_FOLLOWUP_QUALIFY"
                     elif tmpl_id in ("TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY"):
@@ -4923,6 +4961,7 @@ class WorkflowEngine:
                         task_id=task_id,
                         outcome=outcome,
                         notes=notes or f"تعذر الوصول للعميل (محاولة {next_retries} من 3).",
+                        scheduled_at=followup_due if cb_time else None,
                         completed_at=now_dt
                     )
                     return {
@@ -4991,6 +5030,7 @@ class WorkflowEngine:
                     task_id=task_id,
                     outcome=outcome,
                     notes=notes or "طلب متابعة إضافية لاستكمال معايير التأهيل.",
+                    scheduled_at=cb_dt,
                     completed_at=now_dt
                 )
                 return {
@@ -7948,7 +7988,7 @@ class WorkflowEngine:
         if tmpl_id == "TASK_LEAD_ASSIGN" and lead_id:
             v_data = viewing_data or {}
             target_agent_id = v_data.get("assigned_user_id") or task.get("assigned_user_id")
-            target_branch_id = v_data.get("branch_id")
+            target_branch_id = v_data.get("branch_id") or None
             if not target_agent_id:
                 raise ValueError("يجب تحديد الوسيط المراد تعيين الطلب إليه لإنجاز المهمة.")
 
@@ -8417,6 +8457,14 @@ class WorkflowEngine:
                     lead_id
                 )
                 lead_reverted = "CONTACTED"
+
+        # C) Lead Assignment reversions
+        elif tmpl_id == "TASK_LEAD_ASSIGN" and lead_id:
+            await conn.execute(
+                "UPDATE leads SET status = 'NEW', assigned_user_id = NULL, first_contact_due_at = NULL, updated_at = NOW() WHERE lead_id = $1",
+                lead_id
+            )
+            lead_reverted = "NEW"
 
             # Check linked opportunity
             opp = await conn.fetchrow(

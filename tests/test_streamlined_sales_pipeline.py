@@ -256,3 +256,111 @@ async def test_reservation_deposit_uses_agreed_discounted_offer_price():
         await tr.rollback()
     finally:
         await conn.close()
+
+
+@pytest.mark.asyncio
+async def test_unreachable_and_callback_datetime_resolution():
+    """Verify UNREACHABLE custom vs default 3h SLA and CALLBACK_REQUESTED scheduled_at."""
+    from app.config import settings
+    conn = await asyncpg.connect(settings.asyncpg_dsn)
+    tr = conn.transaction()
+    await tr.start()
+    try:
+        now_dt = datetime.now(timezone.utc)
+        cust_id = await conn.fetchval("SELECT customer_id FROM customers LIMIT 1") or "customer-1"
+        agent_id = "user-27"
+
+        # 1. Test UNREACHABLE without custom callback_at -> should default to ~3 hours
+        lead_id1 = "test-lead-unreach-def"
+        await conn.execute("""
+            INSERT INTO leads (lead_id, customer_id, organization_id, inquiry_type, status, priority, created_at, updated_at)
+            VALUES ($1, $2, 'organization-1', 'BUY', 'NEW', 'HIGH', NOW(), NOW())
+        """, lead_id1, cust_id)
+
+        task1, _ = await WorkflowEngine.spawn_task_from_template(
+            conn=conn,
+            template_id="TASK_SALES_LEAD_CONTACT_QUALIFY",
+            lead_id=lead_id1,
+            customer_id=cust_id,
+            assigned_user_id=agent_id
+        )
+
+        res1 = await WorkflowEngine.complete_task_with_outcome(
+            conn=conn,
+            task_id=task1["task_id"],
+            user_id=agent_id,
+            outcome="UNREACHABLE"
+        )
+        assert res1["status"] == "COMPLETED"
+        next_t1 = res1["business_transition"]["followup_task"]
+        t1_due = next_t1["due_at"]
+        diff_hours1 = (t1_due - now_dt).total_seconds() / 3600.0
+        assert 2.9 <= diff_hours1 <= 3.1, f"Expected ~3 hours SLA, got {diff_hours1} hours"
+
+        # 2. Test UNREACHABLE WITH custom callback_at -> should adopt custom datetime
+        lead_id2 = "test-lead-unreach-custom"
+        await conn.execute("""
+            INSERT INTO leads (lead_id, customer_id, organization_id, inquiry_type, status, priority, created_at, updated_at)
+            VALUES ($1, $2, 'organization-1', 'BUY', 'NEW', 'HIGH', NOW(), NOW())
+        """, lead_id2, cust_id)
+
+        task2, _ = await WorkflowEngine.spawn_task_from_template(
+            conn=conn,
+            template_id="TASK_SALES_LEAD_CONTACT_QUALIFY",
+            lead_id=lead_id2,
+            customer_id=cust_id,
+            assigned_user_id=agent_id
+        )
+
+        custom_time = now_dt + timedelta(hours=18)
+        res2 = await WorkflowEngine.complete_task_with_outcome(
+            conn=conn,
+            task_id=task2["task_id"],
+            user_id=agent_id,
+            outcome="UNREACHABLE",
+            viewing_data={"callback_at": custom_time.isoformat()}
+        )
+        next_t2 = res2["business_transition"]["followup_task"]
+        t2_due = next_t2["due_at"]
+        diff_hours2 = (t2_due - now_dt).total_seconds() / 3600.0
+        assert 17.9 <= diff_hours2 <= 18.1, f"Expected custom ~18 hours, got {diff_hours2} hours"
+
+        # 3. Test CALLBACK_REQUESTED -> should adopt custom datetime and populate activities.scheduled_at
+        lead_id3 = "test-lead-callback-req"
+        await conn.execute("""
+            INSERT INTO leads (lead_id, customer_id, organization_id, inquiry_type, status, priority, created_at, updated_at)
+            VALUES ($1, $2, 'organization-1', 'BUY', 'NEW', 'HIGH', NOW(), NOW())
+        """, lead_id3, cust_id)
+
+        task3, _ = await WorkflowEngine.spawn_task_from_template(
+            conn=conn,
+            template_id="TASK_SALES_LEAD_CONTACT_QUALIFY",
+            lead_id=lead_id3,
+            customer_id=cust_id,
+            assigned_user_id=agent_id
+        )
+
+        req_time = now_dt + timedelta(days=1, hours=2)
+        res3 = await WorkflowEngine.complete_task_with_outcome(
+            conn=conn,
+            task_id=task3["task_id"],
+            user_id=agent_id,
+            outcome="CALLBACK_REQUESTED",
+            viewing_data={"callback_at": req_time.isoformat()}
+        )
+        next_t3 = res3["business_transition"]["followup_task"]
+        assert next_t3["priority"] == "HIGH"
+        diff_hours3 = (next_t3["due_at"] - now_dt).total_seconds() / 3600.0
+        assert 25.9 <= diff_hours3 <= 26.1
+
+        # Verify activity scheduled_at
+        act3 = res3.get("activity")
+        assert act3 is not None
+        act_row = await conn.fetchrow("SELECT scheduled_at FROM activities WHERE activity_id = $1", act3["activity_id"])
+        assert act_row["scheduled_at"] is not None
+        diff_act_hours = (act_row["scheduled_at"] - now_dt).total_seconds() / 3600.0
+        assert 25.9 <= diff_act_hours <= 26.1
+
+        await tr.rollback()
+    finally:
+        await conn.close()

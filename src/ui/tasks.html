@@ -4861,6 +4861,19 @@
             // Callback toggle
             if (outcome === 'CALLBACK_REQUESTED' || reqFields === 'callback') {
                 toggleCallbackFields(true);
+                const cbInput = document.getElementById('comp-callback-datetime');
+                if (cbInput) {
+                    const pad = (n) => String(n).padStart(2, '0');
+                    if (outcome === 'UNREACHABLE' || outcome === 'NO_ANSWER') {
+                        const d = new Date(Date.now() + 3 * 3600 * 1000);
+                        cbInput.value = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                    } else if (outcome === 'CALLBACK_REQUESTED') {
+                        const d = new Date();
+                        d.setDate(d.getDate() + 1);
+                        d.setHours(11, 0, 0, 0);
+                        cbInput.value = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                    }
+                }
             } else {
                 toggleCallbackFields(false);
             }
@@ -8057,6 +8070,70 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
 
             const payload = { outcome, notes };
 
+            if (templateId === 'TASK_LEAD_ASSIGN') {
+                const agId = document.getElementById('comp-assign-agent-id')?.value;
+                const brId = document.getElementById('comp-assign-branch-select')?.value;
+                if (!agId) {
+                    alert(currentLang === 'ar' ? 'يرجى اختيار الوسيط المكلف من الفرع لإنجاز التوجيه.' : 'Please select assigned agent.');
+                    return;
+                }
+                payload.assigned_user_id = agId;
+                if (brId) payload.branch_id = brId;
+            }
+
+            if (outcome === 'CALLBACK_REQUESTED' || outcome === 'UNREACHABLE' || outcome === 'NO_ANSWER') {
+                const cbVal = document.getElementById('comp-callback-datetime')?.value;
+                if (cbVal) {
+                    payload.callback_at = new Date(cbVal).toISOString();
+                } else if (outcome === 'CALLBACK_REQUESTED') {
+                    alert(currentLang === 'ar' ? 'يرجى تحديد موعد وتوقيت معاودة الاتصال المطلوب بدقة.' : 'Please select required callback date and time.');
+                    return;
+                }
+            }
+
+            // Lead Qualification Payload Extraction (Stage 2 Choices & Budget)
+            const qualContainer = document.getElementById('comp-qual-fields');
+            if (qualContainer && qualContainer.style.display !== 'none') {
+                const inqType = document.getElementById('comp-inquiry-type')?.value;
+                const leadPrio = document.getElementById('comp-priority')?.value;
+                const cityId = document.getElementById('comp-city')?.value;
+                const propTypeId = document.getElementById('comp-property-type')?.value;
+                const bMin = document.getElementById('comp-budget-min')?.value;
+                const bMax = document.getElementById('comp-budget-max')?.value;
+                const bedsMin = document.getElementById('comp-bedrooms-min')?.value;
+                const areaMin = document.getElementById('comp-area-min')?.value;
+                const projId = document.getElementById('comp-project')?.value;
+                const bldId = document.getElementById('comp-building')?.value;
+                const floorNo = document.getElementById('comp-floor-no')?.value;
+                const totFloors = document.getElementById('comp-total-floors')?.value;
+                const bathsMin = document.getElementById('comp-bathrooms-min')?.value;
+                const parkingSp = document.getElementById('comp-parking-spaces')?.value;
+                const orient = document.getElementById('comp-orientation')?.value;
+
+                if (inqType) payload.inquiry_type = inqType;
+                if (leadPrio) payload.priority = leadPrio;
+                if (cityId) payload.preferred_city_id = cityId;
+                if (propTypeId) payload.preferred_property_type_id = propTypeId;
+                if (bMin) payload.budget_min = parseFloat(bMin);
+                if (bMax) payload.budget_max = parseFloat(bMax);
+                if (bedsMin) payload.bedrooms_min = parseInt(bedsMin, 10);
+                if (areaMin) payload.area_min_sqm = parseFloat(areaMin);
+                if (projId) payload.project_id = projId;
+                if (bldId) payload.building_id = bldId;
+                if (floorNo) payload.floor_no = parseInt(floorNo, 10);
+                if (totFloors) payload.total_floors = parseInt(totFloors, 10);
+                if (bathsMin) payload.bathrooms_min = parseInt(bathsMin, 10);
+                if (parkingSp) payload.parking_spaces = parseInt(parkingSp, 10);
+                if (orient) payload.orientation = orient;
+            }
+
+            if (templateId === 'TASK_MATCH_PROPERTIES' || templateId === 'TASK_OPPORTUNITY_MATCH_PROPERTIES' || templateId === 'TASK_RENT_MATCH_PROPERTIES') {
+                const checkedUnits = Array.from(document.querySelectorAll('input[name="comp_match_unit"]:checked')).map(el => el.value);
+                if (checkedUnits.length > 0) {
+                    payload.unit_ids = checkedUnits;
+                }
+            }
+
             if ((templateId === 'TASK_VIEWING_SCHEDULE' || templateId === 'TASK_VIEWING_RESCHEDULE') && outcome === 'SCHEDULED') {
                 const uId = document.getElementById('comp-viewing-unit')?.value;
                 const dtVal = document.getElementById('comp-viewing-datetime')?.value;
@@ -8554,7 +8631,7 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                         showToast(isAr ? "تهانينا! تم تأهيل الطلب بنجاح وترقيته إلى فرصة بيعية نشطة ومطابقة العقارات!" : "Congratulations! Lead qualified and promoted to active deal with property matching!", "success");
                     } else if (templateId === 'TASK_OPPORTUNITY_MATCH_PROPERTIES' || templateId === 'TASK_RENT_MATCH_PROPERTIES') {
                         showToast(isAr ? "🏢 تم توثيق ترشيح العقارات وإرسال التوصيات للعميل وتوليد مهمة جدولة المعاينة!" : "🏢 Property shortlist documented, recommendations sent, and viewing task generated!", "success");
-                    } else if (outcome === 'ASSIGNED') {
+                    } else if (outcome === 'ASSIGNED' || templateId === 'TASK_LEAD_ASSIGN') {
                         showToast(isAr ? "تم إنجاز مهمة توجيه الطلب وتعيين الوسيط بنجاح!" : "Lead routing completed and agent assigned successfully!", "success");
                     } else if ((templateId === 'TASK_VIEWING_SCHEDULE' || templateId === 'TASK_VIEWING_RESCHEDULE') && outcome === 'SCHEDULED') {
                         showToast(isAr ? "👁️ تم تسجيل وتأكيد موعد المعاينة الميدانية بنجاح، وترقية الصفقة لـ (VIEWING) وتوليد مهمة تقرير المعاينة!" : "👁️ Viewing visit confirmed and scheduled. Deal moved to VIEWING stage!", "success");
@@ -10878,8 +10955,108 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                     </div>
                 `;
 
-                // 2. Activity / Result Log
-                if (activity || task.outcome || task.notes) {
+                // 2. Activity / Result Log & Approved Outcome Inputs
+                const cp = task.completion_payload || res.data.completion_payload || {};
+                const outcomeCode = task.outcome || cp.outcome || activity?.outcome;
+                const taskNotes = task.notes || cp.notes || activity?.description;
+
+                if (activity || outcomeCode || taskNotes || (cp && Object.keys(cp).length > 0)) {
+                    let outcomeSpecificHtml = '';
+
+                    // A. Callback datetime (e.g. for CALLBACK_REQUESTED, UNREACHABLE)
+                    if (cp.callback_at || activity?.scheduled_at) {
+                        const cbTime = cp.callback_at || activity?.scheduled_at;
+                        outcomeSpecificHtml += `
+                            <div style="background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 6px; padding: 10px 14px; margin-top: 10px; display: flex; align-items: center; gap: 10px;">
+                                <span style="font-size: 1.3em;">📅</span>
+                                <div>
+                                    <div style="font-size: 0.75em; color: #0369a1; font-weight: 700;">${isAr ? 'موعد وتوقيت معاودة الاتصال المحدد:' : 'Scheduled Callback Appointment:'}</div>
+                                    <div style="font-weight: 800; color: #0c4a6e; font-size: 0.95em; margin-top: 2px;">
+                                        ${new Date(cbTime).toLocaleString('ar-SA')}
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    // B. Lead Qualification parameters (e.g. for CONTACTED_QUALIFIED / QUALIFIED)
+                    const qualFields = [];
+                    if (cp.priority) {
+                        const prioBadge = cp.priority === 'HIGH' ? 'badge-urgent' : (cp.priority === 'MEDIUM' ? 'badge-open' : 'badge-completed');
+                        qualFields.push(`<div><b>${isAr ? 'أولوية الطلب:' : 'Lead Priority:'}</b> <span class="badge ${prioBadge}">${cp.priority}</span></div>`);
+                    }
+                    if (cp.budget_min != null || cp.budget_max != null) {
+                        const bMinStr = cp.budget_min != null ? Number(cp.budget_min).toLocaleString() : '0';
+                        const bMaxStr = cp.budget_max != null ? Number(cp.budget_max).toLocaleString() : (isAr ? 'مفتوح' : 'Open');
+                        qualFields.push(`<div><b>${isAr ? 'نطاق الميزانية:' : 'Budget Range:'}</b> <span style="font-weight: 700; color: #15803d;">${bMinStr} - ${bMaxStr} ${isAr ? 'ر.س' : 'SAR'}</span></div>`);
+                    }
+                    if (cp.inquiry_type) qualFields.push(`<div><b>${isAr ? 'نوع الطلب:' : 'Inquiry Type:'}</b> <span style="font-weight:600;">${cp.inquiry_type}</span></div>`);
+                    if (cp.preferred_property_type_id) qualFields.push(`<div><b>${isAr ? 'نوع العقار المفضل:' : 'Property Type:'}</b> ${cp.preferred_property_type_id}</div>`);
+                    if (cp.preferred_city_id) qualFields.push(`<div><b>${isAr ? 'المدينة المفضلة:' : 'City:'}</b> ${cp.preferred_city_id}</div>`);
+                    if (cp.bedrooms_min) qualFields.push(`<div><b>${isAr ? 'الحد الأدنى للغرف:' : 'Min Bedrooms:'}</b> ${cp.bedrooms_min}</div>`);
+                    if (cp.area_min_sqm) qualFields.push(`<div><b>${isAr ? 'المساحة الدنيا:' : 'Min Area:'}</b> ${cp.area_min_sqm} م²</div>`);
+                    if (cp.floor_no) qualFields.push(`<div><b>${isAr ? 'الدور المفضل:' : 'Floor:'}</b> ${cp.floor_no}</div>`);
+                    if (cp.bathrooms_min) qualFields.push(`<div><b>${isAr ? 'دورات المياه:' : 'Bathrooms:'}</b> ${cp.bathrooms_min}</div>`);
+                    if (cp.parking_spaces) qualFields.push(`<div><b>${isAr ? 'المواقف:' : 'Parking:'}</b> ${cp.parking_spaces}</div>`);
+                    if (cp.orientation) qualFields.push(`<div><b>${isAr ? 'الواجهة:' : 'Orientation:'}</b> ${cp.orientation}</div>`);
+
+                    if (qualFields.length > 0) {
+                        outcomeSpecificHtml += `
+                            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 14px; margin-top: 10px;">
+                                <div style="font-weight: 700; color: #1e293b; font-size: 0.88em; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                                    <span>🎯</span> <span>${isAr ? 'بيانات ومعايير التأهيل المعتمدة:' : 'Approved Qualification Parameters:'}</span>
+                                </div>
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; font-size: 0.85em;">
+                                    ${qualFields.join('')}
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    // C. Assignment data (e.g. for TASK_LEAD_ASSIGN)
+                    if (cp.assigned_user_id || cp.branch_id) {
+                        outcomeSpecificHtml += `
+                            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-top: 10px; display: flex; align-items: center; gap: 10px;">
+                                <span style="font-size: 1.2em;">👤</span>
+                                <div>
+                                    <div style="font-size: 0.75em; color: #64748b; font-weight: 600;">${isAr ? 'بيانات التوجيه والتعيين:' : 'Routing & Assignment:'}</div>
+                                    <div style="font-weight: 700; color: #0284c7; margin-top: 2px;">
+                                        ${cp.assigned_user_id ? `<b>${isAr ? 'الوسيط:' : 'Agent:'}</b> ${cp.assigned_user_id}` : ''}
+                                        ${cp.branch_id ? ` • <b>${isAr ? 'الفرع:' : 'Branch:'}</b> ${cp.branch_id}` : ''}
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    // D. Matched Units (e.g. for TASK_MATCH_PROPERTIES)
+                    if (cp.unit_ids && Array.isArray(cp.unit_ids) && cp.unit_ids.length > 0) {
+                        outcomeSpecificHtml += `
+                            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-top: 10px;">
+                                <div style="font-size: 0.75em; color: #64748b; font-weight: 600; margin-bottom: 6px;">${isAr ? 'الوحدات العقارية المطابقة المرشحة:' : 'Matched Property Units:'}</div>
+                                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                    ${cp.unit_ids.map(uid => `<span style="font-family: monospace; font-weight: 700; background: #eff6ff; color: #1d4ed8; padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;">🏢 ${uid}</span>`).join('')}
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    // E. Concessions & Special Approval Justifications (e.g. for REQUIRES_APPROVAL)
+                    if (cp.approval_justification || cp.concession_types || cp.negotiated_price) {
+                        outcomeSpecificHtml += `
+                            <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 12px 14px; margin-top: 10px;">
+                                <div style="font-weight: 700; color: #92400e; font-size: 0.88em; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+                                    <span>⚖️</span> <span>${isAr ? 'شروط التسهيلات ومبررات الاعتماد الإداري:' : 'Concessions & Approval Justification:'}</span>
+                                </div>
+                                <div style="font-size: 0.85em; color: #78350f; line-height: 1.5;">
+                                    ${cp.negotiated_price ? `<div><b>${isAr ? 'السعر المتفاوض عليه:' : 'Negotiated Price:'}</b> <span style="font-weight:700;">${Number(cp.negotiated_price).toLocaleString()} SAR</span></div>` : ''}
+                                    ${cp.concession_types ? `<div><b>${isAr ? 'نوع التسهيلات:' : 'Concessions:'}</b> ${Array.isArray(cp.concession_types) ? cp.concession_types.join(', ') : cp.concession_types}</div>` : ''}
+                                    ${cp.approval_justification ? `<div style="margin-top: 4px;"><b>${isAr ? 'التبرير:' : 'Justification:'}</b> ${cp.approval_justification}</div>` : ''}
+                                </div>
+                            </div>
+                        `;
+                    }
+
                     html += `
                         <div style="background: #ffffff; border: 1px solid #bbf7d0; border-right: 4px solid #10b981; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
                             <h4 style="margin: 0 0 10px 0; color: #065f46; font-size: 0.95em; display: flex; align-items: center; gap: 8px;">
@@ -10887,8 +11064,9 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                             </h4>
                             ${activity?.subject ? `<div style="font-weight: 700; color: #1e293b; margin-bottom: 6px;">${activity.subject}</div>` : ''}
                             ${activity?.description ? `<div style="background: #f0fdf4; border: 1px solid #dcfce7; border-radius: 6px; padding: 10px 14px; color: #166534; font-size: 0.9em; line-height: 1.6; margin-bottom: 10px;">${activity.description}</div>` : ''}
-                            ${task.outcome ? `<div><b>${isAr ? 'النتيجة المعتمدة:' : 'Outcome:'}</b> <span class="badge badge-completed">${task.outcome}</span></div>` : ''}
-                            ${task.notes ? `<div style="margin-top: 6px;"><b>${isAr ? 'ملاحظات الإنجاز:' : 'Notes:'}</b> <span style="color:#475569;">${task.notes}</span></div>` : ''}
+                            ${outcomeCode ? `<div><b>${isAr ? 'النتيجة المعتمدة:' : 'Outcome:'}</b> <span class="badge badge-completed">⭐ ${outcomeCode}</span></div>` : ''}
+                            ${taskNotes ? `<div style="margin-top: 6px;"><b>${isAr ? 'ملاحظات الإنجاز:' : 'Notes:'}</b> <span style="color:#475569;">${taskNotes}</span></div>` : ''}
+                            ${outcomeSpecificHtml}
                         </div>
                     `;
                 }

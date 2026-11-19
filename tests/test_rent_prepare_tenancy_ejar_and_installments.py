@@ -1,6 +1,7 @@
 import pytest
 import asyncpg
 from datetime import date, timedelta
+from app.config import settings
 from app.services.workflow_engine import WorkflowEngine
 from app.services.document_templates import render_contract_document
 
@@ -8,7 +9,7 @@ from app.services.document_templates import render_contract_document
 @pytest.mark.asyncio
 async def test_contracts_table_has_ejar_column():
     """Verify contracts table has ejar_contract_number column."""
-    conn = await asyncpg.connect(user="postgres", password="fAlnemari@1392", host="localhost", port=5432, database="re_db")
+    conn = await asyncpg.connect(settings.asyncpg_dsn)
     try:
         col = await conn.fetchval("""
             SELECT column_name FROM information_schema.columns 
@@ -22,7 +23,7 @@ async def test_contracts_table_has_ejar_column():
 @pytest.mark.asyncio
 async def test_workflow_template_requires_tenancy_terms():
     """Verify workflow_templates has requires_fields tenancy_terms for TASK_RENT_PREPARE_TENANCY."""
-    conn = await asyncpg.connect(user="postgres", password="fAlnemari@1392", host="localhost", port=5432, database="re_db")
+    conn = await asyncpg.connect(settings.asyncpg_dsn)
     try:
         transitions_json = await conn.fetchval("""
             SELECT outcome_transitions FROM workflow_templates 
@@ -42,7 +43,7 @@ async def test_execute_tenancy_agreement_with_ejar_and_custom_installments():
     Test executing tenancy agreement with dual-mechanism Ejar contract number,
     custom installments breakdown, utilities, and party pre-approval.
     """
-    conn = await asyncpg.connect(user="postgres", password="fAlnemari@1392", host="localhost", port=5432, database="re_db")
+    conn = await asyncpg.connect(settings.asyncpg_dsn)
     try:
         # Find or create a test unit
         test_unit = await conn.fetchrow("""

@@ -444,7 +444,8 @@ async def get_task_completion_details(
             c.mobile AS customer_mobile,
             t.lead_id,
             t.opportunity_id,
-            t.parent_task_id
+            t.parent_task_id,
+            t.completion_payload
         FROM tasks t
         LEFT JOIN users u ON t.assigned_user_id = u.user_id
         LEFT JOIN customers c ON t.customer_id = c.customer_id
@@ -456,6 +457,11 @@ async def get_task_completion_details(
         raise HTTPException(status_code=404, detail="Task not found")
 
     task_data = dict(row)
+    if isinstance(task_data.get("completion_payload"), str):
+        try:
+            task_data["completion_payload"] = json.loads(task_data["completion_payload"])
+        except Exception:
+            pass
 
     # 1. Fetch linked Activity
     activity_row = await conn.fetchrow(
@@ -491,6 +497,14 @@ async def get_task_completion_details(
     if activity_data:
         task_data["outcome"] = activity_data.get("outcome")
         task_data["notes"] = activity_data.get("description")
+
+    # If task has completion_payload, let it enrich outcome and notes
+    if task_data.get("completion_payload") and isinstance(task_data["completion_payload"], dict):
+        cp = task_data["completion_payload"]
+        if cp.get("outcome") and not task_data.get("outcome"):
+            task_data["outcome"] = cp["outcome"]
+        if cp.get("notes") and not task_data.get("notes"):
+            task_data["notes"] = cp["notes"]
 
     # 2. Fetch linked Documents
     doc_rows = await conn.fetch(
@@ -709,6 +723,7 @@ async def get_task_completion_details(
 
     result = {
         "task": task_data,
+        "completion_payload": task_data.get("completion_payload"),
         "activity": activity_data,
         "documents": documents,
         "tenancy": tenancy,
@@ -877,6 +892,19 @@ async def complete_task(
 
     async with conn.transaction():
         try:
+            # Construct strictly the submitted payload snapshot for audit and legal governance
+            submitted_fields = payload.model_dump(exclude_unset=True) if payload else {}
+            if "viewing_data" in submitted_fields and isinstance(submitted_fields["viewing_data"], dict):
+                for vk, vv in submitted_fields.pop("viewing_data").items():
+                    if vv is not None and vk not in submitted_fields:
+                        submitted_fields[vk] = vv
+
+            comp_payload = {
+                "outcome": outcome,
+                "notes": notes,
+                **{k: v for k, v in submitted_fields.items() if v is not None and k not in ("outcome", "notes")}
+            }
+
             result = await WorkflowEngine.complete_task_with_outcome(
                 conn=conn,
                 task_id=task_id,
@@ -884,7 +912,8 @@ async def complete_task(
                 outcome=outcome,
                 notes=notes,
                 qualification_data=q_data,
-                viewing_data=viewing_data
+                viewing_data=viewing_data,
+                completion_payload=comp_payload
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))

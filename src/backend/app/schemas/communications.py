@@ -38,6 +38,7 @@ class TaskOut(BaseModel):
     opp_stage: Optional[str] = None
     unit_number: Optional[str] = None
     contract_number: Optional[str] = None
+    completion_payload: Optional[Union[Dict[str, Any], str]] = None
 
 class TaskCompleteIn(BaseModel):
     model_config = ConfigDict(extra="allow")
@@ -69,7 +70,7 @@ class TaskCompleteIn(BaseModel):
     unit_id: Optional[str] = None
     scheduled_start: Optional[datetime] = None
     scheduled_end: Optional[datetime] = None
-    viewing_duration_minutes: Optional[int] = 45
+    viewing_duration_minutes: Optional[int] = None
     location_notes: Optional[str] = None
     feedback_rating: Optional[str] = None
     offer_amount: Optional[float] = None
@@ -85,12 +86,12 @@ class TaskCompleteIn(BaseModel):
     start_date: Optional[Union[date, datetime, str]] = None
     end_date: Optional[Union[date, datetime, str]] = None
     first_due_date: Optional[Union[date, datetime, str]] = None
-    payment_frequency: Optional[str] = "ANNUAL"
+    payment_frequency: Optional[str] = None
     deposit_amount: Optional[float] = None
-    installments_count: Optional[int] = 1
+    installments_count: Optional[int] = None
     contract_number: Optional[str] = None
     ejar_contract_number: Optional[str] = None
-    contract_type: Optional[str] = "RESIDENTIAL"
+    contract_type: Optional[str] = None
     custom_installments: Optional[List[Dict[str, Any]]] = None
     pre_approval_status: Optional[str] = None
     pre_approval_channel: Optional[str] = None

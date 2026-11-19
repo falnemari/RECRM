@@ -248,3 +248,46 @@ class TestTaskParentResolutionAndNoDuplicateUpdates(unittest.IsolatedAsyncioTest
         self.assertEqual(next_row["parent_task_id"], assign_task_id)
         self.assertIn(next_row["template_id"], ("TASK_LEAD_FIRST_CONTACT", "TASK_SALES_LEAD_CONTACT_QUALIFY"))
         self.assertEqual(next_row["assigned_user_id"], "user-43")
+
+        # 4. Smart Undo / Reopen TASK_LEAD_ASSIGN to modify assigned agent
+        reopen_res = await WorkflowEngine.reopen_task(
+            conn=self.conn,
+            task_id=assign_task_id,
+            user_id="user-51",
+            reason="تعديل الوسيط المكلف من user-43 إلى user-27"
+        )
+        self.assertTrue(reopen_res["reopened"])
+
+        # Verify task is reopened to PENDING
+        reopened_task = await self.conn.fetchrow("SELECT status, completed_at FROM tasks WHERE task_id = $1", assign_task_id)
+        self.assertEqual(reopened_task["status"], "PENDING")
+        self.assertIsNone(reopened_task["completed_at"])
+
+        # Verify lead reverted to NEW and unassigned
+        lead_after_reopen = await self.conn.fetchrow("SELECT status, assigned_user_id FROM leads WHERE lead_id = $1", lead_id)
+        self.assertEqual(lead_after_reopen["status"], "NEW")
+        self.assertIsNone(lead_after_reopen["assigned_user_id"])
+
+        # 5. Re-complete TASK_LEAD_ASSIGN with user-27
+        res2 = await WorkflowEngine.complete_task_with_outcome(
+            conn=self.conn,
+            task_id=assign_task_id,
+            user_id="user-5",
+            outcome="SALES",
+            viewing_data={"assigned_user_id": "user-27"}
+        )
+        self.assertEqual(res2["status"], "COMPLETED")
+        self.assertEqual(res2["business_transition"]["assigned_user_id"], "user-27")
+
+        # Verify lead updated to user-27
+        lead_final = await self.conn.fetchrow("SELECT status, assigned_user_id FROM leads WHERE lead_id = $1", lead_id)
+        self.assertEqual(lead_final["status"], "ASSIGNED")
+        self.assertEqual(lead_final["assigned_user_id"], "user-27")
+
+        # Verify new contact task is assigned to user-27
+        new_next_t = res2.get("next_task")
+        self.assertIsNotNone(new_next_t)
+        self.created_task_ids.append(new_next_t["task_id"])
+        new_next_row = await self.conn.fetchrow("SELECT parent_task_id, assigned_user_id FROM tasks WHERE task_id = $1", new_next_t["task_id"])
+        self.assertEqual(new_next_row["parent_task_id"], assign_task_id)
+        self.assertEqual(new_next_row["assigned_user_id"], "user-27")
