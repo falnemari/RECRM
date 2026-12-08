@@ -102,7 +102,7 @@ async def list_listings(
         FROM listings l
         JOIN units u ON l.unit_id = u.unit_id
         LEFT JOIN buildings b ON u.building_id = b.building_id
-        LEFT JOIN projects p ON b.project_id = p.project_id
+        LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
         {where_clause}
     """
     total = await conn.fetchval(count_query, *params) or 0
@@ -122,7 +122,7 @@ async def list_listings(
         JOIN units u ON l.unit_id = u.unit_id
         LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
         LEFT JOIN buildings b ON u.building_id = b.building_id
-        LEFT JOIN projects p ON b.project_id = p.project_id
+        LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
         LEFT JOIN cities c ON p.city_id = c.city_id
         {where_clause}
         ORDER BY l.status = 'PUBLISHED' DESC, l.published_at DESC NULLS LAST, l.listing_id ASC
@@ -130,13 +130,25 @@ async def list_listings(
     """
     rows = await conn.fetch(query, *params, page_size, offset)
 
+    unit_ids = list({r["unit_id"] for r in rows if r["unit_id"]})
+    media_map = {}
+    if unit_ids:
+        m_rows = await conn.fetch(
+            "SELECT media_id, unit_id, storage_uri, media_type, sort_order FROM property_media WHERE unit_id = ANY($1::varchar[]) ORDER BY sort_order ASC",
+            unit_ids,
+        )
+        for mr in m_rows:
+            media_map.setdefault(mr["unit_id"], []).append(
+                ListingMediaOut(media_id=mr["media_id"], storage_uri=mr["storage_uri"], media_type=mr["media_type"], sort_order=mr["sort_order"])
+            )
+
     items = []
     for r in rows:
         d = dict(r)
         d["asking_price"] = float(d["asking_price"]) if d.get("asking_price") is not None else None
         d["rent_price"] = float(d["rent_price"]) if d.get("rent_price") is not None else None
         d["area_sqm"] = float(d["area_sqm"]) if d.get("area_sqm") is not None else None
-        d["media"] = []
+        d["media"] = media_map.get(d["unit_id"], [])
         items.append(ListingOut(**d))
 
     return CollectionEnvelope(
@@ -165,7 +177,7 @@ async def get_listing(listing_id: str, conn: asyncpg.Connection = Depends(get_db
         JOIN units u ON l.unit_id = u.unit_id
         LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
         LEFT JOIN buildings b ON u.building_id = b.building_id
-        LEFT JOIN projects p ON b.project_id = p.project_id
+        LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
         LEFT JOIN cities c ON p.city_id = c.city_id
         WHERE l.listing_id = $1
     """, listing_id)
@@ -338,7 +350,7 @@ async def get_unit_listings(unit_id: str, conn: asyncpg.Connection = Depends(get
         JOIN units u ON l.unit_id = u.unit_id
         LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
         LEFT JOIN buildings b ON u.building_id = b.building_id
-        LEFT JOIN projects p ON b.project_id = p.project_id
+        LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
         LEFT JOIN cities c ON p.city_id = c.city_id
         WHERE l.unit_id = $1
         ORDER BY l.published_at DESC NULLS LAST

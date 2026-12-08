@@ -141,6 +141,13 @@ class VendorCreateIn(BaseModel):
     tax_number: Optional[str] = None
     status: Optional[str] = "ACTIVE"
 
+class VendorUpdateIn(BaseModel):
+    vendor_name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    tax_number: Optional[str] = None
+    status: Optional[str] = None
+
 class WorkOrderOut(BaseModel):
     work_order_id: str
     ticket_id: str
@@ -205,6 +212,13 @@ class ManagementContractCreateIn(BaseModel):
     unit_ids: Optional[List[str]] = []
     status: Optional[str] = "ACTIVE"
 
+class ManagementContractUpdateIn(BaseModel):
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    fee_type: Optional[str] = None
+    fee_rate: Optional[float] = None
+    status: Optional[str] = None
+
 class OwnerYieldDistributionOut(BaseModel):
     distribution_id: str
     management_contract_id: str
@@ -245,6 +259,8 @@ class OwnerYieldCalculationPreviewOut(BaseModel):
     work_orders_count: int
     other_deductions: float
     net_yield_amount: float
+    bank_name: Optional[str] = None
+    bank_iban: Optional[str] = None
     units_breakdown: List[dict] = []
 
 class OwnerYieldDistributionCalculateIn(BaseModel):

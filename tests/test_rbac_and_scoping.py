@@ -118,7 +118,7 @@ class TestRBACAndScoping(unittest.TestCase):
 
     def test_accountant_user19_can_query_tasks_and_see_task_3796(self):
         # user-19 (Demo Agent 26, Accountant) has earnest deposit followup task-3796
-        res = self.client.get("/api/v1/tasks?assigned_user_id=user-19", headers={"X-User-ID": "user-19"})
+        res = self.client.get("/api/v1/tasks?assigned_user_id=user-19&page_size=200", headers={"X-User-ID": "user-19"})
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertGreaterEqual(data["meta"]["total"], 1)

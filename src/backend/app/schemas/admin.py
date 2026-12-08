@@ -43,6 +43,38 @@ class PermissionOut(BaseModel):
     name: str
     module: str = "GENERAL"
 
+class PermissionCreateIn(BaseModel):
+    code: str
+    name: str
+
+class PermissionUpdateIn(BaseModel):
+    code: Optional[str] = None
+    name: Optional[str] = None
+
+class ReferenceItemCreateIn(BaseModel):
+    code: Optional[str] = None
+    name: Optional[str] = None
+    name_ar: Optional[str] = None
+    name_en: Optional[str] = None
+    category: Optional[str] = None
+    channel: Optional[str] = None
+    country_code: Optional[str] = "SA"
+    region_name: Optional[str] = None
+    status: Optional[str] = "ACTIVE"
+    expiry_required: Optional[bool] = False
+
+class ReferenceItemUpdateIn(BaseModel):
+    code: Optional[str] = None
+    name: Optional[str] = None
+    name_ar: Optional[str] = None
+    name_en: Optional[str] = None
+    category: Optional[str] = None
+    channel: Optional[str] = None
+    country_code: Optional[str] = None
+    region_name: Optional[str] = None
+    status: Optional[str] = None
+    expiry_required: Optional[bool] = None
+
 class RoleOut(BaseModel):
     role_id: str
     organization_id: str

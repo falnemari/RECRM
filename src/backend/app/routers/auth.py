@@ -1,10 +1,95 @@
+import base64
+import hashlib
+import hmac
+import json
+import time
 from typing import Dict, Any, Optional, List
-from fastapi import APIRouter, Depends, Query, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Query, Header, HTTPException, Request, Response, status
+from pydantic import BaseModel
 import asyncpg
-from app.database import get_db
-from app.schemas.common import ResponseEnvelope, BaseMeta
+from app.config import settings
+from app.database import get_db, get_next_id
+from app.schemas.common import ResponseEnvelope, BaseMeta, current_actor_id
+from app.services.audit_service import AuditService
 
 router = APIRouter(tags=["Authentication & Session"])
+
+
+class AuthLoginIn(BaseModel):
+    user_id: Optional[str] = None
+    email: Optional[str] = None
+    employee_no: Optional[str] = None
+    mfa_code: Optional[str] = None
+    require_mfa: bool = False
+
+
+class AuthSwitchUserIn(BaseModel):
+    user_id: str
+
+
+def create_session_token(user_id: str, role_codes: Optional[List[str]] = None, ttl_seconds: Optional[int] = None) -> str:
+    ttl = ttl_seconds or settings.SESSION_TTL_SECONDS
+    payload = {
+        "sub": user_id,
+        "roles": role_codes or [],
+        "iat": int(time.time()),
+        "exp": int(time.time()) + int(ttl),
+    }
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64_payload = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+    sig = hmac.new(settings.AUTH_SECRET_KEY.encode("utf-8"), b64_payload.encode("ascii"), hashlib.sha256).digest()
+    b64_sig = base64.urlsafe_b64encode(sig).rstrip(b"=").decode("ascii")
+    return f"{b64_payload}.{b64_sig}"
+
+
+def verify_session_token(token: str) -> Optional[Dict[str, Any]]:
+    if not token or "." not in token:
+        return None
+    try:
+        b64_payload, b64_sig = token.split(".", 1)
+        expected_sig = hmac.new(
+            settings.AUTH_SECRET_KEY.encode("utf-8"), b64_payload.encode("ascii"), hashlib.sha256
+        ).digest()
+        expected_b64 = base64.urlsafe_b64encode(expected_sig).rstrip(b"=").decode("ascii")
+        if not hmac.compare_digest(b64_sig, expected_b64):
+            return None
+        pad = "=" * (-len(b64_payload) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(b64_payload + pad).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def generate_totp_code(user_id: str, step_offset: int = 0) -> str:
+    bucket = (int(time.time()) // 30) + step_offset
+    msg = f"{user_id}:{bucket}".encode("utf-8")
+    digest = hmac.new(settings.AUTH_SECRET_KEY.encode("utf-8"), msg, hashlib.sha256).digest()
+    code_int = int.from_bytes(digest[:4], "big") % 1000000
+    return f"{code_int:06d}"
+
+
+async def _record_login_event(
+    conn: asyncpg.Connection,
+    user_id: Optional[str],
+    event_type: str,
+    ip_address: str,
+    success: bool,
+) -> str:
+    event_id = await get_next_id(conn, "login_events", "login_event")
+    await conn.execute(
+        """
+        INSERT INTO login_events (login_event_id, user_id, event_type, ip_address, occurred_at, success)
+        VALUES ($1, $2, $3, $4, now(), $5)
+        """,
+        event_id,
+        user_id,
+        event_type.upper(),
+        ip_address,
+        success,
+    )
+    return event_id
 
 def resolve_user_data_scope(role_codes: List[str]) -> str:
     codes = set(r.upper() for r in role_codes)
@@ -282,11 +367,137 @@ async def get_current_user_profile(
     x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     conn: asyncpg.Connection = Depends(get_db)
 ):
-    target_id = user_id or x_user_id
+    target_id = user_id or current_actor_id.get() or x_user_id
     profile = await _fetch_user_profile(conn, target_id)
     if not profile:
         raise HTTPException(status_code=404, detail="Active user profile not found")
     return ResponseEnvelope(data=profile, meta=BaseMeta())
+
+
+@router.post("/auth/login", response_model=ResponseEnvelope[Dict[str, Any]])
+async def login_session(
+    payload: AuthLoginIn,
+    request: Request,
+    response: Response,
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    user_row = None
+    if payload.user_id:
+        user_row = await conn.fetchrow("SELECT user_id, status FROM users WHERE user_id = $1", payload.user_id.strip())
+    elif payload.email:
+        user_row = await conn.fetchrow("SELECT user_id, status FROM users WHERE LOWER(email) = LOWER($1)", payload.email.strip())
+    elif payload.employee_no:
+        user_row = await conn.fetchrow("SELECT user_id, status FROM users WHERE LOWER(employee_no) = LOWER($1)", payload.employee_no.strip())
+
+    if not user_row or user_row["status"] != "ACTIVE":
+        uid_for_log = user_row["user_id"] if user_row else None
+        await _record_login_event(conn, uid_for_log, "FAILED_LOGIN", client_ip, False)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials or inactive user account.")
+
+    target_uid = user_row["user_id"]
+    profile = await _fetch_user_profile(conn, target_uid)
+    if not profile:
+        await _record_login_event(conn, target_uid, "FAILED_LOGIN", client_ip, False)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Active user profile not found.")
+
+    if payload.require_mfa or payload.mfa_code is not None:
+        valid_codes = {generate_totp_code(target_uid, -1), generate_totp_code(target_uid, 0), generate_totp_code(target_uid, 1)}
+        if not payload.mfa_code or payload.mfa_code.strip() not in valid_codes:
+            await _record_login_event(conn, target_uid, "MFA_FAILED", client_ip, False)
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired MFA verification code.")
+
+    token = create_session_token(target_uid, profile.get("role_codes", []))
+    event_id = await _record_login_event(conn, target_uid, "LOGIN", client_ip, True)
+    await AuditService.record(
+        conn, "SESSION", target_uid, "LOGIN", user_id=target_uid,
+        new_val={"login_event_id": event_id, "mfa_verified": bool(payload.mfa_code)},
+        ip_address=client_ip, user_agent=request.headers.get("User-Agent")
+    )
+    response.set_cookie(
+        key="recrm_session",
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=settings.SESSION_TTL_SECONDS,
+    )
+    return ResponseEnvelope(
+        data={
+            "token": token,
+            "token_type": "Bearer",
+            "expires_in": settings.SESSION_TTL_SECONDS,
+            "login_event_id": event_id,
+            "user": profile,
+        },
+        meta=BaseMeta(),
+    )
+
+
+@router.post("/auth/switch-user", response_model=ResponseEnvelope[Dict[str, Any]])
+async def switch_user_session(
+    payload: AuthSwitchUserIn,
+    request: Request,
+    response: Response,
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    profile = await _fetch_user_profile(conn, payload.user_id.strip())
+    if not profile:
+        await _record_login_event(conn, None, "FAILED_LOGIN", client_ip, False)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target user not found or inactive.")
+
+    target_uid = profile["user_id"]
+    token = create_session_token(target_uid, profile.get("role_codes", []))
+    event_id = await _record_login_event(conn, target_uid, "SWITCH_USER", client_ip, True)
+    await AuditService.record(
+        conn, "SESSION", target_uid, "SWITCH_USER", user_id=target_uid,
+        new_val={"login_event_id": event_id}, ip_address=client_ip, user_agent=request.headers.get("User-Agent")
+    )
+    response.set_cookie(
+        key="recrm_session",
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=settings.SESSION_TTL_SECONDS,
+    )
+    return ResponseEnvelope(
+        data={
+            "token": token,
+            "token_type": "Bearer",
+            "expires_in": settings.SESSION_TTL_SECONDS,
+            "login_event_id": event_id,
+            "user": profile,
+        },
+        meta=BaseMeta(),
+    )
+
+
+@router.post("/auth/logout", response_model=ResponseEnvelope[Dict[str, Any]])
+async def logout_session(
+    request: Request,
+    response: Response,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    uid = current_actor_id.get() or x_user_id
+    if uid == "GUEST":
+        uid = None
+    if uid:
+        exists = await conn.fetchval("SELECT 1 FROM users WHERE user_id = $1", uid)
+        if not exists:
+            uid = None
+    event_id = await _record_login_event(conn, uid, "LOGOUT", client_ip, True)
+    if uid:
+        await AuditService.record(
+            conn, "SESSION", uid, "LOGOUT", user_id=uid,
+            new_val={"login_event_id": event_id}, ip_address=client_ip, user_agent=request.headers.get("User-Agent")
+        )
+    response.delete_cookie("recrm_session")
+    return ResponseEnvelope(
+        data={"logged_out": True, "user_id": uid, "login_event_id": event_id},
+        meta=BaseMeta(),
+    )
 
 @router.get("/auth/users", response_model=ResponseEnvelope[List[Dict[str, Any]]])
 async def list_available_auth_users(conn: asyncpg.Connection = Depends(get_db)):

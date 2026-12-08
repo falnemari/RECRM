@@ -1,12 +1,17 @@
+import hashlib
+import os
+from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
-from fastapi import APIRouter, Depends, Query, HTTPException, status, Header
+from fastapi import APIRouter, Depends, Query, HTTPException, status, Header, Request
 import asyncpg
 from app.database import get_db, get_next_id
-from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta
+from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta, current_actor_id, parse_multipart_form_body
 from app.routers.auth import check_user_scope_override
+from app.services.audit_service import AuditService
 from app.schemas.properties import (
     ProjectOut, UnitOut, UnitStatusUpdate, UnitCreateIn, UnitUpdateIn,
-    BuildingOut, ProjectCreateIn, BuildingCreateIn, ProjectUpdateIn, BuildingUpdateIn
+    BuildingOut, ProjectCreateIn, BuildingCreateIn, ProjectUpdateIn, BuildingUpdateIn,
+    UnitStatusHistoryOut, PropertyMediaOut,
 )
 
 router = APIRouter(tags=["Properties & Inventory"])
@@ -428,6 +433,123 @@ async def list_units(
         meta=CollectionMeta(page=page, page_size=page_size, total=total)
     )
 
+@router.get("/units/search", response_model=CollectionEnvelope[UnitOut])
+async def search_units_endpoint(
+    q: Optional[str] = None,
+    city_id: Optional[str] = None,
+    city: Optional[str] = None,
+    property_type_id: Optional[str] = None,
+    property_type: Optional[str] = None,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    bedrooms: Optional[int] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    min_area: Optional[float] = None,
+    max_area: Optional[float] = None,
+    listing_purpose: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    offset = (page - 1) * page_size
+    conditions = ["1=1"]
+    params: List[Any] = []
+    p_idx = 1
+
+    if status_filter:
+        statuses = [s.strip().upper() for s in status_filter.split(",") if s.strip()]
+        if len(statuses) == 1:
+            conditions.append(f"u.status = ${p_idx}")
+            params.append(statuses[0])
+            p_idx += 1
+        elif len(statuses) > 1:
+            conditions.append(f"u.status = ANY(${p_idx}::varchar[])")
+            params.append(statuses)
+            p_idx += 1
+
+    if city_id and city_id.strip():
+        conditions.append(f"COALESCE(p_direct.city_id, p_bld.city_id) = ${p_idx}")
+        params.append(city_id.strip())
+        p_idx += 1
+    elif city and city.strip():
+        conditions.append(f"(c.name_ar ILIKE ${p_idx} OR c.name_en ILIKE ${p_idx})")
+        params.append(f"%{city.strip()}%")
+        p_idx += 1
+
+    if property_type_id and property_type_id.strip():
+        conditions.append(f"u.property_type_id = ${p_idx}")
+        params.append(property_type_id.strip())
+        p_idx += 1
+    elif property_type and property_type.strip():
+        conditions.append(f"(pt.code ILIKE ${p_idx} OR pt.name_ar ILIKE ${p_idx} OR pt.name_en ILIKE ${p_idx})")
+        params.append(f"%{property_type.strip()}%")
+        p_idx += 1
+
+    if bedrooms is not None:
+        conditions.append(f"u.bedrooms >= ${p_idx}")
+        params.append(bedrooms)
+        p_idx += 1
+
+    if min_price is not None:
+        conditions.append(f"(u.asking_price >= ${p_idx} OR u.rent_price >= ${p_idx})")
+        params.append(min_price)
+        p_idx += 1
+
+    if max_price is not None:
+        conditions.append(f"(u.asking_price <= ${p_idx} OR u.rent_price <= ${p_idx})")
+        params.append(max_price)
+        p_idx += 1
+
+    if min_area is not None:
+        conditions.append(f"u.area_sqm >= ${p_idx}")
+        params.append(min_area)
+        p_idx += 1
+
+    if max_area is not None:
+        conditions.append(f"u.area_sqm <= ${p_idx}")
+        params.append(max_area)
+        p_idx += 1
+
+    if listing_purpose and listing_purpose.strip().upper() != "ALL":
+        conditions.append(f"(u.listing_purpose = ${p_idx} OR u.listing_purpose = 'ALL' OR u.listing_purpose IS NULL)")
+        params.append(listing_purpose.strip().upper())
+        p_idx += 1
+
+    if q and q.strip():
+        conditions.append(
+            f"(u.unit_number ILIKE ${p_idx} OR COALESCE(p_direct.name_ar, p_bld.name_ar) ILIKE ${p_idx} "
+            f"OR COALESCE(p_direct.name_en, p_bld.name_en) ILIKE ${p_idx} OR b.name ILIKE ${p_idx})"
+        )
+        params.append(f"%{q.strip()}%")
+        p_idx += 1
+
+    where_clause = " AND ".join(conditions)
+    total = await conn.fetchval(
+        f"""
+        SELECT count(*)
+        FROM units u
+        LEFT JOIN buildings b ON u.building_id = b.building_id
+        LEFT JOIN projects p_bld ON b.project_id = p_bld.project_id
+        LEFT JOIN projects p_direct ON u.project_id = p_direct.project_id
+        LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
+        LEFT JOIN cities c ON COALESCE(p_direct.city_id, p_bld.city_id) = c.city_id
+        WHERE {where_clause}
+        """,
+        *params,
+    )
+    rows = await conn.fetch(
+        f"{UNIT_SELECT_QUERY} WHERE {where_clause} ORDER BY u.created_at DESC LIMIT ${p_idx} OFFSET ${p_idx + 1}",
+        *params,
+        page_size,
+        offset,
+    )
+    return CollectionEnvelope(
+        data=[UnitOut(**dict(r)) for r in rows],
+        meta=CollectionMeta(page=page, page_size=page_size, total=total or 0),
+    )
+
+
 @router.get("/units/{unit_id}", response_model=ResponseEnvelope[UnitOut])
 async def get_unit(unit_id: str, conn: asyncpg.Connection = Depends(get_db)):
     query = f"{UNIT_SELECT_QUERY} WHERE u.unit_id = $1"
@@ -436,30 +558,231 @@ async def get_unit(unit_id: str, conn: asyncpg.Connection = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Unit not found")
     return ResponseEnvelope(data=UnitOut(**dict(row)), meta=BaseMeta())
 
+
+async def _resolve_valid_actor_id(conn: asyncpg.Connection, x_user_id: Optional[str]) -> Optional[str]:
+    cand = x_user_id or current_actor_id.get()
+    if cand and cand != "GUEST":
+        ok = await conn.fetchval("SELECT user_id FROM users WHERE user_id = $1", cand)
+        if ok:
+            return ok
+    return await conn.fetchval("SELECT user_id FROM users WHERE status = 'ACTIVE' ORDER BY created_at ASC LIMIT 1")
+
+
 @router.post("/units/{unit_id}/status", response_model=ResponseEnvelope[UnitOut])
-async def update_unit_status(unit_id: str, payload: UnitStatusUpdate, conn: asyncpg.Connection = Depends(get_db)):
+async def update_unit_status(
+    unit_id: str,
+    payload: UnitStatusUpdate,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    new_st = payload.status.strip().upper()
     async with conn.transaction():
-        # Get old status
-        old_status = await conn.fetchval("SELECT status FROM units WHERE unit_id = $1", unit_id)
+        old_status = await conn.fetchval("SELECT status FROM units WHERE unit_id = $1 FOR UPDATE", unit_id)
         if not old_status:
             raise HTTPException(status_code=404, detail="Unit not found")
-        
-        # Update unit status
-        await conn.execute("UPDATE units SET status = $1, updated_at = now() WHERE unit_id = $2", payload.status.upper(), unit_id)
-        
-        # Log to unit_status_history
-        user_id = await conn.fetchval("SELECT user_id FROM users LIMIT 1")
+
+        await conn.execute("UPDATE units SET status = $1, updated_at = now() WHERE unit_id = $2", new_st, unit_id)
+
+        actor_id = await _resolve_valid_actor_id(conn, x_user_id)
+        hist_id = await get_next_id(conn, "unit_status_history", "ush")
         await conn.execute(
             """
-            INSERT INTO unit_status_history (unit_id, from_status, to_status, changed_by_user_id, notes, effective_at)
-            VALUES ($1, $2, $3, $4, $5, now())
+            INSERT INTO unit_status_history (
+                unit_status_history_id, unit_id, old_status, new_status,
+                changed_by_user_id, changed_at, reason
+            ) VALUES ($1, $2, $3, $4, $5, now(), $6)
             """,
-            unit_id, old_status, payload.status.upper(), user_id, payload.reason or "Status changed via API"
+            hist_id, unit_id, old_status, new_st, actor_id, payload.reason or "Status updated via API"
+        )
+        await AuditService.record(
+            conn, "UNIT", unit_id, "STATUS_CHANGE", user_id=actor_id,
+            old_val={"status": old_status}, new_val={"status": new_st, "reason": payload.reason}
         )
 
     query = f"{UNIT_SELECT_QUERY} WHERE u.unit_id = $1"
     row = await conn.fetchrow(query, unit_id)
     return ResponseEnvelope(data=UnitOut(**dict(row)), meta=BaseMeta())
+
+
+@router.get("/units/{unit_id}/status-history", response_model=CollectionEnvelope[UnitStatusHistoryOut])
+async def list_unit_status_history(
+    unit_id: str,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    exists = await conn.fetchval("SELECT 1 FROM units WHERE unit_id = $1", unit_id)
+    if not exists:
+        raise HTTPException(status_code=404, detail="Unit not found")
+    offset = (page - 1) * page_size
+    total = await conn.fetchval("SELECT count(*) FROM unit_status_history WHERE unit_id = $1", unit_id) or 0
+    rows = await conn.fetch(
+        """
+        SELECT
+            h.unit_status_history_id,
+            h.unit_id,
+            h.old_status,
+            h.new_status,
+            h.changed_by_user_id,
+            u.full_name AS changed_by_user_name,
+            h.changed_at,
+            h.reason
+        FROM unit_status_history h
+        LEFT JOIN users u ON h.changed_by_user_id = u.user_id
+        WHERE h.unit_id = $1
+        ORDER BY h.changed_at DESC, h.unit_status_history_id DESC
+        LIMIT $2 OFFSET $3
+        """,
+        unit_id, page_size, offset,
+    )
+    return CollectionEnvelope(
+        data=[UnitStatusHistoryOut(**dict(r)) for r in rows],
+        meta=CollectionMeta(page=page, page_size=page_size, total=total),
+    )
+
+
+MEDIA_STORAGE_ROOT = Path(__file__).resolve().parent.parent.parent.parent / "ui" / "media" / "units"
+ALLOWED_MEDIA_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg", ".pdf", ".mp4"}
+MAX_MEDIA_BYTES = 15 * 1024 * 1024
+
+
+@router.get("/units/{unit_id}/media", response_model=CollectionEnvelope[PropertyMediaOut])
+async def list_unit_media(unit_id: str, conn: asyncpg.Connection = Depends(get_db)):
+    exists = await conn.fetchval("SELECT 1 FROM units WHERE unit_id = $1", unit_id)
+    if not exists:
+        raise HTTPException(status_code=404, detail="Unit not found")
+    rows = await conn.fetch(
+        """
+        SELECT media_id, unit_id, media_type, storage_uri, file_hash, sort_order, created_at
+        FROM property_media
+        WHERE unit_id = $1
+        ORDER BY sort_order ASC, created_at ASC
+        """,
+        unit_id,
+    )
+    items = [PropertyMediaOut(**dict(r)) for r in rows]
+    return CollectionEnvelope(data=items, meta=CollectionMeta(page=1, page_size=len(items), total=len(items)))
+
+
+@router.post("/units/{unit_id}/media", response_model=ResponseEnvelope[PropertyMediaOut], status_code=status.HTTP_201_CREATED)
+async def upload_unit_media(
+    unit_id: str,
+    request: Request,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    exists = await conn.fetchval("SELECT 1 FROM units WHERE unit_id = $1", unit_id)
+    if not exists:
+        raise HTTPException(status_code=404, detail="Unit not found")
+
+    media_type: Optional[str] = None
+    storage_uri: Optional[str] = None
+    sort_order: Optional[int] = None
+    uploaded_filename: Optional[str] = None
+    raw_bytes: Optional[bytes] = None
+
+    ct = request.headers.get("content-type", "")
+    if "multipart/form-data" in ct:
+        body_bytes = await request.body()
+        fields, files = parse_multipart_form_body(ct, body_bytes)
+        media_type = fields.get("media_type")
+        storage_uri = fields.get("storage_uri")
+        if fields.get("sort_order"):
+            sort_order = int(fields["sort_order"])
+        if "file" in files:
+            uploaded_filename, raw_bytes, _ = files["file"]
+        elif files:
+            uploaded_filename, raw_bytes, _ = next(iter(files.values()))
+    else:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        media_type = body.get("media_type")
+        storage_uri = body.get("storage_uri")
+        sort_order = body.get("sort_order")
+
+    file_hash: Optional[str] = None
+    resolved_uri: Optional[str] = storage_uri
+    resolved_type = (media_type or "PHOTO").strip().upper()
+
+    if uploaded_filename and raw_bytes is not None:
+        ext = os.path.splitext(uploaded_filename)[1].lower()
+        if ext not in ALLOWED_MEDIA_EXTENSIONS:
+            raise HTTPException(status_code=400, detail=f"Unsupported media file type '{ext}'.")
+        if len(raw_bytes) == 0:
+            raise HTTPException(status_code=400, detail="Uploaded media file is empty.")
+        if len(raw_bytes) > MAX_MEDIA_BYTES:
+            raise HTTPException(status_code=400, detail="Uploaded media file exceeds 15MB limit.")
+        file_hash = hashlib.sha256(raw_bytes).hexdigest()
+        dup = await conn.fetchval("SELECT media_id FROM property_media WHERE file_hash = $1", file_hash)
+        if dup:
+            raise HTTPException(status_code=409, detail=f"Duplicate media file already exists ({dup}).")
+
+        unit_dir = MEDIA_STORAGE_ROOT / unit_id
+        unit_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = f"{file_hash[:12]}{ext}"
+        dest = unit_dir / safe_name
+        dest.write_bytes(raw_bytes)
+        resolved_uri = f"/ui/media/units/{unit_id}/{safe_name}"
+        if not media_type:
+            if ext == ".pdf":
+                resolved_type = "FLOORPLAN"
+            elif ext == ".mp4":
+                resolved_type = "VIDEO"
+            else:
+                resolved_type = "PHOTO"
+    else:
+        if not resolved_uri or not resolved_uri.strip():
+            raise HTTPException(status_code=400, detail="Either a binary file upload or storage_uri is required.")
+        resolved_uri = resolved_uri.strip()
+        file_hash = hashlib.sha256(f"{unit_id}:{resolved_uri}".encode("utf-8")).hexdigest()
+        dup = await conn.fetchval("SELECT media_id FROM property_media WHERE file_hash = $1", file_hash)
+        if dup:
+            raise HTTPException(status_code=409, detail=f"Media URI already attached ({dup}).")
+
+    if sort_order is None:
+        max_order = await conn.fetchval("SELECT COALESCE(MAX(sort_order), 0) FROM property_media WHERE unit_id = $1", unit_id)
+        sort_order = int(max_order or 0) + 1
+
+    media_id = await get_next_id(conn, "property_media", "media")
+    await conn.execute(
+        """
+        INSERT INTO property_media (media_id, unit_id, media_type, storage_uri, file_hash, sort_order, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, now())
+        """,
+        media_id, unit_id, resolved_type, resolved_uri, file_hash, int(sort_order),
+    )
+    row = await conn.fetchrow(
+        "SELECT media_id, unit_id, media_type, storage_uri, file_hash, sort_order, created_at FROM property_media WHERE media_id = $1",
+        media_id,
+    )
+    await AuditService.record(conn, "PROPERTY_MEDIA", media_id, "CREATE", user_id=x_user_id, new_val=dict(row))
+    return ResponseEnvelope(data=PropertyMediaOut(**dict(row)), meta=BaseMeta())
+
+
+@router.delete("/units/{unit_id}/media/{media_id}", response_model=ResponseEnvelope[Dict[str, Any]])
+async def delete_unit_media(
+    unit_id: str,
+    media_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    cur = await conn.fetchrow("SELECT * FROM property_media WHERE media_id = $1 AND unit_id = $2", media_id, unit_id)
+    if not cur:
+        raise HTTPException(status_code=404, detail="Media item not found for this unit")
+    await conn.execute("DELETE FROM property_media WHERE media_id = $1", media_id)
+    uri = cur["storage_uri"] or ""
+    if uri.startswith("/ui/media/units/"):
+        rel = uri[len("/ui/media/units/"):]
+        fp = MEDIA_STORAGE_ROOT / rel
+        if fp.is_file():
+            try:
+                fp.unlink()
+            except Exception:
+                pass
+    await AuditService.record(conn, "PROPERTY_MEDIA", media_id, "DELETE", user_id=x_user_id, old_val=dict(cur))
+    return ResponseEnvelope(data={"media_id": media_id, "unit_id": unit_id, "deleted": True}, meta=BaseMeta())
 
 @router.get("/buildings", response_model=CollectionEnvelope[BuildingOut])
 async def list_buildings(
@@ -847,9 +1170,11 @@ async def create_unit(
     return ResponseEnvelope(data=UnitOut(**dict(row)), meta=BaseMeta())
 
 @router.put("/units/{unit_id}", response_model=ResponseEnvelope[UnitOut])
+@router.patch("/units/{unit_id}", response_model=ResponseEnvelope[UnitOut])
 async def update_unit(
     unit_id: str,
     payload: UnitUpdateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     conn: asyncpg.Connection = Depends(get_db)
 ):
     current = await conn.fetchrow("SELECT unit_id, building_id, project_id, unit_number, property_type_id, floor_no, total_floors, bedrooms, bathrooms, status FROM units WHERE unit_id = $1", unit_id)
@@ -969,7 +1294,25 @@ async def update_unit(
         updates.append("updated_at = now()")
         params.append(unit_id)
         update_query = f"UPDATE units SET {', '.join(updates)} WHERE unit_id = ${p_idx}"
-        await conn.execute(update_query, *params)
+        async with conn.transaction():
+            await conn.execute(update_query, *params)
+            actor_id = await _resolve_valid_actor_id(conn, x_user_id)
+            new_status = field_map.get("status")
+            if new_status and new_status != current["status"]:
+                hist_id = await get_next_id(conn, "unit_status_history", "ush")
+                await conn.execute(
+                    """
+                    INSERT INTO unit_status_history (
+                        unit_status_history_id, unit_id, old_status, new_status,
+                        changed_by_user_id, changed_at, reason
+                    ) VALUES ($1, $2, $3, $4, $5, now(), $6)
+                    """,
+                    hist_id, unit_id, current["status"], new_status, actor_id, "Updated via Unit Edit"
+                )
+            await AuditService.record(
+                conn, "UNIT", unit_id, "UPDATE", user_id=actor_id,
+                old_val=dict(current), new_val=payload_dict
+            )
 
     row = await conn.fetchrow(f"{UNIT_SELECT_QUERY} WHERE u.unit_id = $1", unit_id)
     return ResponseEnvelope(data=UnitOut(**dict(row)), meta=BaseMeta())

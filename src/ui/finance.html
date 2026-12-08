@@ -2351,6 +2351,7 @@
                                 <div class="finance-actions-group">
                                     ${previewBtn}
                                     ${collectBtn}
+                                    <button class="finance-action-btn btn-outline" style="border: 1px solid #0d9488; color: #0f766e; background: #f0fdfa;" onclick="runZatcaClearance('${inv.invoice_id}')">🧾 ZATCA</button>
                                 </div>
                             </td>
                         </tr>
@@ -2418,6 +2419,18 @@
             }
             if (modal) {
                 modal.style.display = 'flex';
+            }
+        }
+
+        async function runZatcaClearance(invoiceId) {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/integrations/saudi/zatca/invoices/${encodeURIComponent(invoiceId)}/clearance`, { method: 'POST' });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.detail || 'ZATCA clearance failed');
+                const d = json.data;
+                alert(`ZATCA Fatoora Phase 2 Sandbox Cleared!\n\nInvoice: ${d.invoice_number}\nSHA-256: ${d.xml_sha256.slice(0, 24)}...\nTLV QR Base64: ${d.qr_tlv_base64.slice(0, 40)}...`);
+            } catch (e) {
+                alert(e.message);
             }
         }
 
@@ -2543,10 +2556,12 @@
                         stBadge = '<span class="badge badge-due">ACTIVE</span>';
                         resActions += `<button class="finance-action-btn" style="background: #dcfce7; color: #166534; border: 1px solid #bbf7d0;" onclick="openVerifyDepositModal('${r.reservation_id}', '${r.reservation_number}', ${r.deposit_amount || 0})">💰 ${currentLang === 'ar' ? 'التحقق من العربون' : 'Verify Deposit'}</button>`;
                         resActions += `<button class="finance-action-btn" style="background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;" onclick="initiateContractFromReservation('${r.reservation_id}', ${effPrice})">📝 ${currentLang === 'ar' ? 'مسودة عقد' : 'Draft'}</button>`;
+                        resActions += `<button class="finance-action-btn" style="background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;" onclick="releaseReservationPrompt('${r.reservation_id}')">🔓 ${currentLang === 'ar' ? 'فك الحجز' : 'Release'}</button>`;
                     } else if (r.status === 'CONFIRMED') {
                         stBadge = '<span class="badge badge-signed">✓ CONFIRMED</span>';
                         resActions += `<button class="finance-action-btn" style="background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;" onclick="initiateContractFromReservation('${r.reservation_id}', ${effPrice})">📝 ${currentLang === 'ar' ? 'إعداد مسودة العقد' : 'Draft Contract'}</button>`;
                         resActions += `<button class="finance-action-btn btn-outline" style="border: 1px solid #cbd5e1; color: #0f172a; background: #f8fafc;" onclick="openConvertModal('${r.reservation_id}')" title="Convert to Contract">➔ ${currentLang === 'ar' ? 'تحويل لعقد' : 'Convert'}</button>`;
+                        resActions += `<button class="finance-action-btn" style="background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;" onclick="releaseReservationPrompt('${r.reservation_id}')">🔓 ${currentLang === 'ar' ? 'فك الحجز' : 'Release'}</button>`;
                     } else if (r.status === 'CONVERTED') {
                         stBadge = '<span class="badge badge-signed">✓ CONVERTED</span>';
                     } else {
@@ -2599,6 +2614,26 @@
                 console.error(e);
                 const tbody = document.getElementById('reservations-tbody');
                 if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="color: red; text-align: center;">Failed to load reservations.</td></tr>';
+            }
+        }
+
+        async function releaseReservationPrompt(resId) {
+            const reason = prompt(currentLang === 'ar' ? 'سبب فك الحجز وإعادة الوحدة للمخزون المتاح:' : 'Reason for releasing reservation:', 'Customer cancelled / expired');
+            if (reason === null) return;
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/reservations/${encodeURIComponent(resId)}/release`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reason })
+                });
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.detail || 'Release failed');
+                }
+                fetchReservations();
+                loadSummary();
+            } catch (e) {
+                alert(e.message);
             }
         }
 

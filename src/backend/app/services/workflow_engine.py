@@ -148,7 +148,9 @@ class WorkflowEngine:
         email: Optional[str] = None,
         national_id: Optional[str] = None,
         company_name: Optional[str] = None,
-        customer_type: str = "INDIVIDUAL"
+        customer_type: str = "INDIVIDUAL",
+        bank_name: Optional[str] = None,
+        bank_iban: Optional[str] = None
     ) -> Tuple[str, bool, Dict[str, Any]]:
         """
         Comprehensive Multi-Factor Deduplication Check:
@@ -178,7 +180,7 @@ class WorkflowEngine:
         if clean_nid:
             existing = await conn.fetchrow(
                 """
-                SELECT customer_id, first_name, last_name, company_name, mobile, email, national_id_hash, status, created_at
+                SELECT customer_id, first_name, last_name, company_name, mobile, email, national_id_hash, bank_name, bank_iban, status, created_at
                 FROM customers
                 WHERE organization_id = $1 AND (
                     national_id_hash = $2 OR
@@ -198,7 +200,7 @@ class WorkflowEngine:
         if not existing and tail_9:
             existing = await conn.fetchrow(
                 """
-                SELECT customer_id, first_name, last_name, company_name, mobile, email, national_id_hash, status, created_at
+                SELECT customer_id, first_name, last_name, company_name, mobile, email, national_id_hash, bank_name, bank_iban, status, created_at
                 FROM customers
                 WHERE organization_id = $1 AND (
                     mobile = $2 OR
@@ -218,7 +220,7 @@ class WorkflowEngine:
         if not existing and clean_email:
             existing = await conn.fetchrow(
                 """
-                SELECT customer_id, first_name, last_name, company_name, mobile, email, national_id_hash, status, created_at
+                SELECT customer_id, first_name, last_name, company_name, mobile, email, national_id_hash, bank_name, bank_iban, status, created_at
                 FROM customers
                 WHERE organization_id = $1 AND LOWER(TRIM(email)) = $2
                 ORDER BY created_at ASC
@@ -251,6 +253,14 @@ class WorkflowEngine:
                 enrich_sets.append(f"national_id_hash = ${p_idx}")
                 enrich_params.append(nid_hash)
                 p_idx += 1
+            if not existing["bank_name"] and bank_name:
+                enrich_sets.append(f"bank_name = ${p_idx}")
+                enrich_params.append(bank_name.strip())
+                p_idx += 1
+            if not existing["bank_iban"] and bank_iban:
+                enrich_sets.append(f"bank_iban = ${p_idx}")
+                enrich_params.append(bank_iban.strip())
+                p_idx += 1
 
             if enrich_sets:
                 enrich_params.append(existing["customer_id"])
@@ -267,6 +277,8 @@ class WorkflowEngine:
                     "full_name": full_name,
                     "mobile": existing["mobile"] or norm_mobile,
                     "email": existing["email"] or clean_email,
+                    "bank_name": existing["bank_name"] or bank_name,
+                    "bank_iban": existing["bank_iban"] or bank_iban,
                     "status": existing["status"],
                     "matched_by": matched_by,
                     "matched_value": matched_val,
@@ -282,13 +294,16 @@ class WorkflowEngine:
             """
             INSERT INTO customers (
                 customer_id, organization_id, customer_type, first_name, last_name,
-                company_name, mobile, email, national_id_hash, preferred_language, status, created_at, updated_at
+                company_name, mobile, email, national_id_hash, preferred_language, status,
+                bank_name, bank_iban, created_at, updated_at
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, 'ar', 'ACTIVE', NOW(), NOW()
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, 'ar', 'ACTIVE', $10, $11, NOW(), NOW()
             )
             """,
             new_cust_id, org_id, customer_type, first_name or "New", last_name or "Customer",
-            company_name, norm_mobile or mobile, clean_email, nid_hash
+            company_name, norm_mobile or mobile, clean_email, nid_hash,
+            bank_name.strip() if bank_name else None,
+            bank_iban.strip() if bank_iban else None
         )
 
         return (
@@ -299,6 +314,8 @@ class WorkflowEngine:
                 "full_name": full_name,
                 "mobile": norm_mobile or mobile,
                 "email": clean_email,
+                "bank_name": bank_name,
+                "bank_iban": bank_iban,
                 "status": "ACTIVE"
             }
         )
@@ -1764,14 +1781,12 @@ class WorkflowEngine:
                 target_unit_id
             )
             if unit_row:
-                if is_rent and unit_row["rent_price"] is not None:
-                    unit_price = float(unit_row["rent_price"])
-                elif not is_rent and unit_row["asking_price"] is not None:
-                    unit_price = float(unit_row["asking_price"])
-                elif unit_row["asking_price"] is not None:
-                    unit_price = float(unit_row["asking_price"])
-                elif unit_row["rent_price"] is not None:
-                    unit_price = float(unit_row["rent_price"])
+                if is_rent:
+                    if unit_row["rent_price"] is not None:
+                        unit_price = float(unit_row["rent_price"])
+                else:
+                    if unit_row["asking_price"] is not None:
+                        unit_price = float(unit_row["asking_price"])
 
         # Validate that the proposed offer does not exceed the unit asking/rent price
         parsed_offer_amount = None
@@ -2646,12 +2661,31 @@ class WorkflowEngine:
 
         # 2. Verify Customer
         cust = await conn.fetchrow(
-            "SELECT customer_id, first_name, last_name, company_name, mobile FROM customers WHERE customer_id = $1",
+            "SELECT customer_id, first_name, last_name, company_name, mobile, bank_name, bank_iban FROM customers WHERE customer_id = $1",
             tenant_customer_id
         )
         if not cust:
             raise ValueError(f"Customer '{tenant_customer_id}' not found.")
         tenant_name = (f"{cust['first_name'] or ''} {cust['last_name'] or ''}").strip() or cust["company_name"]
+
+        # Resolve bank details: Tenant customer bank or Property Owner bank
+        eff_bank_name = bank_name or (cust["bank_name"] if cust else None)
+        eff_bank_iban = bank_iban or (cust["bank_iban"] if cust else None)
+        eff_beneficiary = bank_beneficiary
+        if not eff_bank_name or not eff_bank_iban or not eff_beneficiary:
+            owner_bank = await conn.fetchrow("""
+                SELECT c.bank_name, c.bank_iban, COALESCE(c.first_name || ' ' || c.last_name, c.company_name) as owner_name
+                FROM units u
+                LEFT JOIN buildings b ON u.building_id = b.building_id
+                LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
+                JOIN customers c ON COALESCE(u.owner_customer_id, p.developer_customer_id) = c.customer_id
+                WHERE u.unit_id = $1
+            """, unit_id)
+            if owner_bank:
+                eff_bank_name = eff_bank_name or owner_bank["bank_name"]
+                eff_bank_iban = eff_bank_iban or owner_bank["bank_iban"]
+                if not eff_beneficiary:
+                    eff_beneficiary = owner_bank["owner_name"]
 
         # 3. Contract number & ID
         if not contract_number:
@@ -2679,7 +2713,7 @@ class WorkflowEngine:
             tenancy_id, unit_id, tenant_customer_id, contract_number,
             s_date, e_date, final_rent, payment_frequency or "ANNUAL",
             final_deposit, ejar_contract_number or contract_number, contract_type or "RESIDENTIAL",
-            bank_name, bank_iban, bank_beneficiary, maintenance_terms, notes,
+            eff_bank_name, eff_bank_iban, eff_beneficiary, maintenance_terms, notes,
             lead_id, opportunity_id
         )
 
@@ -8457,6 +8491,21 @@ class WorkflowEngine:
                     lead_id
                 )
                 lead_reverted = "CONTACTED"
+
+            opp = await conn.fetchrow(
+                "SELECT opportunity_id, stage FROM opportunities WHERE lead_id = $1 ORDER BY created_at DESC LIMIT 1",
+                lead_id
+            )
+            if opp and opp["stage"] in ("QUALIFIED", "LOST"):
+                opp_acts = await conn.fetchval(
+                    "SELECT count(*) FROM activities WHERE opportunity_id = $1 AND template_id NOT IN ('ACT_LEAD_QUALIFIED', 'ACT_RENT_LEAD_QUALIFIED', 'ACT_INVEST_LEAD_QUALIFIED')",
+                    opp["opportunity_id"]
+                )
+                if not opp_acts or opp_acts == 0:
+                    await conn.execute("UPDATE activities SET opportunity_id = NULL WHERE opportunity_id = $1", opp["opportunity_id"])
+                    await conn.execute("DELETE FROM opportunity_units WHERE opportunity_id = $1", opp["opportunity_id"])
+                    await conn.execute("DELETE FROM opportunities WHERE opportunity_id = $1", opp["opportunity_id"])
+                    opp_reverted = "DELETED"
 
         # C) Lead Assignment reversions
         elif tmpl_id == "TASK_LEAD_ASSIGN" and lead_id:

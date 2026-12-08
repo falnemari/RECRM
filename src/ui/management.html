@@ -542,6 +542,29 @@
                     </tbody>
                 </table>
             </div>
+
+            <div style="margin-top: 22px;">
+                <h3 style="margin: 0 0 10px 0; font-size: 1.02em; color: #0f172a;">🛠️ أوامر العمل الميدانية للمقاولين / Dispatched Work Orders</h3>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>WO ID</th>
+                                <th>Ticket / Unit</th>
+                                <th>Vendor</th>
+                                <th>Bearer</th>
+                                <th>Quoted</th>
+                                <th>Approved (+15% VAT)</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="wo-tbody">
+                            <tr><td colspan="8" style="text-align:center; padding: 18px; color:#64748b;">Loading work orders...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
 
         <!-- ============================================================== -->
@@ -612,10 +635,11 @@
                             <th data-i18n="th_tax_no">Tax ID (VAT)</th>
                             <th data-i18n="th_work_orders">Work Orders</th>
                             <th data-i18n="th_status">Status</th>
+                            <th data-i18n="th_actions">Actions</th>
                         </tr>
                     </thead>
                     <tbody id="vendor-tbody">
-                        <tr><td colspan="6" style="text-align: center; padding: 24px;">Loading vendors...</td></tr>
+                        <tr><td colspan="7" style="text-align: center; padding: 24px;">Loading vendors...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -643,10 +667,11 @@
                             <th data-i18n="th_fee">Management Fee</th>
                             <th data-i18n="th_managed_units">Managed Units</th>
                             <th data-i18n="th_status">Status</th>
+                            <th data-i18n="th_actions">Actions</th>
                         </tr>
                     </thead>
                     <tbody id="pmc-tbody">
-                        <tr><td colspan="7" style="text-align: center; padding: 24px;">Loading management contracts...</td></tr>
+                        <tr><td colspan="8" style="text-align: center; padding: 24px;">Loading management contracts...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -1432,11 +1457,27 @@
                         <td><span style="font-size:0.85em;">${t.payment_frequency || 'ANNUAL'}</span></td>
                         <td><span class="badge ${badgeCls}">${t.status}</span></td>
                         <td>
-                            <button class="btn btn-outline btn-sm" onclick="viewTenancyDetails('${t.tenancy_id}')">Details</button>
+                            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                                <button class="btn btn-outline btn-sm" onclick="viewTenancyDetails('${t.tenancy_id}')">Details</button>
+                                <button class="btn btn-outline btn-sm" style="border-color:#0d9488; color:#0f766e;" onclick="syncTenancyEjar('${t.tenancy_id}')">🇸🇦 Ejar</button>
+                            </div>
                         </td>
                     </tr>
                 `;
             }).join('');
+        }
+
+        async function syncTenancyEjar(tenancyId) {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/integrations/saudi/ejar/tenancies/${encodeURIComponent(tenancyId)}/sync`, { method: 'POST' });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.detail || 'Ejar sync failed');
+                const d = json.data;
+                loadTenancies();
+                alert(`Ejar Unified Network Registered!\n\nEjar Contract #: ${d.ejar_contract_number}\nStatus: ${d.ejar_status}\nRETT Exempt: Yes`);
+            } catch (e) {
+                alert(e.message);
+            }
         }
 
         function filterTenancies() {
@@ -1647,6 +1688,7 @@
                 const json = await res.json();
                 ticketsData = json.data || [];
                 renderTickets(ticketsData, searchVal);
+                loadWorkOrders();
             } catch (err) {
                 console.error(err);
                 document.getElementById('ticket-tbody').innerHTML = '<tr><td colspan="9" style="color:red; text-align:center;">Failed to load tickets.</td></tr>';
@@ -1883,7 +1925,7 @@
         function renderVendors(items) {
             const tbody = document.getElementById('vendor-tbody');
             if (items.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 24px;">No vendors registered.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 24px;">No vendors registered.</td></tr>';
                 return;
             }
             tbody.innerHTML = items.map(v => `
@@ -1894,8 +1936,91 @@
                     <td><code>${v.tax_number || 'N/A'}</code></td>
                     <td><span class="badge badge-normal">${v.work_orders_count || 0} orders</span></td>
                     <td><span class="badge badge-active">${v.status}</span></td>
+                    <td>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="editVendorPrompt('${v.vendor_id}')">✏️ Edit</button>
+                    </td>
                 </tr>
             `).join('');
+        }
+
+        async function editVendorPrompt(vendorId) {
+            const v = (vendorsData || []).find(x => x.vendor_id === vendorId);
+            if (!v) return;
+            const newPhone = prompt('Vendor Phone:', v.phone || '');
+            if (newPhone === null) return;
+            const newStatus = prompt('Vendor Status (ACTIVE / INACTIVE):', v.status || 'ACTIVE');
+            if (newStatus === null) return;
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/vendors/${encodeURIComponent(vendorId)}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ phone: newPhone || null, status: newStatus.toUpperCase() })
+                });
+                if (!res.ok) throw new Error('Update failed');
+                loadVendors();
+                loadSummary();
+            } catch (e) {
+                alert(e.message);
+            }
+        }
+
+        async function loadWorkOrders() {
+            const tbody = document.getElementById('wo-tbody');
+            if (!tbody) return;
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/work-orders?page_size=50`);
+                const json = await res.json();
+                const items = json.data || [];
+                if (!items.length) {
+                    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:16px; color:#94a3b8;">No work orders dispatched yet.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = items.map(wo => `
+                    <tr>
+                        <td><span class="id-badge">${wo.work_order_id}</span></td>
+                        <td><strong>${wo.ticket_id}</strong> ${wo.unit_number ? '• Unit ' + wo.unit_number : ''}</td>
+                        <td>${wo.vendor_name || '--'}</td>
+                        <td><span class="badge badge-normal">${wo.cost_bearer || 'OWNER'}</span></td>
+                        <td>${Number(wo.quoted_amount || 0).toLocaleString()} SAR</td>
+                        <td><strong>${Number(wo.total_amount || 0).toLocaleString()} SAR</strong></td>
+                        <td><span class="badge ${wo.status === 'COMPLETED' ? 'badge-completed' : (wo.status === 'APPROVED' ? 'badge-in_progress' : 'badge-open')}">${wo.status}</span></td>
+                        <td>
+                            <div style="display:flex; gap:4px;">
+                                ${wo.status === 'REQUESTED' ? `<button type="button" class="btn btn-outline btn-sm" onclick="approveWorkOrder('${wo.work_order_id}', ${wo.quoted_amount || 0})">✔ Approve</button>` : ''}
+                                ${wo.status !== 'COMPLETED' ? `<button type="button" class="btn btn-success btn-sm" onclick="completeWorkOrder('${wo.work_order_id}')">🏁 Complete</button>` : ''}
+                            </div>
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                tbody.innerHTML = '<tr><td colspan="8" style="color:#dc2626; text-align:center;">Failed to load work orders.</td></tr>';
+            }
+        }
+
+        async function approveWorkOrder(woId, defaultQuote) {
+            const amt = prompt('Approved cost before VAT (SAR):', String(defaultQuote || 0));
+            if (amt === null) return;
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/work-orders/${encodeURIComponent(woId)}/approve?approved_amount=${encodeURIComponent(amt)}`, { method: 'POST' });
+                if (!res.ok) throw new Error('Approval failed');
+                loadWorkOrders();
+                loadTickets();
+            } catch (e) {
+                alert(e.message);
+            }
+        }
+
+        async function completeWorkOrder(woId) {
+            if (!confirm('Mark work order completed and resolve ticket if all work orders are done?')) return;
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/work-orders/${encodeURIComponent(woId)}/complete`, { method: 'POST' });
+                if (!res.ok) throw new Error('Completion failed');
+                loadWorkOrders();
+                loadTickets();
+                loadSummary();
+            } catch (e) {
+                alert(e.message);
+            }
         }
 
         function filterVendors() {
@@ -1922,7 +2047,7 @@
         function renderPMContracts(items) {
             const tbody = document.getElementById('pmc-tbody');
             if (items.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 24px;">No owner management contracts found.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 24px;">No owner management contracts found.</td></tr>';
                 return;
             }
             tbody.innerHTML = items.map(m => `
@@ -1931,11 +2056,145 @@
                     <td><strong>${m.owner_name}</strong></td>
                     <td>${m.start_date}</td>
                     <td>${m.end_date || 'Open-ended'}</td>
-                    <td>${m.fee_rate}% (${m.fee_type})</td>
+                    <td>${m.fee_rate}${m.fee_type === 'FIXED' ? ' SAR' : '%'} (${m.fee_type})</td>
                     <td><span class="badge badge-partial">${m.managed_units_count} units</span></td>
                     <td><span class="badge badge-active">${m.status}</span></td>
+                    <td>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="openManagePMCModal('${m.management_contract_id}')">🏢 Units / Edit</button>
+                    </td>
                 </tr>
             `).join('');
+        }
+
+        async function openManagePMCModal(mcId) {
+            try {
+                const [detRes, uRes, bRes] = await Promise.all([
+                    fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}`),
+                    fetch(`${API_BASE}/api/v1/units?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/buildings?page_size=100`)
+                ]);
+                const mc = (await detRes.json()).data;
+                const allUnits = (await uRes.json()).data || [];
+                const allBuildings = (await bRes.json()).data || [];
+
+                let modal = document.getElementById('modal-pmc-manage');
+                if (!modal) {
+                    modal = document.createElement('div');
+                    modal.id = 'modal-pmc-manage';
+                    modal.className = 'modal-overlay';
+                    document.body.appendChild(modal);
+                }
+                const linkedHtml = (mc.managed_units || []).map(u => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:6px; background:#fff;">
+                        <span><strong>Unit ${u.unit_number}</strong> ${u.building_name ? '• ' + u.building_name : ''} (${u.status})</span>
+                        <button type="button" class="btn btn-sm" style="background:#fee2e2; color:#991b1b;" onclick="unlinkPMCUnit('${mcId}', '${u.unit_id}')">✕ Unlink</button>
+                    </div>
+                `).join('') || '<div style="color:#94a3b8; padding:8px;">No units currently linked.</div>';
+
+                modal.innerHTML = `
+                    <div class="modal" style="max-width:720px; width:95%;">
+                        <div class="modal-header">
+                            <h3>🏛️ Manage Portfolio: ${mc.contract_number} (${mc.owner_name || ''})</h3>
+                            <button class="close-btn" onclick="closeModal('modal-pmc-manage')">&times;</button>
+                        </div>
+                        <div style="padding:14px;">
+                            <div class="form-row" style="margin-bottom:12px;">
+                                <div class="form-group">
+                                    <label>Fee Type</label>
+                                    <select id="pmcm-fee-type">
+                                        <option value="PERCENT" ${mc.fee_type === 'PERCENT' ? 'selected' : ''}>PERCENT (%)</option>
+                                        <option value="FIXED" ${mc.fee_type === 'FIXED' ? 'selected' : ''}>FIXED Annual (SAR)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>Fee Rate / Annual Amount</label>
+                                    <input type="number" step="any" id="pmcm-fee-rate" value="${mc.fee_rate || 0}">
+                                </div>
+                                <div class="form-group">
+                                    <label>Status</label>
+                                    <select id="pmcm-status">
+                                        <option value="ACTIVE" ${mc.status === 'ACTIVE' ? 'selected' : ''}>ACTIVE</option>
+                                        <option value="EXPIRED" ${mc.status === 'EXPIRED' ? 'selected' : ''}>EXPIRED</option>
+                                        <option value="TERMINATED" ${mc.status === 'TERMINATED' ? 'selected' : ''}>TERMINATED</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-sm" onclick="savePMCHeader('${mcId}')">💾 Save Terms</button>
+
+                            <hr style="margin:14px 0; border:none; border-top:1px solid #e2e8f0;">
+                            <h4 style="margin:0 0 8px 0;">Linked Managed Units (${(mc.managed_units || []).length})</h4>
+                            <div style="max-height:180px; overflow-y:auto; margin-bottom:12px;">${linkedHtml}</div>
+
+                            <div class="form-row">
+                                <div class="form-group" style="flex:1;">
+                                    <label>+ Link Individual Unit</label>
+                                    <div style="display:flex; gap:6px;">
+                                        <select id="pmcm-add-unit" style="flex:1;">
+                                            ${allUnits.map(u => `<option value="${u.unit_id}">Unit ${u.unit_number} (${u.status})</option>`).join('')}
+                                        </select>
+                                        <button type="button" class="btn btn-sm" onclick="linkPMCUnit('${mcId}')">+ Link</button>
+                                    </div>
+                                </div>
+                                <div class="form-group" style="flex:1;">
+                                    <label>+ Link Entire Building (All Floors/Apartments)</label>
+                                    <div style="display:flex; gap:6px;">
+                                        <select id="pmcm-add-building" style="flex:1;">
+                                            ${allBuildings.map(b => `<option value="${b.building_id}">${b.name}</option>`).join('')}
+                                        </select>
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="linkPMCBuilding('${mcId}')">🏢 Link All</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                modal.style.display = 'flex';
+            } catch (e) {
+                alert('Failed to load PMC details: ' + e.message);
+            }
+        }
+
+        async function savePMCHeader(mcId) {
+            const payload = {
+                fee_type: document.getElementById('pmcm-fee-type').value,
+                fee_rate: parseFloat(document.getElementById('pmcm-fee-rate').value || 0),
+                status: document.getElementById('pmcm-status').value
+            };
+            const res = await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (res.ok) {
+                loadPMContracts();
+                loadSummary();
+                alert('Management contract updated!');
+            }
+        }
+
+        async function linkPMCUnit(mcId) {
+            const uid = document.getElementById('pmcm-add-unit').value;
+            if (!uid) return;
+            await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}/units/${encodeURIComponent(uid)}`, { method: 'POST' });
+            await openManagePMCModal(mcId);
+            loadPMContracts();
+            loadSummary();
+        }
+
+        async function linkPMCBuilding(mcId) {
+            const bid = document.getElementById('pmcm-add-building').value;
+            if (!bid) return;
+            await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}/buildings/${encodeURIComponent(bid)}/units`, { method: 'POST' });
+            await openManagePMCModal(mcId);
+            loadPMContracts();
+            loadSummary();
+        }
+
+        async function unlinkPMCUnit(mcId, uid) {
+            await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}/units/${encodeURIComponent(uid)}`, { method: 'DELETE' });
+            await openManagePMCModal(mcId);
+            loadPMContracts();
+            loadSummary();
         }
 
         function filterPMContracts() {
@@ -2608,6 +2867,11 @@
         function openPayoutModal(distId) {
             document.getElementById('payout-dist-id').value = distId;
             document.getElementById('payout-ref').value = `TRF-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${distId.slice(-4)}`;
+            const d = (distributionsData || []).find(x => x.distribution_id === distId);
+            if (d) {
+                if (document.getElementById('payout-bank')) document.getElementById('payout-bank').value = d.bank_name || '';
+                if (document.getElementById('payout-iban')) document.getElementById('payout-iban').value = d.iban || '';
+            }
             openModal('modal-payout');
         }
 

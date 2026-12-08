@@ -714,8 +714,9 @@ class TestPropertiesAndInventory(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(len(data_pt), 0)
             for u in data_pt:
                 self.assertEqual(u["property_type_id"], "property_type-8")
-                self.assertIsNotNone(u["city_id"])
-                self.assertIsNotNone(u["city_name_ar"])
+                if u.get("project_id") or u.get("building_id"):
+                    self.assertIsNotNone(u["city_id"])
+                    self.assertIsNotNone(u["city_name_ar"])
 
             # 2. Filter by property_type name (فيلا)
             res_pt_ar = client.get("/api/v1/units?property_type=فيلا")

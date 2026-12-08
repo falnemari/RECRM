@@ -1621,6 +1621,10 @@
                     <input type="text" id="up-file-name" placeholder="e.g. Title_Deed_Villa_104.pdf" required>
                 </div>
                 <div class="form-group">
+                    <label>📎 Binary File Attachment (PDF / Image / Office — Optional)</label>
+                    <input type="file" id="up-binary-file" onchange="if(this.files[0] && !document.getElementById('up-file-name').value){ document.getElementById('up-file-name').value = this.files[0].name; }">
+                </div>
+                <div class="form-group">
                     <label data-i18n="lbl_doc_type">Document Classification Type *</label>
                     <select id="up-doc-type" required>
                         <option value="DUE_DILIGENCE_REPORT">تقرير الفحص الفني والاستثماري (Due Diligence)</option>
@@ -2240,6 +2244,7 @@
                                     </button>
                                     <button type="button" class="btn-icon-action" onclick="printDocument('${d.document_id}')" title="${currentLang === 'ar' ? 'طباعة' : 'Print'}">🖨️</button>
                                     <button type="button" class="btn-icon-action" onclick="downloadDocument('${d.document_id}')" title="${currentLang === 'ar' ? 'تنزيل' : 'Download'}">⬇</button>
+                                    <button type="button" class="btn-icon-action" onclick="openNewVersionModal('${d.document_id}', '${d.file_name.replace(/'/g, "\'")}')" title="${currentLang === 'ar' ? 'رفع إصدار محدث' : 'Upload New Version'}">🔄</button>
                                     <button type="button" class="btn-icon-action" onclick="viewAuditLog('${d.document_id}', '${d.file_name.replace(/'/g, "\'")}')" title="${currentLang === 'ar' ? 'سجل الأمان' : 'Audit'}">🛡️</button>
                                     ${roleInfo.canEdit ? `<button type="button" class="btn-icon-action edit" onclick="openEditDocModal('${d.document_id}')" title="${currentLang === 'ar' ? 'تعديل بيانات المستند' : 'Edit'}">✏️</button>` : ''}
                                     ${d.status === 'ACTIVE' ? `<button type="button" class="btn-icon-action archive" onclick="archiveDoc('${d.document_id}')" title="${currentLang === 'ar' ? 'أرشفة' : 'Archive'}">📦</button>` : ''}
@@ -2377,6 +2382,7 @@
                                     </button>
                                     <button type="button" class="btn-table-icon" onclick="printDocument('${d.document_id}')" title="${currentLang === 'ar' ? 'طباعة المستند' : 'Print'}">🖨️</button>
                                     <button type="button" class="btn-table-icon" onclick="downloadDocument('${d.document_id}')" title="${currentLang === 'ar' ? 'تحميل / فتح الملف الأصلي' : 'Download'}">⬇</button>
+                                    <button type="button" class="btn-table-icon" onclick="openNewVersionModal('${d.document_id}', '${d.file_name.replace(/'/g, "\'")}')" title="${currentLang === 'ar' ? 'رفع إصدار محدث' : 'New Version'}">🔄</button>
                                     <button type="button" class="btn-table-icon" onclick="viewAuditLog('${d.document_id}', '${d.file_name.replace(/'/g, "\'")}')" title="${currentLang === 'ar' ? 'سجل الأمان والوصول' : 'Audit'}">🛡️</button>
                                     ${roleInfo.canEdit ? `<button type="button" class="btn-table-icon edit" onclick="openEditDocModal('${d.document_id}')" title="${currentLang === 'ar' ? 'تعديل بيانات المستند' : 'Edit'}">✏️</button>` : ''}
                                     ${d.status === 'ACTIVE' ? `<button type="button" class="btn-table-icon archive" onclick="archiveDoc('${d.document_id}')" title="${currentLang === 'ar' ? 'أرشفة' : 'Archive'}">📦</button>` : ''}
@@ -2397,7 +2403,7 @@
                 const json = await res.json();
                 const d = json.data;
                 loadSummary(); // Refresh access count
-                if (d.access_url && d.access_url.startsWith('/ui/')) {
+                if (d.access_url && (d.access_url.startsWith('/ui/') || d.access_url.startsWith('/api/v1/documents/'))) {
                     window.open(d.access_url, '_blank');
                 } else {
                     alert(`Secure Access URL generated!\n\n${d.access_url}\n\n(Signed token valid for 1 hour; Audit Log recorded)`);
@@ -2683,6 +2689,8 @@
 
         async function handleCreateDocument(e) {
             e.preventDefault();
+            const fileInput = document.getElementById('up-binary-file');
+            const chosenFile = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
             const payload = {
                 file_name: document.getElementById('up-file-name').value,
                 document_type_code: document.getElementById('up-doc-type').value,
@@ -2695,12 +2703,23 @@
             };
 
             try {
-                const res = await fetch(`${API_BASE}/api/v1/documents`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
+                let res;
+                if (chosenFile) {
+                    const fd = new FormData();
+                    fd.append('file', chosenFile);
+                    Object.entries(payload).forEach(([k, v]) => {
+                        if (v !== null && v !== undefined && v !== '') fd.append(k, v);
+                    });
+                    res = await fetch(`${API_BASE}/api/v1/documents`, { method: 'POST', body: fd });
+                } else {
+                    res = await fetch(`${API_BASE}/api/v1/documents`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                }
                 if (!res.ok) throw new Error('Document creation failed');
+                if (fileInput) fileInput.value = '';
                 closeModal('modal-upload');
                 loadDocuments();
                 loadSummary();
@@ -2708,6 +2727,33 @@
             } catch (err) {
                 alert("Upload error: " + err.message);
             }
+        }
+
+        async function openNewVersionModal(docId, currentFileName) {
+            const inp = document.createElement('input');
+            inp.type = 'file';
+            inp.onchange = async () => {
+                const f = inp.files && inp.files[0];
+                if (!f) return;
+                const notes = prompt(currentLang === 'ar' ? 'ملاحظات الإصدار الجديد (اختياري):' : 'Version notes (optional):', '') || '';
+                const fd = new FormData();
+                fd.append('file', f);
+                fd.append('file_name', f.name || currentFileName);
+                if (notes) fd.append('notes', notes);
+                try {
+                    const res = await fetch(`${API_BASE}/api/v1/documents/${encodeURIComponent(docId)}/versions`, {
+                        method: 'POST',
+                        body: fd
+                    });
+                    if (!res.ok) throw new Error('Version upload failed');
+                    loadDocuments();
+                    loadSummary();
+                    alert(currentLang === 'ar' ? 'تم رفع الإصدار المحدث بنجاح!' : 'New document version uploaded!');
+                } catch (err) {
+                    alert('Version error: ' + err.message);
+                }
+            };
+            inp.click();
         }
 
         // --- Official Company Licenses & Expiry Tracking ---

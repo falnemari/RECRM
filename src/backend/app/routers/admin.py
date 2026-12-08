@@ -6,15 +6,19 @@ from app.database import get_db, get_next_id
 from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta
 from app.schemas.admin import (
     BranchOut, BranchCreateIn, BranchUpdateIn,
-    PermissionOut, RoleOut, RoleCreateIn, RoleUpdateIn,
+    PermissionOut, PermissionCreateIn, PermissionUpdateIn,
+    ReferenceItemCreateIn, ReferenceItemUpdateIn,
+    RoleOut, RoleCreateIn, RoleUpdateIn,
     UserOut, UserCreateIn, UserUpdateIn, UserRoleBrief,
     DataScopeRule, UserScopeEvaluationOut,
     AuditLogOut, AdminSummaryOut,
     LoginEventOut, LoginEventCreateIn,
     OrganizationOut, OrganizationUpdateIn
 )
+from app.services.audit_service import AuditService
 
 router = APIRouter(prefix="/admin", tags=["Administration, Security & Governance"])
+rbac_alias_router = APIRouter(tags=["Administration, Security & Governance"])
 
 # -------------------------------------------------------------
 # Module categorization helper for permissions
@@ -103,25 +107,19 @@ async def log_audit_event(
     action: str,
     old_val: Optional[Any] = None,
     new_val: Optional[Any] = None,
-    ip: str = "127.0.0.1"
+    ip: Optional[str] = None
 ):
-    audit_id = await get_next_id(conn, "audit_logs", "audit_log")
-    try:
-        old_json = json.dumps(old_val, default=str) if old_val is not None else None
-    except Exception:
-        old_json = str(old_val) if old_val is not None else None
-    try:
-        new_json = json.dumps(new_val, default=str) if new_val is not None else None
-    except Exception:
-        new_json = str(new_val) if new_val is not None else None
-
-    await conn.execute("""
-        INSERT INTO audit_logs (
-            audit_log_id, organization_id, user_id, entity_type, entity_id, action,
-            old_value_json, new_value_json, ip_address, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, now())
-    """, audit_id, org_id, user_id, entity_type, str(entity_id) if entity_id else None,
-         action, old_json, new_json, ip)
+    await AuditService.record(
+        conn=conn,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        action=action,
+        user_id=user_id,
+        org_id=org_id,
+        old_val=old_val,
+        new_val=new_val,
+        ip_address=ip,
+    )
 
 
 async def verify_admin_access(conn: asyncpg.Connection, x_user_id: Optional[str]) -> None:
@@ -872,7 +870,11 @@ async def evaluate_user_scope_endpoint(user_id: str, conn: asyncpg.Connection = 
 @router.get("/audit-logs", response_model=CollectionEnvelope[AuditLogOut])
 async def list_audit_logs(
     entity_type: Optional[str] = None,
+    entity_id: Optional[str] = None,
+    user_id: Optional[str] = None,
     action: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
     conn: asyncpg.Connection = Depends(get_db)
@@ -883,13 +885,33 @@ async def list_audit_logs(
     p_idx = 1
 
     if entity_type:
-        conditions.append(f"al.entity_type = ${p_idx}")
+        conditions.append(f"UPPER(al.entity_type) = ${p_idx}")
         params.append(entity_type.upper())
         p_idx += 1
 
+    if entity_id:
+        conditions.append(f"al.entity_id = ${p_idx}")
+        params.append(entity_id.strip())
+        p_idx += 1
+
+    if user_id:
+        conditions.append(f"al.user_id = ${p_idx}")
+        params.append(user_id.strip())
+        p_idx += 1
+
     if action:
-        conditions.append(f"al.action = ${p_idx}")
+        conditions.append(f"UPPER(al.action) = ${p_idx}")
         params.append(action.upper())
+        p_idx += 1
+
+    if date_from:
+        conditions.append(f"al.created_at::date >= ${p_idx}::date")
+        params.append(date_from)
+        p_idx += 1
+
+    if date_to:
+        conditions.append(f"al.created_at::date <= ${p_idx}::date")
+        params.append(date_to)
         p_idx += 1
 
     where_clause = " AND ".join(conditions)
@@ -1034,6 +1056,7 @@ async def get_organization(conn: asyncpg.Connection = Depends(get_db)):
             pass
     return ResponseEnvelope(data=OrganizationOut(**data_dict), meta=BaseMeta())
 
+
 @router.put("/organization", response_model=ResponseEnvelope[OrganizationOut])
 async def update_organization(payload: OrganizationUpdateIn, conn: asyncpg.Connection = Depends(get_db)):
     org = await conn.fetchrow("""
@@ -1091,5 +1114,323 @@ async def update_organization(payload: OrganizationUpdateIn, conn: asyncpg.Conne
         except Exception:
             pass
     return ResponseEnvelope(data=OrganizationOut(**data_dict), meta=BaseMeta())
+
+
+# =============================================================
+# 9. API.md Granular RBAC & Organization Sub-Routes
+# =============================================================
+@rbac_alias_router.get("/organizations", response_model=CollectionEnvelope[OrganizationOut])
+async def list_organizations_alias(conn: asyncpg.Connection = Depends(get_db)):
+    rows = await conn.fetch(
+        """
+        SELECT organization_id, organization_code, legal_name, trade_name, country_code,
+               timezone, currency_code, tax_number, cr_number, fal_license_number, fal_license_expiry,
+               balady_license_number, balady_license_expiry, civil_defense_license_number, civil_defense_expiry,
+               national_address, city, metadata, status, created_at, updated_at
+        FROM organizations ORDER BY created_at ASC
+        """
+    )
+    items = []
+    for r in rows:
+        d = dict(r)
+        if isinstance(d.get("metadata"), str):
+            try:
+                d["metadata"] = json.loads(d["metadata"])
+            except Exception:
+                pass
+        items.append(OrganizationOut(**d))
+    return CollectionEnvelope(data=items, meta=CollectionMeta(page=1, page_size=len(items), total=len(items)))
+
+
+@rbac_alias_router.get("/organizations/{org_id}", response_model=ResponseEnvelope[OrganizationOut])
+async def get_organization_by_id_alias(org_id: str, conn: asyncpg.Connection = Depends(get_db)):
+    row = await conn.fetchrow(
+        """
+        SELECT organization_id, organization_code, legal_name, trade_name, country_code,
+               timezone, currency_code, tax_number, cr_number, fal_license_number, fal_license_expiry,
+               balady_license_number, balady_license_expiry, civil_defense_license_number, civil_defense_expiry,
+               national_address, city, metadata, status, created_at, updated_at
+        FROM organizations WHERE organization_id = $1
+        """,
+        org_id,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    d = dict(row)
+    if isinstance(d.get("metadata"), str):
+        try:
+            d["metadata"] = json.loads(d["metadata"])
+        except Exception:
+            pass
+    return ResponseEnvelope(data=OrganizationOut(**d), meta=BaseMeta())
+
+
+@router.post("/permissions", response_model=ResponseEnvelope[PermissionOut], status_code=status.HTTP_201_CREATED)
+@rbac_alias_router.post("/permissions", response_model=ResponseEnvelope[PermissionOut], status_code=status.HTTP_201_CREATED)
+async def create_permission(
+    payload: PermissionCreateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_admin_access(conn, x_user_id)
+    code = payload.code.strip().upper()
+    dup = await conn.fetchval("SELECT permission_id FROM permissions WHERE UPPER(code) = $1", code)
+    if dup:
+        raise HTTPException(status_code=409, detail=f"Permission code '{code}' already exists.")
+    perm_id = await get_next_id(conn, "permissions", "permission")
+    await conn.execute(
+        "INSERT INTO permissions (permission_id, code, name) VALUES ($1, $2, $3)",
+        perm_id, code, payload.name.strip()
+    )
+    await AuditService.record(conn, "PERMISSION", perm_id, "CREATE", user_id=x_user_id, new_val={"code": code, "name": payload.name})
+    mod = PERMISSION_MODULE_MAP.get(code, "General Operations")
+    return ResponseEnvelope(data=PermissionOut(permission_id=perm_id, code=code, name=payload.name.strip(), module=mod), meta=BaseMeta())
+
+
+@rbac_alias_router.get("/permissions", response_model=CollectionEnvelope[PermissionOut])
+async def list_permissions_alias(conn: asyncpg.Connection = Depends(get_db)):
+    return await list_permissions(conn)
+
+
+@router.patch("/permissions/{permission_id}", response_model=ResponseEnvelope[PermissionOut])
+@rbac_alias_router.patch("/permissions/{permission_id}", response_model=ResponseEnvelope[PermissionOut])
+async def update_permission(
+    permission_id: str,
+    payload: PermissionUpdateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_admin_access(conn, x_user_id)
+    cur = await conn.fetchrow("SELECT * FROM permissions WHERE permission_id = $1", permission_id)
+    if not cur:
+        raise HTTPException(status_code=404, detail="Permission not found")
+    new_code = payload.code.strip().upper() if payload.code else cur["code"]
+    new_name = payload.name.strip() if payload.name else cur["name"]
+    if new_code != cur["code"]:
+        dup = await conn.fetchval("SELECT permission_id FROM permissions WHERE UPPER(code) = $1 AND permission_id != $2", new_code, permission_id)
+        if dup:
+            raise HTTPException(status_code=409, detail=f"Permission code '{new_code}' already exists.")
+    await conn.execute("UPDATE permissions SET code = $1, name = $2 WHERE permission_id = $3", new_code, new_name, permission_id)
+    await AuditService.record(conn, "PERMISSION", permission_id, "UPDATE", user_id=x_user_id, old_val=dict(cur), new_val={"code": new_code, "name": new_name})
+    mod = PERMISSION_MODULE_MAP.get(new_code, "General Operations")
+    return ResponseEnvelope(data=PermissionOut(permission_id=permission_id, code=new_code, name=new_name, module=mod), meta=BaseMeta())
+
+
+@router.post("/users/{user_id}/roles/{role_id}", response_model=ResponseEnvelope[Dict[str, Any]], status_code=status.HTTP_201_CREATED)
+@rbac_alias_router.post("/users/{user_id}/roles/{role_id}", response_model=ResponseEnvelope[Dict[str, Any]], status_code=status.HTTP_201_CREATED)
+async def assign_role_to_user(
+    user_id: str,
+    role_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_admin_access(conn, x_user_id)
+    u = await conn.fetchrow("SELECT user_id FROM users WHERE user_id = $1", user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="User not found")
+    r = await conn.fetchrow("SELECT role_id, role_code FROM roles WHERE role_id = $1", role_id)
+    if not r:
+        raise HTTPException(status_code=404, detail="Role not found")
+    await conn.execute("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", user_id, role_id)
+    await AuditService.record(conn, "USER_ROLE", f"{user_id}:{role_id}", "ASSIGN", user_id=x_user_id, new_val={"user_id": user_id, "role_id": role_id, "role_code": r["role_code"]})
+    return ResponseEnvelope(data={"user_id": user_id, "role_id": role_id, "assigned": True}, meta=BaseMeta())
+
+
+@router.delete("/users/{user_id}/roles/{role_id}", response_model=ResponseEnvelope[Dict[str, Any]])
+@rbac_alias_router.delete("/users/{user_id}/roles/{role_id}", response_model=ResponseEnvelope[Dict[str, Any]])
+async def remove_role_from_user(
+    user_id: str,
+    role_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_admin_access(conn, x_user_id)
+    await conn.execute("DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2", user_id, role_id)
+    await AuditService.record(conn, "USER_ROLE", f"{user_id}:{role_id}", "REVOKE", user_id=x_user_id, old_val={"user_id": user_id, "role_id": role_id})
+    return ResponseEnvelope(data={"user_id": user_id, "role_id": role_id, "removed": True}, meta=BaseMeta())
+
+
+@router.post("/roles/{role_id}/permissions/{permission_id}", response_model=ResponseEnvelope[Dict[str, Any]], status_code=status.HTTP_201_CREATED)
+@rbac_alias_router.post("/roles/{role_id}/permissions/{permission_id}", response_model=ResponseEnvelope[Dict[str, Any]], status_code=status.HTTP_201_CREATED)
+async def grant_permission_to_role(
+    role_id: str,
+    permission_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_admin_access(conn, x_user_id)
+    r = await conn.fetchrow("SELECT role_id FROM roles WHERE role_id = $1", role_id)
+    if not r:
+        raise HTTPException(status_code=404, detail="Role not found")
+    p = await conn.fetchrow("SELECT permission_id, code FROM permissions WHERE permission_id = $1", permission_id)
+    if not p:
+        raise HTTPException(status_code=404, detail="Permission not found")
+    await conn.execute("INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", role_id, permission_id)
+    await AuditService.record(conn, "ROLE_PERMISSION", f"{role_id}:{permission_id}", "GRANT", user_id=x_user_id, new_val={"role_id": role_id, "permission_id": permission_id, "code": p["code"]})
+    return ResponseEnvelope(data={"role_id": role_id, "permission_id": permission_id, "granted": True}, meta=BaseMeta())
+
+
+@router.delete("/roles/{role_id}/permissions/{permission_id}", response_model=ResponseEnvelope[Dict[str, Any]])
+@rbac_alias_router.delete("/roles/{role_id}/permissions/{permission_id}", response_model=ResponseEnvelope[Dict[str, Any]])
+async def revoke_permission_from_role(
+    role_id: str,
+    permission_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_admin_access(conn, x_user_id)
+    await conn.execute("DELETE FROM role_permissions WHERE role_id = $1 AND permission_id = $2", role_id, permission_id)
+    await AuditService.record(conn, "ROLE_PERMISSION", f"{role_id}:{permission_id}", "REVOKE", user_id=x_user_id, old_val={"role_id": role_id, "permission_id": permission_id})
+    return ResponseEnvelope(data={"role_id": role_id, "permission_id": permission_id, "revoked": True}, meta=BaseMeta())
+
+
+# =============================================================
+# 10. Reference Data Catalogs Administration (6 Core Catalogs)
+# =============================================================
+REFERENCE_CATALOG_META = {
+    "cities": {"table": "cities", "pk": "city_id", "prefix": "city"},
+    "property-types": {"table": "property_types", "pk": "property_type_id", "prefix": "property_type"},
+    "property_types": {"table": "property_types", "pk": "property_type_id", "prefix": "property_type"},
+    "lead-sources": {"table": "lead_sources", "pk": "lead_source_id", "prefix": "lead_source"},
+    "lead_sources": {"table": "lead_sources", "pk": "lead_source_id", "prefix": "lead_source"},
+    "loss-reasons": {"table": "loss_reasons", "pk": "loss_reason_id", "prefix": "loss_reason"},
+    "loss_reasons": {"table": "loss_reasons", "pk": "loss_reason_id", "prefix": "loss_reason"},
+    "activity-types": {"table": "activity_types", "pk": "activity_type_id", "prefix": "activity_type"},
+    "activity_types": {"table": "activity_types", "pk": "activity_type_id", "prefix": "activity_type"},
+    "document-types": {"table": "document_types", "pk": "document_type_id", "prefix": "document_type"},
+    "document_types": {"table": "document_types", "pk": "document_type_id", "prefix": "document_type"},
+}
+
+
+@router.get("/reference/{catalog}", response_model=CollectionEnvelope[Dict[str, Any]])
+async def list_admin_reference_catalog(
+    catalog: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_admin_access(conn, x_user_id)
+    meta = REFERENCE_CATALOG_META.get(catalog.lower())
+    if not meta:
+        raise HTTPException(status_code=404, detail=f"Unsupported reference catalog '{catalog}'")
+    tbl = meta["table"]
+    pk = meta["pk"]
+    rows = await conn.fetch(f"SELECT * FROM {tbl} ORDER BY {pk}")
+    data = [dict(r) for r in rows]
+    return CollectionEnvelope(data=data, meta=CollectionMeta(page=1, page_size=len(data), total=len(data)))
+
+
+@router.post("/reference/{catalog}", response_model=ResponseEnvelope[Dict[str, Any]], status_code=status.HTTP_201_CREATED)
+async def create_admin_reference_item(
+    catalog: str,
+    payload: ReferenceItemCreateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_admin_access(conn, x_user_id)
+    meta = REFERENCE_CATALOG_META.get(catalog.lower())
+    if not meta:
+        raise HTTPException(status_code=404, detail=f"Unsupported reference catalog '{catalog}'")
+    tbl = meta["table"]
+    pk = meta["pk"]
+    item_id = await get_next_id(conn, tbl, meta["prefix"])
+
+    if tbl == "cities":
+        if not payload.name_ar or not payload.name_en:
+            raise HTTPException(status_code=400, detail="name_ar and name_en are required for cities.")
+        await conn.execute(
+            "INSERT INTO cities (city_id, country_code, region_name, name_ar, name_en, status) VALUES ($1, $2, $3, $4, $5, $6)",
+            item_id, (payload.country_code or "SA").upper()[:2], payload.region_name,
+            payload.name_ar.strip(), payload.name_en.strip(), (payload.status or "ACTIVE").upper()
+        )
+    elif tbl == "property_types":
+        if not payload.code or not payload.name_ar or not payload.name_en:
+            raise HTTPException(status_code=400, detail="code, name_ar, and name_en are required for property_types.")
+        code = payload.code.strip().upper()
+        dup = await conn.fetchval("SELECT 1 FROM property_types WHERE UPPER(code) = $1", code)
+        if dup:
+            raise HTTPException(status_code=409, detail=f"Property type code '{code}' already exists.")
+        await conn.execute(
+            "INSERT INTO property_types (property_type_id, code, name_ar, name_en, category) VALUES ($1, $2, $3, $4, $5)",
+            item_id, code, payload.name_ar.strip(), payload.name_en.strip(), (payload.category or "RESIDENTIAL").upper()
+        )
+    elif tbl == "lead_sources":
+        if not payload.code or not payload.name:
+            raise HTTPException(status_code=400, detail="code and name are required for lead_sources.")
+        code = payload.code.strip().upper()
+        dup = await conn.fetchval("SELECT 1 FROM lead_sources WHERE UPPER(code) = $1", code)
+        if dup:
+            raise HTTPException(status_code=409, detail=f"Lead source code '{code}' already exists.")
+        await conn.execute(
+            "INSERT INTO lead_sources (lead_source_id, code, name, channel) VALUES ($1, $2, $3, $4)",
+            item_id, code, payload.name.strip(), (payload.channel or "DIGITAL").upper()
+        )
+    elif tbl in ("loss_reasons", "activity_types"):
+        if not payload.code or not payload.name:
+            raise HTTPException(status_code=400, detail=f"code and name are required for {tbl}.")
+        code = payload.code.strip().upper()
+        dup = await conn.fetchval(f"SELECT 1 FROM {tbl} WHERE UPPER(code) = $1", code)
+        if dup:
+            raise HTTPException(status_code=409, detail=f"Code '{code}' already exists in {tbl}.")
+        await conn.execute(
+            f"INSERT INTO {tbl} ({pk}, code, name) VALUES ($1, $2, $3)",
+            item_id, code, payload.name.strip()
+        )
+    elif tbl == "document_types":
+        if not payload.code or not payload.name:
+            raise HTTPException(status_code=400, detail="code and name are required for document_types.")
+        code = payload.code.strip().upper()
+        dup = await conn.fetchval("SELECT 1 FROM document_types WHERE UPPER(code) = $1", code)
+        if dup:
+            raise HTTPException(status_code=409, detail=f"Document type code '{code}' already exists.")
+        await conn.execute(
+            "INSERT INTO document_types (document_type_id, code, name, expiry_required) VALUES ($1, $2, $3, $4)",
+            item_id, code, payload.name.strip(), bool(payload.expiry_required)
+        )
+
+    row = await conn.fetchrow(f"SELECT * FROM {tbl} WHERE {pk} = $1", item_id)
+    await AuditService.record(conn, tbl.upper(), item_id, "CREATE", user_id=x_user_id, new_val=dict(row))
+    return ResponseEnvelope(data=dict(row), meta=BaseMeta())
+
+
+@router.patch("/reference/{catalog}/{item_id}", response_model=ResponseEnvelope[Dict[str, Any]])
+async def update_admin_reference_item(
+    catalog: str,
+    item_id: str,
+    payload: ReferenceItemUpdateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_admin_access(conn, x_user_id)
+    meta = REFERENCE_CATALOG_META.get(catalog.lower())
+    if not meta:
+        raise HTTPException(status_code=404, detail=f"Unsupported reference catalog '{catalog}'")
+    tbl = meta["table"]
+    pk = meta["pk"]
+    cur = await conn.fetchrow(f"SELECT * FROM {tbl} WHERE {pk} = $1", item_id)
+    if not cur:
+        raise HTTPException(status_code=404, detail="Reference item not found")
+
+    allowed_cols = set(cur.keys()) - {pk}
+    updates = []
+    params = []
+    p_idx = 1
+    for col, val in payload.model_dump(exclude_unset=True).items():
+        if col in allowed_cols and val is not None:
+            if col in ("code", "status", "category", "channel", "country_code") and isinstance(val, str):
+                val = val.strip().upper()
+            elif isinstance(val, str):
+                val = val.strip()
+            updates.append(f"{col} = ${p_idx}")
+            params.append(val)
+            p_idx += 1
+
+    if updates:
+        params.append(item_id)
+        await conn.execute(f"UPDATE {tbl} SET {', '.join(updates)} WHERE {pk} = ${p_idx}", *params)
+
+    updated = await conn.fetchrow(f"SELECT * FROM {tbl} WHERE {pk} = $1", item_id)
+    await AuditService.record(conn, tbl.upper(), item_id, "UPDATE", user_id=x_user_id, old_val=dict(cur), new_val=dict(updated))
+    return ResponseEnvelope(data=dict(updated), meta=BaseMeta())
+
 
 

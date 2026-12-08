@@ -1,451 +1,113 @@
-# وثيقة الحالة الراهنة للنظام والهيكلية المعمارية (PROJECT STATE)
-### منصة مكتب معاذ خضر النمري للخدمات وإدارة الأملاك العقارية (RECRM)
-**تاريخ التحديث الأخير:** 15 نوفمبر 2026م  
-**إعداد:** مهندس البرمجيات الأول ورئيس المعماريين (Senior Full-Stack Architect)  
-**حالة النظام:** تشغيلي، عالي الاستقرار، ومتحقق منه بالكامل (Operational, High Stability & Fully Validated)  
-**مؤشر جودة الاختبارات:** كافة الاختبارات الآلية التراكمية (**288/288 اختباراً**) ناجحة بنسبة **100%** عبر 42 ملف اختبار بزمن قياسي (16.75 ثانية).
+# PROJECT_STATE.md — Master Architecture State & Completed Execution Record
+
+**Platform:** Real Estate CRM & Property Management Platform (`RECRM`)  
+**Last Updated:** 2026-12-07  
+**Mode:** Full-Stack Implementation Completed & Verified (`301 passed` on `redb`)  
+**Specification Baseline:** `Docs/REQUIREMENTS.md`, `Docs/ARCHITECTURE.md`, `Docs/DATABASE.md` (47-table baseline + 8 workflow/finance extensions = 55 tables), `Docs/API.md`, `Docs/UI.md`, and `AGENTS.md`
 
 ---
 
-## 1. الملخص التنفيذي (Executive Summary)
+## 1. Current Architecture Summary
 
-تم بناء وتطوير منصة **RECRM** كحل رقمي متكامل ومخصص لمكاتب وشركات الوساطة العقارية، إدارة الأملاك والمرافق، والاستثمار العقاري في المملكة العربية السعودية. يُحقق النظام التحول الرقمي الكامل والأتمتة الشاملة للعمليات التشغيلية اليومية، بدءاً من استقطاب وتأهيل العملاء المحتملين (Leads)، وإدارة مسارات الصفقات والعروض والمخزون، مروراً بإدارة عقود الإيجار والتحصيل وتذاكر الصيانة وتوزيع عوائد الملاك، وحتى التسويق الرقمي وإدارة الحملات وعزو التحويلات، مع الامتثال الصارم للأنظمة العقارية والضريبية الصادرة عن **الهيئة العامة للعقار (REGA - رخصة فال)**، **شبكة إيجار الوطنية**، **الهيئة السعودية للمقيّمين المعتمدين (تقييم)**، و**هيئة الزكاة والضريبة والجمارك (ZATCA)**.
+### 1.1 Technology Stack
+- **Backend Runtime & Framework:** Python 3.12 / 3.14, FastAPI (`>=0.115`), Uvicorn ASGI server, Pydantic v2 (`>=2.8`), `pydantic-settings`.
+- **Database & Driver:** PostgreSQL 16+ accessed directly via parameterized SQL over an asynchronous `asyncpg` connection pool (`min_size=2`, `max_size=20`, `command_timeout=60`), with `@retry_on_deadlock` retry protection and per-request `app.current_user_id` session context propagation.
+- **Frontend Stack:** Zero-build, modular Vanilla JavaScript (ES6+), semantic HTML5, and CSS3 served statically at `/ui` by FastAPI (`StaticFiles`). Bilingual Arabic (`RTL`) / English (`LTR`) UI with locally bundled `Cairo` and `Tajawal` fonts (`src/ui/fonts/`), global cross-entity search omnibar, unified operational alert bell, 10-domain report & CSV hub, and `<768px` responsive mobile layout rules.
+- **Automated Testing:** `pytest` + `pytest-asyncio` + FastAPI `TestClient` (**49 test files, 301 passing test cases, 0 failures**).
 
-تم حتى الآن إنجاز ما يزيد عن **60%** من النواة الصلبة للنظام (Core Engine, Business Rules, DB Architecture, Dynamic Workflows, Financial & Real Estate Calculations, Document Templates, UI Gateways)، ونعمل حالياً على استكمال الـ **40% المتبقية** التي تركز على التوسعات التكاملية (Integrations & APIs)، وبوابات الربط الخارجي، وأتمتة الإشعارات وقنوات التواصل، وأدوات الخدمة الذاتية.
-
----
-
-### أ. مسار الوساطة العقارية (Real Estate Brokerage Pathway)
-
-ينقسم مسار الوساطة العقارية إلى ثلاثة مسارات فرعية رئيسية حسب الغرض التعاقدي والاستثماري للعميل (`BUY` أو `RENT` أو `INVEST`):
-
-1. **الوساطة في البيع والشراء (Sales & Acquisition Pipeline):**
-   - **التقاط وتدقيق الطلبات (Intake & Deduplication):** كشف وتفادي تكرار العملاء آلياً بالاعتماد على رقم الجوال السعودي المنمذج (`+9665...`)، البريد الإلكتروني، ورقم الهوية الوطنية/الإقامة.
-   - **اتفاقية مستوى الخدمة الأولية (First-Contact SLA Engine):** تشغيل مؤقت زمني صارم مدته 30 دقيقة للاتصال الأولي والتأهيل، مع تصعيد تلقائي متعدد المستويات لمدير مبيعات الفرع عبر عامل فحص خلفي (`sla_escalation_worker`).
-   - **مسار البيع السريع والعصري (Streamlined Sales Pipeline):** مسار مبيعات محسن وعصري يرفع كفاءة سرعة الاستجابة (Speed-to-Lead) عبر تقليص الخطوات البيروقراطية ونقل العميل بسلاسة من التأهيل إلى ترشيح العقارات ثم المعاينة فالعرض المالي.
-   - **المطابقة الذكية للمخزون (Weighted Matching & Lead Specifications):** خوارزمية ترجيحية تقيس مدى ملاءمة الوحدات العقارية لطلب المشتري استناداً للميزانية (30%)، الموقع والمدينة (25%)، المساحة والغرف والمواصفات المكانية (20%)، وحالة توفر العقار (15%)، مع إمكانية إدراج الطلبات غير المطابقة في قائمة الانتظار (Waitlist).
-   - **إدارة المعاينات والتقارير الميدانية (Viewing Operations):** جدولة الزيارات الميدانية، إصدار بطاقات المعاينة وتفويضات الدخول، تسجيل تقارير المعاينة مع دعم ربط أكثر من وحدة بالتقرير الواحد وتفريغ النتائج آلياً (مهتم، طلب تفاوض، طلب خيارات بديلة، إلغاء).
-   - **العروض السعرية والتفاوض وحوكمة الخصومات (Offers & Concession Governance):** تسجيل العروض السعرية الرسمية، ومقارنتها بسعر الطرح، مع فرض موافقة مدير مبيعات الفرع تلقائياً عند تجاوز الخصم نسبة 5%.
-   - **قفل الحجز والعربون الذري (Atomic Reservation & Earnest Money):** قفل الوحدة فور إيداع العربون عبر قفل قاعدة البيانات التزامني (`SELECT ... FOR UPDATE`) لمنع البيع المزدوج، مع تفعيل عداد 48 ساعة ذكي لتحرير الوحدة آلياً في حال عدم استكمال الدفعة أو التعاقد.
-   - **صياغة واعتماد عقود البيع (SPA Contracts):** دورة مراجعة قانونية واعتماد داخلي، جدولة الدفعات والأقساط، واحتساب الضرائب والرسوم العقارية السعودية (ضريبة التصرفات العقارية 5% RETT مع تطبيق الإعفاء للمسكن الأول، سعي الوساطة 2.5%، وضريبة القيمة المضافة 15% VAT).
-   - **محرك صرف عمولات الوسطاء (Commission Engine):** احتساب حصص الوسطاء بدقة وفق ملف التعويض المعتمد (نسبة من صافي الوعاء بعد استبعاد الضرائب والرسوم الحكومية، أو مبالغ مقطوعة) وإصدار سندات الصرف للمحاسبة.
-
-2. **الوساطة في التأجير السكني والتجاري (Leasing Brokerage Pipeline):**
-   - فرز وتوجيه طلبات الاستئجار وفق متطلبات شبكة "إيجار" الوطنية.
-   - معاينة الوحدات المؤجرة، التفاوض على فترات السماح والشروط الخاصة (Special Conditions & Grace Periods).
-   - صياغة وتوثيق عقد إيجار الإلكتروني، وجدولة الدفعات والأقساط (شهرية، ربع سنوية، نصف سنوية، سنوية) مع تحديد مدد السداد ومبالغ التأمين المستردة (Security Deposit).
-   - إصدار فواتير سعي الوساطة الإيجارية ورسوم التوثيق ومتابعة سدادها.
-
-3. **الوساطة في الاستثمار والفرص الرأسمالية (Investment & Due Diligence Pipeline):**
-   - إجراء دراسات الجدوى والتحليل المالي المتقدم: العائد الإجمالي (Gross Yield)، العائد الصافي (Net Yield)، معدل الرسملة (Cap Rate)، العائد على النقد المستثمر (Cash-on-Cash Return)، وصافي دخل التشغيل (NOI).
-   - الفحص الفني والمعاينة الاستثمارية، حصر العيوب الفنية وتقدير تكاليف الصيانة الرأسمالية (CapEx Technical Defect Discounts) وخصمها من العرض الاستثماري المستهدف.
-   - توليد تقارير الفحص النافي للجهالة (Due Diligence Reports - DDR) ونماذج التقييم العقاري المعتمدة وفق معايير الهيئة السعودية للمقيّمين المعتمدين (تقييم - Taqeem).
-
----
-
-### ب. مسار إدارة الأملاك والمرافق (Property & Facility Management Pathway)
-
-مسار عملياتي متكامل يدير العلاقة طويلة المدى مع مُلّاك العقارات والمستأجرين والمقاولين:
-
-1. **عقود إدارة الأملاك مع المُلّاك (Management Contracts):**
-   - توثيق عقود إدارة الأملاك المبرمة مع الملاك والمطورين، وتحديد نسب وأتعاب الإدارة الثابتة أو المئوية.
-   - ربط الأصول والعمائر والوحدات المدارة بالعقود (`managed_units`) ومتابعة تواريخ السريان والتجديد.
-2. **إدارة عقود الإيجار والتحصيل المالي (Tenancies & Rent Collections):**
-   - سجل شامل وتفصيلي للمستأجرين وعقود الإيجار الجارية والمنتهية.
-   - مفكرة وجدول التحصيل المالي الدوري للأقساط الإيجارية، وإصدار سندات القبض الآلية، وإشعارات الاستحقاق والسداد.
-   - ربط عمليات سداد الإيجار في إدارة الأملاك بإنجاز المهام المالية والتشغيلية للصفقات ذات الصلة.
-3. **التشغيل والصيانة والمقاولين (Maintenance & Work Orders):**
-   - استقبال وتوثيق تذاكر الصيانة (Maintenance Tickets) وتصنيف الأولويات ونوع العطل والتكلفة التقديرية.
-   - إصدار أوامر العمل الميدانية (Work Orders) وإسنادها للمقاولين والموردين المعتمدين (Vendors) مع احتساب ضريبة القيمة المضافة.
-   - دورة اعتماد وإغلاق أوامر العمل، تسليم الإصلاحات، وتحديث السجل الفني للأصل العقاري.
-4. **محرك احتساب وتوزيع عوائد الملاك (Owner Yield Distributions):**
-   - محرك محاسبي مخصص لاحتساب صافي الدخل المحصل لكل أصل وعقار بعد خصم مصاريف التشغيل وفواتير الصيانة ورسوم إدارة الأملاك.
-   - مسار إجرائي لاعتماد كشف الحساب وتوثيق صرف وتوزيع الأرباح الدورية للملاك مع توليد كشف حساب تفصيلي رسمي (Owner Statement HTML/Print).
-
----
-
-### ج. مسار التسويق والحملات الإعلانية والعروض (Marketing, Campaigns & Listings Pathway)
-
-مسار تسويقي استراتيجي لربط المبيعات بالحملات الرقمية وقياس كفاءة الصرف الإعلاني:
-
-1. **إدارة الحملات التسويقية (Campaigns Management):**
-   - إنشاء وإدارة ومتابعة الحملات الترويجية عبر القنوات الرقمية ومنصات التواصل (Meta, Google Ads, TikTok, Snapchat, Aqar).
-   - توثيق الميزانيات المعتمدة، تواريخ الإطلاق والانتهاء، والمحتوى الإعلاني والرسائل الترويجية.
-2. **عزو وتحليل أداء القنوات التسويقية (Lead Attribution & Analytics):**
-   - توليد روابط التتبع الرقمية الموسومة بمعايير UTM (`utm_source`, `utm_campaign`, `utm_medium`).
-   - ربط العملاء المحتملين تلقائياً بالحملات والمصادر التسويقية المسببة لها (`campaign_leads`).
-   - احتساب التكلفة الفعلية للاكتساب لكل عميل محتمل (Cost Per Lead - CPL)، ومعدلات التحويل إلى صفقات رابحة، ومؤشر العائد على الإنفاق الإعلاني (ROAS / Marketing ROI).
-3. **بوابة قوائم العقارات التسويقية (Listings Management & Syndication):**
-   - تجهيز بطاقات العرض التسويقي للوحدات المتاحة للبيع أو الإيجار (المواصفات، الأسعار، المميزات، والصور).
-   - إدارة حالات النشر (`DRAFT`، `PUBLISHED`، `PAUSED`، `EXPIRED`) تمهيداً للمزامنة البرمجية الخارجية مع البوابات العقارية الكبرى.
-
----
-
-### د. محرك الحوكمة والتحكم المشترك (Platform Governance Engine)
-
-العمود الفقري المشترك الذي يضمن انضباط العمليات المؤسسية عبر كافة المسارات:
-
-1. **محرك مسارات العمل الموجه بالبيانات (Metadata-Driven Workflow Engine):**
-   - تشغيل **102 قالب إجرائي** معتمد للمهام والأنشطة والاتصالات (`workflow_templates`).
-   - **هيكلة النتائج المثرية بقاعدة البيانات (`outcome_transitions`):** توثيق كافة نتائج وتفرعات المهام في قاعدة البيانات بصيغة JSONB مثرية تشمل المسميات ثنائية اللغة، الشروحات، الألوان، والحقول الإلزامية (`requires_fields`).
-   - **تقليص هائل للأكواد (Zero Duplication):** مولد الواجهات الديناميكي الموحد `renderDynamicTaskOutcomes` في صفحة المهام يعالج كافة التفرعات تلقائياً.
-   - **أدلة إجرائية موحدة (SOP):** ربط المهام التشغيلية بـ **66 دليلاً إجرائياً تفصيلياً** (`workflow_sop_guidance`) يقدم للوسيط إرشادات الخطوة بالخطوة ومقترحات الملاحظات الفورية داخل المودال.
-2. **نظام المحادثات الداخلية وتنبيهات المهام (Internal Task Pings & Threads):**
-   - قنوات نقاش وسلاسل رسائل داخلية (Threaded Discussions) مرتبطة بكل صفقة ومهمة لربط الوسطاء، مدراء الفروع، الإدارة المالية، والمدير العام.
-   - نظام النسخ التلقائي (CC Routing) لرؤساء الأقسام، مع مؤشرات القراءة والأرشفة الموثقة.
-3. **الحوكمة المشروطة لإلغاء الصفقات (Gated Deal & Task Cancellation):**
-   - حظر الإلغاء التعسفي لأي صفقة أو مهمة ترتبت عليها التزامات مالية أو عربون مدفوع أو وحدات محجوزة، مع التوليد التلقائي لمهام التسوية المالية وفك حجز العقار كشرط مسبق لقبول الإلغاء.
-4. **خاصية الفتح الذكي والتراجع (Smart Reopen & Task Rollback):**
-   - إمكانية التراجع عن إنجاز المهمة وإلغاء أو تجميد المهام والأنشطة التي تولدت بالخطأ بناءً عليها لضمان سلامة مسار العمل.
-5. **التحكم بالوصول وتعدد الفروع (RBAC & Multi-Branch Scoping):**
-   - عزل صارم للبيانات بين الفروع؛ حصر صلاحيات الوسيط على مهامه وصفقاته، وصلاحيات مدير الفرع على فريقه وفرعه، مع منح المدير العام والرقابة رؤية شاملة للمنظمة بالكامل.
-
----
-
-## 2. هيكلية المشروع (Project Architecture & Tree)
-
-المشروع مبني بهيكلية أحادية نمطية نظيفة (Modular Monolith) تفصل بدقة بين طبقة العرض المستقلة الخفيفة، طبقة منطق الأعمال والواجهات البرمجية، وطبقة البيانات العلائقية الصارمة:
-
+### 1.2 Folder & Module Conventions
 ```text
 RECRM/
-├── .env                                  # إعدادات الاتصال بقاعدة البيانات والبيئة المحلية
-├── .venv/                                # البيئة الافتراضية للغة بايثون (Python 3.12 / 3.14)
-├── README.md                             # الدليل الشامل والمختصر لتشغيل النظام
-├── PROMPTS_HISTORY.md                    # السجل التاريخي لطلبات ومراحل البناء
-├── PROJECT_STATE.md                      # هذا الملف (المرجع المعماري الأساسي لحالة النظام)
-│
+├── .env                              # Active runtime DB config (targets re_db; secrets excluded from VCS)
+├── AGENTS.md                         # Mandatory DB isolation & field runbook governance rules
+├── PROJECT_STATE.md                  # Master architecture state & completed vertical-slice record
+├── Docs/                             # Core SRS & baseline specs (REQUIREMENTS, ARCHITECTURE, DATABASE, API, UI)
+├── docs/                             # Detailed developer & code-review reference guides (00..17)
+├── scripts/
+│   ├── sync_test_database.py         # Clones re_db -> redb safely
+│   ├── migrate_composite_indexes.py  # Idempotent composite index & numeric precision migration (re_db + redb)
+│   └── backup_and_verify_dr.py       # PostgreSQL pg_dump schema & 55-table DR integrity verifier
 ├── src/
-│   ├── backend/                          # النواة الخلفية للنظام (FastAPI Engine)
-│   │   ├── requirements.txt              # اعتمادات ومكتبات بايثون
-│   │   ├── run.py                        # سكربت تشغيل خادم Uvicorn
+│   ├── backend/
+│   │   ├── run.py                    # Uvicorn launcher
 │   │   └── app/
-│   │       ├── main.py                   # نقطة الدخول، إعداد التطبيق، Middlewares، وربط 16 موجه
-│   │       ├── config.py                 # إدارة المتغيرات البيئية والتوصيل بقاعدة البيانات
-│   │       ├── database.py               # إدارة مجمع اتصالات asyncpg Connection Pool
-│   │       ├── routers/                  # موجهات الـ API (16 موجه برمجي)
-│   │       │   ├── admin.py              # المستخدمون، الأدوار، الصلاحيات، الفروع، وسجل الرقابة
-│   │       │   ├── auth.py               # التحقق من الجلسات وهويات المستخدمين
-│   │       │   ├── calculations.py       # الحسابات العقارية، الضرائب، وحساب العمولات
-│   │       │   ├── communications.py     # سجل الاتصالات، المهام، والأنشطة اليومية
-│   │       │   ├── customers.py          # ملفات العملاء 360 ومنع الازدواجية
-│   │       │   ├── documents.py          # مستودع الوثائق، القوالب، وسجل تدقيق الوصول
-│   │       │   ├── finance.py            # العقود، الدفعات، الفواتير، الحجوزات، والعمولات
-│   │       │   ├── investment.py         # دراسات الاستثمار، التقييم، والفحص النافي للجهالة
-│   │       │   ├── leads.py              # الطلبات، الفرز، التأهيل، والمطابقة المكانية
-│   │       │   ├── listings.py           # العروض وقوائم التسويق الخارجي
-│   │       │   ├── management.py         # إدارة الأملاك، عقود الإيجار، التذاكر، وأوامر العمل، وتوزيع العوائد
-│   │       │   ├── marketing.py          # الحملات الإعلانية وتتبع كلفة الاستحواذ وعزو العملاء
-│   │       │   ├── properties.py         # المشاريع، المباني، الوحدات، والتحديثات الميدانية
-│   │       │   ├── reference.py          # الجداول المرجعية (المدن، أنواع العقار، أسباب الخسارة)
-│   │       │   ├── reports.py            # لوحة المؤشرات، التقويم الزمني، ومفكرة التحصيل المالي
-│   │       │   └── sales.py              # مسار الصفقات، العروض، ولوحة كانبان التفاعلية
-│   │       ├── services/                 # خدمات منطق الأعمال والعمليات المعقدة
-│   │       │   ├── workflow_engine.py    # محرك آلة الحالة للمهام والتوليد التلقائي والتصعيد
-│   │       │   ├── calculation_service.py # المحرك الرياضي العقاري ومطابقة المخزون والضرائب
-│   │       │   └── document_templates.py # قوالب HTML/Print لـ 27 نوعاً من الوثائق الرسمية
-│   │       └── schemas/                  # نماذج التحقق وتدفق البيانات (Pydantic v2 Models)
-│   │           ├── admin.py, calculations.py, common.py, communications.py,
-│   │           ├── contracts.py, customers.py, documents.py, leads.py,
-│   │           ├── listings.py, management.py, marketing.py, properties.py,
-│   │           ├── reports.py, sales.py
-│   │
-│   └── ui/                               # واجهة المستخدم (Modern Zero-Build Frontend)
-│       ├── index.html                    # البوابة 1: لوحة التحكم والقيادة والمؤشرات الإدارية الحية
-│       ├── customers.html                # البوابة 2: ملف العميل الموحد (Customer 360) وتاريخ التفاعل
-│       ├── leads.html                    # البوابة 3: إدارة وتأهيل الطلبات الواردة والمطابقة
-│       ├── properties.html               # البوابة 4: المخزون العقاري (المشاريع والمباني والوحدات)
-│       ├── sales.html                    # البوابة 5: مسار الصفقات ولوحة كانبان التفاعلية
-│       ├── finance.html                  # البوابة 6: الإدارة المالية والعقود والسعي والضرائب
-│       ├── management.html               # البوابة 7: إدارة الأملاك والمرافق وتذاكر الصيانة وعوائد الملاك
-│       ├── tasks.html                    # البوابة 8: مركز المهام وسير العمل الإجرائي والمراسلات الداخلية
-│       ├── documents.html                # البوابة 9: الأرشيف الرقمي ومعاينة وطباعة الوثائق المعتمدة
-│       ├── campaigns.html                # البوابة 10: الحملات الإعلانية ومصادر التسويق والعزو الرقمي
-│       ├── listings.html                 # البوابة 11: قوائم ونوافذ العرض العقاري والتسويق الخارجي
-│       ├── admin.html                    # البوابة 12: إدارة المستخدمين والصلاحيات والفروع والحوكمة
-│       ├── common.js                     # المحرك المشترك (التنقل، الترجمة، المودالات، التنبيهات، وعارض النتائج)
-│       ├── user_session.js               # إدارة هوية المستخدم الحالية وحقن ترويسات X-User-ID
-│       ├── company_docs/                 # الوثائق الرسمية والتراخيص الحكومية للمكتب (سجل تجاري، رخصة فال، بلدية)
-│       └── fonts/                        # ملفات الخطوط العربية المدمجة محلياً (Cairo & Tajawal)
-│
-├── tests/                                # جناح الاختبارات التكاملي الشامل (288 اختباراً مؤتمتاً ناجحاً)
-│   ├── conftest.py                       # فيكستشرات التهيئة وصمام الأمان لعزل قاعدة بيانات الاختبارات
-│   ├── test_agenda_and_financial_schedules.py
-│   ├── test_agent_compensation_and_gov_fees.py
-│   ├── test_calculation_service.py
-│   ├── test_cancellation_workflows.py
-│   ├── test_concurrency_controls.py
-│   ├── test_customer_business_rules.py
-│   ├── test_documents_and_leads_permissions.py
-│   ├── test_dynamic_workflow_transitions.py
-│   ├── test_finance_dashboard.py
-│   ├── test_health_and_security.py
-│   ├── test_internal_task_pings.py
-│   ├── test_investment_due_diligence_inspection.py
-│   ├── test_investment_workflow.py
-│   ├── test_lead_unit_specifications_and_spatial_rules.py
-│   ├── test_manager_scoping_leads.py
-│   ├── test_managerial_kpis.py
-│   ├── test_managerial_kpis_scoping.py
-│   ├── test_match_properties_outcomes_and_waitlist.py
-│   ├── test_offer_submit_concessions_and_approval.py
-│   ├── test_pages_database_fetch.py
-│   ├── test_properties_and_inventory.py
-│   ├── test_rbac_and_scoping.py
-│   ├── test_rent_prepare_tenancy_ejar_and_installments.py
-│   ├── test_rental_workflow.py
-│   ├── test_saudi_fees_and_invoices.py
-│   ├── test_situation_and_unblock.py
-│   ├── test_smart_reopen.py
-│   ├── test_sop_guidance.py
-│   ├── test_stage2_operations.py
-│   ├── test_streamlined_sales_pipeline.py
-│   ├── test_task_parent_resolution_and_no_duplicate_updates.py
-│   ├── test_task_row_selection_and_insertion.py
-│   ├── test_unit_matching_inquiry.py
-│   ├── test_users_permissions_and_scoping.py
-│   ├── test_viewing_schedule_reschedule_outcomes.py
-│   ├── test_viewings_and_history.py
-│   ├── test_workflow_catalog_alignment.py
-│   ├── test_workflow_documents_and_decision_support.py
-│   ├── test_workflow_stage1.py
-│   ├── test_workflow_stage2.py
-│   ├── test_workflow_stage3.py
-│   └── test_workflow_stages_e_f_g.py
-│
-├── scripts/                              # أدوات الترحيل، التحديث، ومزامنة قواعد البيانات
-│   ├── inspect_schema.py                 # فحص بنية الجداول ومفاتيح الربط
-│   ├── reset_database.py                 # إعادة بناء وتهيئة قاعدة البيانات
-│   ├── switch_db.py                      # التبديل بين قواعد البيانات
-│   ├── sync_sequences.py                 # إعادة مزامنة مؤشرات التسلسل الرقمي
-│   ├── sync_test_database.py             # مزامنة قاعدة اختبارات redb مع re_db
-│   ├── enrich_workflow_outcome_metadata.py # إثراء بيانات نتائج مسارات العمل
-│   ├── apply_sales_pipeline_streamline.py # تطبيق مسار البيع السريع
-│   ├── apply_rent_invest_streamline.py   # تطبيق مسارات الإيجار والاستثمار المحدثة
-│   ├── migrate_tenancy_terms_and_ejar.py # ترحيل حقول شبكة إيجار والأقساط
-│   └── seed_document_types_and_reports.py # تغذية أنواع المستندات والتقارير
-│
-├── docs/                                 # التوثيق الفني المعماري للمشروع (18 وثيقة مرجعية من 00 إلى 17)
-└── Docs/                                 # المخططات الهندسية وأدلة مسارات العمل ومصفوفات المخرجات
-    ├── Workflow/
-    │   ├── workflow_outcomes_master_audit_and_plan.md # المرجع الهندسي الشامل لمخرجات مسارات العمل
-    │   ├── Customer Business roules and workflow.md   # قواعد أعمال العملاء وسير العمل
-    │   └── Workflow_testing_for_one_path.md          # توثيق وتجارب المسارات الفردية
-    ├── DASHBOARD/                                     # توجيهات ومواصفات لوحة التحكم
-    └── Company Documents/                             # وثائق المكتب وتراخيصه الرسمية
+│   │       ├── main.py               # FastAPI app, advisory-locked workers, rate limiter, ErrorEnvelope & routers
+│   │       ├── config.py             # Pydantic Settings (DB, HMAC auth/webhook keys, CORS, rate limits)
+│   │       ├── database.py           # asyncpg pool, get_db() actor propagation, get_next_id(), @retry_on_deadlock
+│   │       ├── integrations/         # Pluggable external & Saudi regulatory adapters
+│   │       │   ├── base.py           # Retry/backoff base, IdempotencyStore, HMAC verifier, WA/SMS/Email adapters
+│   │       │   └── saudi.py          # ZATCA Phase 2 (UBL 2.1 XML + TLV QR), Ejar sync, REGA/Wathq FAL & deed
+│   │       ├── routers/              # Domain & integration routers mounted under /api/v1
+│   │       │   ├── auth.py, admin.py (incl. rbac_alias_router), reference.py, customers.py, leads.py,
+│   │       │   ├── properties.py, listings.py, sales.py, finance.py, management.py,
+│   │       │   ├── communications.py, documents.py, marketing.py, reports.py (incl. global_ux_router),
+│   │       │   ├── calculations.py, investment.py, webhooks.py (incl. saudi_router)
+│   │       ├── schemas/              # Pydantic v2 envelopes, stdlib multipart parser & domain models
+│   │       └── services/
+│   │           ├── audit_service.py        # Unified AuditService writing actor/IP/UA diffs to audit_logs
+│   │           ├── calculation_service.py  # Weighted matching, Saudi RETT/VAT/brokerage & ROI math
+│   │           ├── document_templates.py   # 27 printable A4 HTML legal/financial templates
+│   │           ├── workflow_engine.py      # Metadata-driven state machine, SLA & reservation workers
+│   │           └── workflow/               # Domain-focused facades (lead_intake, sales_lifecycle, leasing_pm, sla_governance)
+│   └── ui/                           # 12 operational HTML portals + 2 shared JS controllers
+│       ├── common.js                 # RECRM.api, Bearer/X-User-ID headers, global search/bell/reports omnibar & mobile CSS
+│       ├── user_session.js           # Signed session login/switch/logout controller & RBAC navbar/page guard
+│       └── index.html, customers.html, leads.html, properties.html, listings.html,
+│           sales.html, finance.html, management.html, tasks.html, documents.html,
+│           campaigns.html, admin.html
+└── tests/
+    ├── conftest.py                   # Hard safety gate blocking pytest unless DB_NAME == 'redb'
+    └── test_*.py                     # 49 integration, security, regulatory & workflow test suites (301 passed)
 ```
 
----
+### 1.3 Authentication, Session, Audit & RBAC Scoping Flow
+- **Signed Stateless Session Tokens (`auth.py`, `main.py`):** `POST /api/v1/auth/login`, `POST /api/v1/auth/switch-user`, and `POST /api/v1/auth/logout` issue/invalidate HMAC-SHA256 stateless Bearer/cookie tokens (`AUTH_SECRET_KEY`), enforce optional TOTP MFA verification for privileged roles, and record `LOGIN`, `SWITCH_USER`, `LOGOUT`, `FAILED_LOGIN`, and `MFA_FAILED` in `login_events`. Backward-compatible `X-User-ID` support is preserved for internal scripts and tests.
+- **Unified Governance & Audit Trail (`audit_service.py`):** `AuditService.record(...)` writes actor, organization, entity type/ID, before/after JSON diffs, client IP, and User-Agent into `audit_logs`, while `get_db()` sets `app.current_user_id` for PostgreSQL row-level audit triggers.
+- **Data-Scope Isolation:** `GLOBAL`, `BRANCH`, `TEAM` (recursive `manager_user_id` CTE), and `OWN` scoping enforced across domain routers.
 
-## 3. فحص قاعدة البيانات ومستودع البيانات (Database Schema Overview)
-
-تعتمد المنصة على قاعدة بيانات علائقية متقدمة **PostgreSQL 16/17** مصممة بأعلى معايير السلامة والتكامل المرجعي والسرعة الفائقة:
-- **إجمالي الجداول النشطة:** **55 جدولاً أساسياً** في مخطط `public`.
-- **المعرفات التسلسلية (Sequences):** **45 تسلسلاً** تضمن توليد مفاتيح مسبوقة بأكواد دلالية (مثل `lead-123`, `task-123`, `cust-123`, `unit-123`, `comm-123`, `ten-123`, `wo-123`).
-- **خلو تام من معرّفات UUID العشوائية:** كافة الكيانات التشغيلية تستخدم معرّفات نصية مرتبطة بتسلسلات عددية لتسهيل البحث البشري والمطابقة.
-- **إحصائيات الجداول التشغيلية الحالية في `re_db`:**
-
-| الجدول | الوصف التشغيلي ومسار العمل | عدد السجلات الحالية |
-|---|---|:---:|
-| `database_audit_logs` | سجل التدقيق والرقابة الشامل لتغيرات قاعدة البيانات | 1,788 |
-| `document_access_log` | سجل تدقيق استعراض وطباعة وتحميل الوثائق الرسمية | 635 |
-| `activities` | الأنشطة الميدانية والأحداث الإجرائية المسجلة | 453 |
-| `internal_task_pings` | المحادثات وسلاسل الرسائل والتنبيهات المباشرة للمهام | 379 |
-| `unit_status_history` | السجل التاريخي لتغير حالات الوحدات العقارية | 275 |
-| `tasks` | المهام التشغيلية اليومية للوسطاء والموظفين | 264 |
-| `workflow_templates` | قوالب مسار العمل والمهام المعيارية لكافة المسارات | 102 |
-| `communications` | سجل الاتصالات المباشرة والمكالمات والرسائل | 97 |
-| `role_permissions` | مصفوفة ربط الصلاحيات بالأدوار الوظيفية | 69 |
-| `workflow_sop_guidance` | أدلة وإرشادات التنفيذ المعيارية (SOP) خطوة بخطوة | 66 |
-| `documents` | الأرشيف الرقمي للوثائق والمستندات الصادرة | 66 |
-| `users` | الموظفون والوسطاء ومدراء الفروع والإدارة | 51 |
-| `user_roles` | جدول إسناد الأدوار للمستخدمين | 51 |
-| `leads` | الطلبات والاستفسارات العقارية الواردة | 42 |
-| `customers` | ملفات العملاء الموحدة (ملاك، مشترون، مستأجرون) | 41 |
-| `opportunities` | الصفقات العقارية الجارية | 38 |
-| `document_types` | أنواع الوثائق والنماذج الرسمية المعتمدة | 27 |
-| `viewings` | مواعيد وزيارات المعاينة الميدانية | 23 |
-| `projects` | المشاريع والمجمعات العقارية الرئيسية | 23 |
-| `units` | الوحدات العقارية المفردة | 23 |
-| `opportunity_units` | جدول ربط الوحدات المرشحة بالصفقات | 22 |
-| `rent_collections` | دورات وأقساط تحصيل الإيجار المجدولة | 22 |
-| `payments` | سندات القبض والدفعات المالية المسددة | 21 |
-| `permissions` | الصلاحيات الدقيقة المعرفة في النظام | 18 |
-| `roles` | الأدوار الوظيفية المعتمدة في النظام | 16 |
-| `commissions` | سجل عمولات الوسطاء واحتساب الوعاء الصافي | 15 |
-| `contracts` | عقود البيع والشراء والاتفاقيات الرسمية | 15 |
-| `property_types` | الأنواع العقارية المعتمدة (شقة، فيلا، أرض، عمارة...) | 14 |
-| `tenancies` | عقود استئجار الوحدات النشطة وفق معايير إيجار | 13 |
-| `offers` | العروض المالية المقدمة وجولات التفاوض | 12 |
-| `invoices` | الفواتير الضريبية وفواتير سعي الوساطة | 12 |
-| `reservations` | حجوزات الوحدات وسداد العربون المالي | 11 |
-| `lead_sources` | قنوات ومصادر استقطاب العملاء | 10 |
-| `buildings` | العمائر والمباني التابعة للمشاريع | 10 |
-| `cities` | المدن والمناطق الجغرافية المغطاة | 10 |
-| `vendors` | مقاولو وموردو الصيانة والخدمات المعتمدون | 9 |
-| `loss_reasons` | أسباب استبعاد أو خسارة الطلبات والصفقات | 8 |
-| `activity_types` | تصنيفات الأنشطة الميدانية والاتصالية | 8 |
-| `management_contracts` | عقود إدارة الأملاك المبرمة مع المُلّاك | 7 |
-| `maintenance_tickets` | تذاكر طلبات الصيانة والتشغيل المرفوعة | 6 |
-| `listings` | العروض وقوائم التسويق العقاري الخارجي | 6 |
-| `campaigns` | الحملات التسويقية والترويجية الرقمية | 5 |
-| `branches` | الفروع الجغرافية التابعة للمنظمة | 5 |
-| `campaign_leads` | سجل ربط وعزو العملاء للحملات التسويقية | 4 |
-| `maintenance_work_orders` | أوامر العمل الميدانية الصادرة للمقاولين | 3 |
-| `lead_units` | الوحدات المستهدفة مباشرة في طلبات العملاء | 3 |
-| `managed_units` | الوحدات المربوطة بعقود إدارة الأملاك | 3 |
-| `lead_events` | سجل الأحداث التسويقية للعملاء المحتملين | 3 |
-| `organizations` | بيانات المنشأة العقارية الرئيسية | 1 |
-| `owner_yield_distributions` | سجل توزيع عوائد الملاك (المحرك جاهز ومعتمد في الاختبارات) | 0 |
+### 1.4 Database Connection, Advisory-Locked Workers & Strict Isolation
+- **Multi-Worker Concurrency Safety (`main.py`):** `reservation_expiry_worker()` and `sla_escalation_worker()` acquire session-scoped `pg_try_advisory_lock(9048101 / 9048102)` before executing and release via `pg_advisory_unlock` in `finally:` blocks.
+- **Dual-Database Boundary (`AGENTS.md` — STRICTLY ENFORCED):**
+  - `re_db` (`.env` default): Live user operational UI database (untouched by automated test data).
+  - `redb`: Dedicated automated test database enforced by `tests/conftest.py`.
 
 ---
 
-## 4. الميزات المكتملة بنسبة 100% (Fully Implemented & Verified)
+## 2. Completed Prioritized Vertical-Slice Backlog (`TASK-00` – `TASK-18`)
 
-تم التحقق من هذه الميزات برمجياً على مستوى قاعدة البيانات، منطق الأعمال في Backend، واجهات المستخدم Frontend، ومدعومة باختبارات تكاملية آلية ناجحة (**288 اختباراً**):
-
-1. **إدارة ملف العميل الموحد (Customer 360 & Anti-Duplication):**
-   - منع تكرار العميل تلقائياً عند إدخال الجوال أو البريد أو الهوية الوطنية.
-   - عرض سجل تفاعلي شامل للعميل يربط طلباته، صفقاته، وحداته، عقوده، فواتيره، وزياراته الميدانية في واجهة موحدة.
-2. **محرك تأهيل الطلبات والمسارات التلقائية (Purpose-Based Lead Engine):**
-   - التصنيف الآلي للطلب حسب الغرض (`BUY`, `RENT`, `INVEST`).
-   - إنشاء صفقة ومهمة اتصال أولي فورية بمجرد تعيين الوسيط مع عداد الـ 30 دقيقة (SLA).
-3. **المخزون العقاري ثلاثي المستويات (Hierarchical Inventory Catalog):**
-   - هيكلية صارمة: مشاريع -> مباني -> وحدات، مع تحديث فوري للعدادات التجميعية.
-   - كشف التكرار اللحظي للمشاريع والمباني أثناء الكتابة عبر خوارزمية تجريد الحروف العربية (`أ إ آ -> ا`، `ة -> ه`، `ى -> ي`).
-   - تصفية متقدمة حسب المدينة، نوع العقار، حالة الطرح، ونطاق السعر.
-4. **خوارزمية مطابقة المخزون المرجحة (Weighted Property Match Engine):**
-   - احتساب نسبة التطابق الرياضي (0 - 100%) وفق محددات الميزانية، الموقع، المساحة، والمواصفات المكانية.
-   - إمكانية فرز العقارات وإدراج الطلب في قائمة الانتظار (Waitlist) عند عدم توفر وحدات مطابقة حالياً.
-5. **جدولة المعاينات الميدانية وتقارير الزيارات (Viewing Operations):**
-   - جدولة مواعيد الزيارات وإصدار بطاقات وتفويضات المعاينة.
-   - تسجيل تقارير الزيارات وتفريغ النتائج تلقائياً في مسار الصفقة (اهتمام، تفاوض، إعادة جدولة، اعتذار).
-6. **إدارة العروض السعرية وحوكمة الخصومات (Commercial Offers & Concessions):**
-   - تسجيل العروض المالية ومقارنتها بالسعر المطلوب.
-   - فرض موافقة مدير مبيعات الفرع تلقائياً عند تجاوز الخصم 5%.
-7. **القفل الذري للعربون ومؤقت الـ 48 ساعة (Atomic Reservation & SLA):**
-   - قفل الصف للوحدة باستخدام `SELECT ... FOR UPDATE` لمنع البيع المزدوج وتضارب الوسطاء.
-   - تحرير الوحدة وإلغاء الحجز تلقائياً إذا لم يُسدد العربون خلال مهلة 48 ساعة.
-8. **محرك الحسابات المالية والضرائب السعودية (Saudi Real Estate Calculations):**
-   - احتساب ضريبة التصرفات العقارية (5% RETT) وحالات الإعفاء للمسكن الأول للمواطن حتى مليون ريال.
-   - احتساب سعي الوساطة (2.5% Brokerage Fee) وضريبة القيمة المضافة (15% VAT).
-   - احتساب عمولة الوسيط بدقة وتنزيل الرسوم الحكومية من وعاء التقاسم وصرف السند للمحاسب.
-9. **إلغاء الصفقات والمهام المشروط والمحكم (Gated Deal & Task Cancellation):**
-   - منع إلغاء أي صفقة تحتوي على التزامات مالية أو وحدات محجوزة إلا بعد توليد وتنفيذ مهام معالجة وتصفية المبالغ وفك الحجز.
-   - إلغاء المهام الفرعية المتسلسلة تلقائياً عند إلغاء الصفقة.
-10. **الفتح الذكي للمهام المكتملة (Smart Reopen & Task Rollback):**
-    - إمكانية التراجع عن إنجاز المهام المنجزة خطأً، مع قيام النظام بإلغاء المهام التابعة التي تولدت خطأً استناداً عليها.
-11. **نظام المحادثات الداخلية وتنبيهات المهام (Internal Task Pings & Threads):**
-    - دعم تبادل الرسائل والتنبيهات المباشرة بين الموظفين لكل صفقة أو مهمة مع حفظ تاريخ الرسائل.
-    - دعم التوجيه التلقائي (CC Routing) للمدراء والمحاسبين وحفظ الأرشيف كإثبات رسمي.
-12. **مستودع الوثائق والنماذج الرسمية (27 Document Types):**
-    - توليد وعرض وطباعة 27 قالباً رسمياً بصيغة HTML متوافقة مع الطباعة القياسية A4 (عقود بيع، عقود إيجار، سندات قبض، تقارير فحص نافي للجهالة، تقارير تقييم، فواتير ضريبية، كشوفات عمولة، وتراخيص المكتب الرسمية).
-13. **إدارة الأملاك والمرافق (Property & Facilities Management Engine):**
-    - إدارة عقود إدارة الأملاك، عقود الإيجار، دورات التحصيل، وجدول دفعات الإيجار.
-    - إدارة تذاكر الصيانة وإصدار أوامر العمل وتعيين الموردين والمقاولين باحتساب ضريبة القيمة المضافة.
-    - محرك احتساب واعتماد وصرف توزيعات عوائد الملاك وتوليد كشوفات الحساب الرسمية.
-14. **لوحة التحكم والمؤشرات الإدارية المتقدمة (Executive Dashboard & Managerial KPIs):**
-    - بطاقات إحصائية حية، مفكرة التقويم التشغيلي، مفكرة المبالغ ومواعيد التحصيل المالي، وسجل مسار الطلب.
-    - عزل الصلاحيات حسب الدور والفرع بدقة متناهية.
-15. **محرك فحص وتصعيد مهام الـ SLA الآلي (Automated SLA Background Worker):**
-    - تشغيل عامل خلفي آلي دوري (`sla_escalation_worker`) في خادم التطبيق يفحص كافة المهام المعلقة كل 60 ثانية بشكل غير متزامن وآمن.
-    - رفع مستوى التصعيد آلياً إلى المستوى الأول (`escalation_level = 1`) فور تجاوز موعد الاستحقاق (`due_at < NOW()`).
-    - تصعيد المهمة آلياً إلى المستوى الثاني (`escalation_level = 2`) وتعيين مدير مبيعات الفرع المعني (`escalated_to_user_id`) بعد مرور 15 دقيقة إضافية مع إظهار شارة (🚨 مصعد للمدير) في شاشات المهام ولوحة التحكم.
-    - توفير نقطة استدعاء فورية عبر الـ API: `POST /api/v1/tasks/evaluate-sla` لتمكين الفحص الميداني عند الطلب وتغذية الاختبارات المؤتمتة.
-16. **إدارة الحملات التسويقية وعزو العملاء (Marketing Campaigns & Attribution):**
-    - إدارة الحملات والميزانيات، توليد روابط التتبع الرقمية UTM، وعزو العملاء والصفقات للحملات، وحساب تكلفة الاكتساب CPL والعائد على الإنفاق الإعلاني ROAS.
-17. **نظام وسجلات التشغيل الميداني الشامل المدمج (Comprehensive Real-Time Field Execution Runbooks):**
-    - إنجاز وتشغيل 7 سيناريوهات ميدانية شاملة لمسارات البيع والتأجير (المسار الذهبي للبيع، المسار التفاوضي والبدائل، مسار الإلغاء المشروط وفك حجز الوحدة، المسار التأجيري الذهبي وشبكة إيجار، مسار فترات السماح والدفعات، مسار رفض بنود العقد الإيجاري والاستبعاد، بالإضافة إلى **مسار البيع التفاعلي الشامل والتفاوض المتقدم الممتد على 32 خطوة متسلسلة**).
-    - دمج كامل بين مصفوفة قرارات الواجهة (`outcome_transitions`) والحقول الإلزامية (`requires_fields`) وسجل الأثر اللحظي لتغيرات جداول قاعدة البيانات لـ 18 جدولاً مميزة بالعلامة `**`.
-    - الامتثال الصارم لاشتراطات نظام الوساطة العقارية (سقف العربون 5% وفق المادة 15، سعي الوساطة 2.5% وفق المادة 19، ضريبة القيمة المضافة 15%، وضريبة التصرفات العقارية 5%).
-    - حفظ وأرشفة السجلات السبعة مع الفهرس الموحد تحت `/home/nemro/RE_CRM_Documentaion/Workflow/Execution_Runs/`.
+| Task ID | Vertical Slice | Status | Verification Suite |
+| :--- | :--- | :---: | :--- |
+| **TASK-00** | Customer `bank_name` & `bank_iban` CRUD, receipt & owner-payout auto-fill | ✅ **DONE** | `tests/test_customer_bank_accounts.py` |
+| **TASK-01** | Standardized `ErrorEnvelope` (`code`, `message`, `request_id`, `fields`) & `X-Request-ID` | ✅ **DONE** | `tests/test_health_and_security.py` |
+| **TASK-02** | 6 composite performance indexes, `NUMERIC(14,4)` fixed PMC fee width & `@retry_on_deadlock` | ✅ **DONE** | `tests/test_health_and_security.py` |
+| **TASK-03** | Unified `AuditService` (`audit_logs`) + Admin filters & JSON Before/After Diff modal | ✅ **DONE** | `tests/test_audit_auth_and_reference_admin.py` |
+| **TASK-04** | Signed HMAC session tokens, TOTP MFA check, logout & `login_events` persistence | ✅ **DONE** | `tests/test_audit_auth_and_reference_admin.py` |
+| **TASK-05** | Granular RBAC sub-routes & 6 Reference Catalogs CRUD + Tab 7 in `admin.html` | ✅ **DONE** | `tests/test_audit_auth_and_reference_admin.py` |
+| **TASK-06** | Fixed `unit_status_history` columns, `PUT/PATCH` status audit, `/units/search` & timeline UI | ✅ **DONE** | `tests/test_unit_history_media_and_listings.py` |
+| **TASK-07** | Multipart `property_media` upload/SHA-256 dedup/delete, standalone listing join fix & gallery UI | ✅ **DONE** | `tests/test_unit_history_media_and_listings.py` |
+| **TASK-08** | Accurate `lead_notes` actor attribution, `/leads/{id}/assign`, `/deduplicate/check` & Notes modal | ✅ **DONE** | `tests/test_crm_notes_c360_and_documents.py` |
+| **TASK-09** | Full 10-section `Customer360Out` API + role-gated audit history & 10-tab explorer in `customers.html` | ✅ **DONE** | `tests/test_crm_notes_c360_and_documents.py` |
+| **TASK-10** | Real binary vault uploads, SHA-256 hashes, `/documents/{id}/versions` & HMAC-signed downloads | ✅ **DONE** | `tests/test_crm_notes_c360_and_documents.py` |
+| **TASK-11** | Vendor `PATCH`, Work Order `PATCH`/approve/complete auto-ticket resolution & `management.html` UI | ✅ **DONE** | `tests/test_pm_portfolio_workorders_and_contracts.py` |
+| **TASK-12** | PMC detail/`PATCH`, individual unit & whole-building portfolio link/unlink APIs & modal | ✅ **DONE** | `tests/test_pm_portfolio_workorders_and_contracts.py` |
+| **TASK-13** | Atomic `POST /reservations/{id}/release`, `PATCH /contracts/{id}` & idempotent payment/commission sub-routes | ✅ **DONE** | `tests/test_pm_portfolio_workorders_and_contracts.py` |
+| **TASK-14** | All 10 filtered domain report endpoints (`/reports/*`) with JSON & UTF-8 CSV export | ✅ **DONE** | `tests/test_reports_search_and_alerts.py` |
+| **TASK-15** | Global `/api/v1/search`, `/api/v1/notifications/alerts` omnibar & `<768px` mobile responsive rules | ✅ **DONE** | `tests/test_reports_search_and_alerts.py` |
+| **TASK-16** | Retry/idempotency adapter base, `429` rate limiter, WA/SMS/Email dispatchers & HMAC `/webhooks/*` | ✅ **DONE** | `tests/test_integrations_webhooks_and_saudi_adapters.py` |
+| **TASK-17** | Saudi sandbox adapters: ZATCA Phase 2 (UBL 2.1 XML + TLV QR), Ejar sync & REGA/Wathq FAL verify + UI | ✅ **DONE** | `tests/test_integrations_webhooks_and_saudi_adapters.py` |
+| **TASK-18** | PostgreSQL advisory locks on workers, modular `services/workflow/` facades & `backup_and_verify_dr.py` | ✅ **DONE** | Full suite (`301 passed`) |
 
 ---
 
-## 5. الميزات غير المكتملة أو المتبقية (Remaining ~40% Roadmap Features)
+## 3. Coding Rules for This Repo
 
-تمثل هذه الميزات نطاق التطوير المتبقي لاستكمال المنظومة الرقمية الشاملة وربطها بالبيئة الخارجية:
-
-1. **الربط المباشر مع منصة الفاتورة الإلكترونية لهيئة الزكاة والضريبة والجمارك (ZATCA Phase 2 Integration):**
-   - *الوضع الحالي:* النظام يولد الفواتير الضريبية متوافقة شكلياً وحسابياً بنسبة 100% مع توليد رموز الاستجابة السريعة (QR Code Base64 TLV).
-   - *المتبقي:* الربط المباشر عبر API الخارجي التابع لهيئة الزكاة والضريبة لإرسال الفواتير بصيغة XML UBL 2.1 واعتماد الختم الرقمي والتسجيل (Clearance & Reporting API).
-
-2. **الربط المباشر مع شبكة "إيجار" الوطنية (Ejar Live Partner API & Webhooks):**
-   - *الوضع الحالي:* عقود الإيجار تنشأ وتوثق بنودها بالكامل وفق معايير شبكة إيجار وتجدول دفعاتها داخلياً.
-   - *المتبقي:* الربط التلقائي المباشر عبر بوابة شريك إيجار / واثق (Wathq / Ejar Partner API) لتسجيل العقد رسمياً واستخراج رقم عقد إيجار موثق آلياً واستقبال إشعارات السداد عبر Webhooks.
-
-3. **التحقق اللحظي من الصكوك والتراخيص العقارية (Wathq & Real Estate Registry Live API):**
-   - *الوضع الحالي:* إدخال بيانات الصك والترخيص الإعلاني ورخصة فال وتدقيقها يدوياً.
-   - *المتبقي:* الربط المباشر مع واجهات "واثق" للتحقق الفوري من سريان الصك العقاري، وملكيات البورصة العقارية، وحالة الرهن، وصلاحية رخص فال الإعلانية.
-
-4. **بوابة الدفع الإلكتروني المباشر (Online Payment Gateway - Mada, Apple Pay, Sadad):**
-   - *الوضع الحالي:* النظام يسجل الدفعات عبر التحويل البنكي، الشيكات، الإيداع، ونظام سداد، ويوثق أرقام المراجع البنكية.
-   - *المتبقي:* دمج بوابة دفع إلكتروني محلية معتمدة (مثل Tap أو Moyasar أو PayTabs) لتوليد روابط دفع فورية للعربون أو دفعات الإيجار وإشعار النظام بالسداد تلقائياً.
-
-5. **المزامنة البرمجية التلقائية مع منصات التسويق العقاري (Real Estate Portals Syndication):**
-   - *الوضع الحالي:* يتم إعداد ونشر العروض في صفحة `listings.html` وتجهيز بياناتها داخلياً.
-   - *المتبقي:* المزامنة البرمجية التلقائية ذات الاتجاهين (Two-Way Sync) عبر API مع منصات العقار الكبرى (مثل تطبيق عقار، بيوت، ووسيط).
-
-6. **الالتقاط التلقائي لطلبات الإعلانات الرقمية (Social Ads Webhooks Lead Ingestion):**
-   - *الوضع الحالي:* إدخال طلبات الحملات يدوياً أو عبر الربط الداخلي (`campaign_leads`).
-   - *المتبقي:* نقاط استقبال برمجية (Webhooks Endpoints) تستقبل طلبات نماذج التوليد الفوري للإعلانات (Meta Instant Forms, Google Lead Forms, TikTok Ads) وحقنها مباشرة في جدول `leads` مع إطلاق مهمة الاتصال الأولي فوراً.
-
-7. **بوابات الرسائل النصية والواتساب والاتصال السحابي (WhatsApp Business & SMS & VoIP Gateways):**
-   - *الوضع الحالي:* تسجيل الاتصالات والملاحظات يتم يدوياً وتوثيقياً داخل النظام.
-   - *المتبقي:* تفعيل بوابات إرسال الرسائل التلقائية والاتصال الصوتي السحابي (مثل Unifonic أو Twilio أو WhatsApp Business Cloud API) لإرسال رسائل تذكير تلقائية بمواعيد المعاينة وروابط الفواتير والسداد وسندات القبض.
-
-8. **بوابة الخدمة الذاتية للمُلاك والمستأجرين (Tenant & Owner Self-Service Portal):**
-   - *الوضع الحالي:* الموظفون والوسطاء يديرون كافة العمليات عبر واجهات النظام المركزية.
-   - *المتبقي:* واجهة خدمة ذاتية خفيفة تسمح للمستأجر برفع طلبات الصيانة وتتبعها واستعراض عقوده وفواتيره، وتسمح للمالك بمتابعة نسب الإشغال والتحصيل وتحميل كشوفات توزيع العوائد.
-
-9. **تطبيق الهاتف الذكي الأصيل المساعد (Native Mobile Companion App):**
-   - *الوضع الحالي:* واجهة الويب الحالية متجاوبة بالكامل وتعمل بسلاسة على شاشات الجوال والأجهزة اللوحية (Responsive Web Design).
-   - *المتبقي:* بناء تطبيق مخصص للهواتف الذكية (Flutter أو React Native) للوسطاء ومفتشي الصيانة الميدانيين لتسجيل المعاينات والتقاط الصور وتحديد الموقع الجغرافي حتى في ظروف انقطاع الاتصال (Offline-First).
-
----
-
-## 6. الملاحظات الفنية والاعتمادات (Technical Notes & Dependencies)
-
-### أ. حزمة التقنيات والاعتمادات الأساسية (Technology Stack)
-- **لغة البرمجة الخلفية:** Python 3.12 / 3.14
-- **إطار العمل الخلفي:** FastAPI (>=0.115.0) مع Uvicorn كخادم ASGI فائق السرعة غير متزامن.
-- **إدارة البيانات والمخططات:** Pydantic v2 (>=2.8.0) و Pydantic-Settings لإدارة البيئة والتحقق الصارم من أنواع البيانات.
-- **محرك ومكتبة قاعدة البيانات:** PostgreSQL 16+ مع المكتبة المباشرة غير المتزامنة `asyncpg` (>=0.29.0) للتعامل عالي الأداء مع الاستعلامات والأقفال وحركات المعاملات، مع دعم جزئي لمكتبة `SQLAlchemy` (>=2.0.30) في بعض سكربتات الترحيل.
-- **واجهة العميل (Frontend):** Modern Pure HTML5 / Semantic CSS3 / Modular Vanilla JavaScript (ES6+). الاستغناء التام عن الحزم والمكتبات الثقيلة (Zero Build Step)، مما يمنح التطبيق سرعة تحميل فورية واستجابة استثنائية وخفة تشغيل عالية.
-- **الخطوط والأصول المحلية:** تضمين خطوط `Cairo` و `Tajawal` محلياً داخل المجلد `src/ui/fonts/` لضمان عمل النظام في الشبكات المعزولة والعمل أوفلاين دون الاعتماد على خوادم خارجية.
-
-### ب. بيئة الاختبارات وضمان الجودة وعزل قواعد البيانات (Quality Assurance & DB Isolation)
-- **إطار الاختبارات:** Pytest (>=9.1.1) مع إضافات `pytest-asyncio` و `anyio` و `httpx`.
-- **العزل التام لقواعد البيانات (Database Environment Segregation):**
-  - **قاعدة بيانات التطوير والتشغيل (`re_db`):** مخصصة حصرياً للمستخدم لإدارة المنشأة وتجربة الميزات ومتابعة العمليات عبر `pgAdmin4`. الخادم والتطبيق يعملان عليها دائماً عبر `.env`.
-  - **قاعدة بيانات الاختبارات المؤتمتة (`redb`):** مخصصة حصرياً لتنفيذ الاختبارات الآلية ومحاكاة البيانات والتجارب.
-  - **صمام الأمان الآلي (`tests/conftest.py`):** يحتوي على فيكستشر أمني صارم `enforce_test_database_isolation` يمنع منعاً باتاً تنفيذ أي اختبار إذا لم تكن قاعدة البيانات المستهدفة هي `redb`.
-  - **أداة المزامنة السريعة (`scripts/sync_test_database.py`):** تتيح مطابقة ومزامنة `redb` مع `re_db` بضغطة زر دون المساس بقاعدة البيانات الأساسية.
-- **حجم التغطية الحالية:** **288 اختباراً تكاملياً مؤتمتاً** تغطي كافة مسارات العمل والتحكم في التزامن والصلاحيات والعمليات الحسابية.
-- **زمن التنفيذ:** يُنفذ جناح الاختبارات بالكامل في أقل من **17 ثانية**.
-- **طريقة تشغيل الاختبارات:**
-  ```bash
-  .venv/bin/pytest tests/
-  ```
-
-### ج. محددات الأمان وقواعد البيئة (Security & Environmental Rules)
-1. **تعدد الفروع وعزل الصلاحيات:**
-   - يتم التحكم في نطاق استرجاع البيانات عبر ترويسة الجلسة `X-User-ID`.
-   - يقوم الموجه البرمجي بفحص الدور الإداري للمستخدم؛ حيث يُحظر على موظفي الفروع الاطلاع على أداء الفروع الأخرى أو التعديل على مستندات غير تابعة لفرعهم.
-2. **منع هجمات التزامن (Race Conditions):**
-   - حركات حجز الوحدات والعقود تستخدم تقنية `FOR UPDATE` في الاستعلامات لمنع الحجز المزدوج.
-3. **أمان البيانات المالية والمستندات:**
-   - الجداول المالية محمية بحظر التعديل المباشر أو الحذف العشوائي للسندات والفواتير، ويتم التراجع حصراً عبر إصدار إشعارات تسوية أو عبر محرك الإلغاء المشروط.
-
----
-
-## 7. آلية التحديث والصيانة الدورية لهذا الملف (Maintenance Guidelines)
-
-1. **المرجعية الأولى:** يمثل هذا الملف (`PROJECT_STATE.md`) المرجع الرسمي الدائم لحالة المشروع لأي مهندس أو فريق عمل جديد.
-2. **شروط التحديث الدوري:**
-   - عند إنجاز أي ميزة جديدة أو إضافة مسار جديد، يتم نقلها من قسم الميزات المتبقية إلى قسم الميزات المكتملة بنسبة 100%.
-   - عند إجراء أي تعديل على بنية قاعدة البيانات (إضافة جداول أو حقول أو تسلسلات)، يتم تحديث قسم إحصائيات قاعدة البيانات فوراً.
-   - عند إضافة أو تعديل اختبارات جديدة في مجلد `tests/`، يتم تحديث إجمالي عدد الاختبارات وزمن تشغيلها.
-   - يُمنع حذف أي قسم من هذا الملف، بل يُحدث باستمرار ليعكس الوضع الفعلي على الأرض بأعلى معايير الشفافية والدقة الهندسية.
-
----
-**نهاية وثيقة الحالة الراهنة للنظام — منصة مكتب معاذ خضر النمري للخدمات العقارية وإدارة الأملاك**
+1. **Database Isolation (`AGENTS.md` Rule #1 — STRICT):**
+   - `re_db` is exclusively for live user UI operations. **Never** run `pytest` or synthetic test inserts against `re_db`.
+   - All automated tests run exclusively against `redb` (`DB_NAME=redb .venv/bin/pytest tests/ -q`), enforced by `tests/conftest.py`.
+2. **Schema Fidelity & Multipart Handling:**
+   - Preserve sequential `VARCHAR` IDs via `await get_next_id(conn, "<table_name>", "<prefix>")`.
+   - Use `parse_multipart_form_body` from `app.schemas.common` for multipart file uploads rather than FastAPI `UploadFile`/`Form` so zero extra runtime dependencies are required.
+3. **Concurrency, Audit & Security:**
+   - Wrap multi-table mutations in `async with conn.transaction():`, lock contested rows with `SELECT ... FOR UPDATE`, record `unit_status_history` on every unit status transition, and log mutations via `AuditService.record(...)`.
+4. **Saudi Real Estate Regulatory Compliance (`AGENTS.md` Rule #2):**
+   - Preserve statutory caps: Earnest deposit `<= 5%` in sales (Art. 15), brokerage commission `<= 2.5%` (Art. 19), `15%` VAT on brokerage fees, and `5%` RETT on sales (exempt on leases).

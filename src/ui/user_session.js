@@ -890,13 +890,29 @@
         if (modal) modal.style.display = 'none';
     };
 
-    window.switchActiveUser = function(targetUid) {
+    window.switchActiveUser = async function(targetUid) {
         let newUid = targetUid;
         if (!newUid) {
             const switchSel = document.getElementById('modal-user-switch-select');
             if (switchSel) newUid = switchSel.value;
         }
         if (newUid) {
+            try {
+                const apiBase = getApiBase();
+                const res = await fetch(`${apiBase}/api/v1/auth/switch-user`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_id: newUid })
+                });
+                if (res.ok) {
+                    const json = await res.json();
+                    if (json.data && json.data.token) {
+                        localStorage.setItem('recrm_auth_token', json.data.token);
+                    }
+                }
+            } catch (e) {
+                console.warn('Auth switch-user recording warning:', e);
+            }
             localStorage.setItem('recrm_user_id', newUid);
             if (sessionChannel) {
                 sessionChannel.postMessage({ type: 'USER_SWITCHED', userId: newUid });
@@ -905,10 +921,21 @@
         }
     };
 
-    window.signOutUser = function() {
+    window.signOutUser = async function() {
         const isAr = isArabic();
         const msg = isAr ? 'هل تريد تأكيد تسجيل الخروج من الحساب الحالي؟' : 'Do you want to sign out from the current user session?';
         if (!confirm(msg)) return;
+        try {
+            const apiBase = getApiBase();
+            const curUid = localStorage.getItem('recrm_user_id') || '';
+            await fetch(`${apiBase}/api/v1/auth/logout`, {
+                method: 'POST',
+                headers: { 'X-User-ID': curUid }
+            });
+        } catch (e) {
+            console.warn('Auth logout recording warning:', e);
+        }
+        localStorage.removeItem('recrm_auth_token');
         localStorage.setItem('recrm_user_id', 'GUEST');
         if (sessionChannel) {
             sessionChannel.postMessage({ type: 'USER_SIGNED_OUT' });

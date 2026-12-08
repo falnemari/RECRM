@@ -14,6 +14,11 @@ from app.schemas.sales import (
     OpportunityCancelIn, OpportunityCancelOut
 )
 from app.services.workflow_engine import WorkflowEngine
+from app.services.audit_service import AuditService
+
+
+class ReservationReleaseIn(BaseModel):
+    reason: Optional[str] = "Manual reservation release"
 
 logger = logging.getLogger(__name__)
 
@@ -842,6 +847,54 @@ async def process_expired_reservations_endpoint(
     """
     res = await WorkflowEngine.process_expired_reservations(conn)
     return ResponseEnvelope(data=res, meta=BaseMeta())
+
+
+@router.post("/reservations/{reservation_id}/release", response_model=ResponseEnvelope[ReservationOut])
+async def release_reservation(
+    reservation_id: str,
+    payload: Optional[ReservationReleaseIn] = None,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    cur = await conn.fetchrow("SELECT * FROM reservations WHERE reservation_id = $1", reservation_id)
+    if not cur:
+        raise HTTPException(status_code=404, detail="Reservation not found")
+    if cur["status"] == "CONVERTED":
+        raise HTTPException(status_code=400, detail="Converted reservations cannot be released directly.")
+
+    reason_txt = (payload.reason if payload and payload.reason else None) or "Manual reservation release"
+    async with conn.transaction():
+        await conn.execute(
+            "UPDATE reservations SET status = 'CANCELLED' WHERE reservation_id = $1",
+            reservation_id,
+        )
+        unit_id = cur["unit_id"]
+        if unit_id:
+            u_row = await conn.fetchrow("SELECT status FROM units WHERE unit_id = $1", unit_id)
+            old_u_status = u_row["status"] if u_row else "RESERVED"
+            other_active = await conn.fetchval(
+                "SELECT count(*) FROM reservations WHERE unit_id = $1 AND reservation_id != $2 AND status IN ('ACTIVE', 'CONFIRMED')",
+                unit_id, reservation_id,
+            ) or 0
+            if other_active == 0 and old_u_status == "RESERVED":
+                await conn.execute("UPDATE units SET status = 'AVAILABLE' WHERE unit_id = $1", unit_id)
+                hist_id = await get_next_id(conn, "unit_status_history", "unit_status_history")
+                actor = x_user_id if (x_user_id and await conn.fetchval("SELECT 1 FROM users WHERE user_id = $1", x_user_id)) else None
+                await conn.execute(
+                    """
+                    INSERT INTO unit_status_history (unit_status_history_id, unit_id, old_status, new_status, changed_by_user_id, changed_at, reason)
+                    VALUES ($1, $2, $3, 'AVAILABLE', $4, now(), $5)
+                    """,
+                    hist_id, unit_id, old_u_status, actor, reason_txt,
+                )
+        await AuditService.record(
+            conn, "RESERVATION", reservation_id, "RELEASE", user_id=x_user_id,
+            old_val={"status": cur["status"]},
+            new_val={"status": "CANCELLED", "reason": reason_txt},
+        )
+
+    row = await conn.fetchrow(f"{RESERVATION_SELECT_QUERY} WHERE r.reservation_id = $1", reservation_id)
+    return ResponseEnvelope(data=ReservationOut(**dict(row)), meta=BaseMeta())
 
 
 

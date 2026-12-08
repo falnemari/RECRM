@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
+    AUTH_SECRET_KEY: str = "recrm-hmac-session-signing-key-2026-v1"
+    WEBHOOK_SECRET_KEY: str = "recrm-webhook-hmac-secret-2026-v1"
+    SESSION_TTL_SECONDS: int = 86400
+    RATE_LIMIT_PER_MINUTE: int = 600
+    CORS_ORIGINS: str = "*"
 
     model_config = SettingsConfigDict(
         env_file=str(ENV_PATH) if ENV_PATH.exists() else ".env",

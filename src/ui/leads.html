@@ -2332,6 +2332,7 @@
                             <td style="white-space: nowrap;">
                                 <div style="display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;">
                                     <button class="btn btn-sm" style="background: #fdf4ff; color: #86198f; border: 1px solid #f0abfc;" onclick="openSituationModal({ leadId: '${l.lead_id}' })" title="Situation & Operational Journey / مسار المعاملة"><span class="icon-glyph">📍</span> ${currentLang === 'ar' ? 'مسار المعاملة' : 'Situation'}</button>
+                                    <button class="btn btn-sm" style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;" onclick="openLeadNotesModal('${l.lead_id}')" title="Lead Notes / ملاحظات الطلب"><span class="icon-glyph">📝</span> ${currentLang === 'ar' ? 'ملاحظات' : 'Notes'}</button>
                                     <button class="btn btn-primary-sm" onclick="openEditLeadModal('${l.lead_id}')" title="Edit Lead Details"><span class="icon-glyph">✏️</span> ${currentLang === 'ar' ? 'تعديل' : 'Edit'}</button>
                                     ${canDelRow ? `<button class="btn btn-sm" style="background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; padding: 4px 7px;" onclick="deleteLead('${l.lead_id}', '${(l.customer_name || l.lead_id).replace(/'/g, "\\'")}')" title="${currentLang === 'ar' ? 'حذف الطلب' : 'Delete Lead'}"><span class="icon-glyph">🗑️</span></button>` : ''}
                                     ${l.status === 'NEW' 
@@ -3530,6 +3531,90 @@
                 }
             } catch (err) {
                 alert(`Network error: ${err.message}`);
+            }
+        }
+
+        let activeNotesLeadId = null;
+
+        function ensureLeadNotesModal() {
+            if (document.getElementById('lead-notes-modal')) return;
+            const div = document.createElement('div');
+            div.id = 'lead-notes-modal';
+            div.className = 'modal-overlay';
+            div.style.display = 'none';
+            div.innerHTML = `
+                <div class="modal-card" style="max-width: 620px; width: 95%;">
+                    <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center;">
+                        <h3 id="lead-notes-title" style="margin:0;">📝 Lead Notes</h3>
+                        <button type="button" class="btn btn-sm" onclick="document.getElementById('lead-notes-modal').style.display='none'">✕</button>
+                    </div>
+                    <div class="modal-body" style="padding: 16px;">
+                        <div id="lead-notes-list" style="max-height: 280px; overflow-y: auto; margin-bottom: 14px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; background: #f8fafc;"></div>
+                        <form id="lead-notes-form" onsubmit="submitLeadNote(event)">
+                            <label style="font-weight:700; font-size:0.86em; display:block; margin-bottom:6px;">${currentLang === 'ar' ? 'إضافة ملاحظة جديدة' : 'Add Note'}</label>
+                            <textarea id="lead-note-input" rows="3" style="width:100%; border:1px solid #cbd5e1; border-radius:8px; padding:8px;" placeholder="${currentLang === 'ar' ? 'اكتب ملاحظة للمتابعة أو التفاوض...' : 'Write follow-up or qualification note...'}" required></textarea>
+                            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+                                <button type="button" class="btn btn-sm" onclick="document.getElementById('lead-notes-modal').style.display='none'">${currentLang === 'ar' ? 'إغلاق' : 'Close'}</button>
+                                <button type="submit" class="btn btn-primary-sm">💾 ${currentLang === 'ar' ? 'حفظ الملاحظة' : 'Save Note'}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(div);
+        }
+
+        async function openLeadNotesModal(leadId) {
+            activeNotesLeadId = leadId;
+            ensureLeadNotesModal();
+            document.getElementById('lead-notes-title').textContent = `📝 ${currentLang === 'ar' ? 'ملاحظات الطلب' : 'Lead Notes'} (${leadId})`;
+            document.getElementById('lead-notes-modal').style.display = 'flex';
+            await loadLeadNotesList(leadId);
+        }
+
+        async function loadLeadNotesList(leadId) {
+            const listEl = document.getElementById('lead-notes-list');
+            listEl.innerHTML = `<div style="color:#64748b; text-align:center; padding:12px;">Loading...</div>`;
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/leads/${encodeURIComponent(leadId)}/notes`);
+                const json = await res.json();
+                const items = json.data || [];
+                if (!items.length) {
+                    listEl.innerHTML = `<div style="color:#94a3b8; text-align:center; padding:14px;">${currentLang === 'ar' ? 'لا توجد ملاحظات مسجلة بعد.' : 'No notes recorded yet.'}</div>`;
+                    return;
+                }
+                listEl.innerHTML = items.map(n => `
+                    <div style="background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px; margin-bottom:8px;">
+                        <div style="display:flex; justify-content:space-between; font-size:0.78em; color:#64748b; margin-bottom:4px;">
+                            <strong>👤 ${n.created_by_user_name || n.created_by_user_id || '--'}</strong>
+                            <span>${n.created_at ? new Date(n.created_at).toLocaleString() : ''}</span>
+                        </div>
+                        <div style="font-size:0.9em; color:#0f172a; white-space:pre-wrap;">${n.note || n.note_text || ''}</div>
+                    </div>
+                `).join('');
+            } catch (e) {
+                listEl.innerHTML = `<div style="color:#dc2626; padding:10px;">Failed to load notes: ${e.message}</div>`;
+            }
+        }
+
+        async function submitLeadNote(e) {
+            e.preventDefault();
+            if (!activeNotesLeadId) return;
+            const input = document.getElementById('lead-note-input');
+            const noteText = (input.value || '').trim();
+            if (!noteText) return;
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/leads/${encodeURIComponent(activeNotesLeadId)}/notes`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ note: noteText })
+                });
+                if (!res.ok) throw new Error('Failed to save note');
+                input.value = '';
+                await loadLeadNotesList(activeNotesLeadId);
+                showToast(currentLang === 'ar' ? 'تم حفظ الملاحظة بنجاح' : 'Note saved');
+            } catch (err) {
+                alert(err.message);
             }
         }
 

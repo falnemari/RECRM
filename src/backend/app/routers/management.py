@@ -8,15 +8,16 @@ from fastapi.responses import HTMLResponse
 import asyncpg
 from app.database import get_db, get_next_id
 from app.services.workflow_engine import WorkflowEngine
+from app.services.audit_service import AuditService
 from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta
 from app.schemas.management import (
     ManagementSummaryOut,
     TenancyOut, TenancyCreateIn,
     RentCollectionOut, RentCollectionCreateIn, RentCollectionPaymentIn,
     MaintenanceTicketOut, MaintenanceTicketCreateIn, MaintenanceTicketUpdateIn,
-    VendorOut, VendorCreateIn,
+    VendorOut, VendorCreateIn, VendorUpdateIn,
     WorkOrderOut, WorkOrderCreateIn, WorkOrderUpdateIn,
-    ManagementContractOut, ManagementContractCreateIn,
+    ManagementContractOut, ManagementContractCreateIn, ManagementContractUpdateIn,
     OwnerYieldDistributionOut, OwnerYieldCalculationPreviewOut,
     OwnerYieldDistributionCalculateIn, OwnerYieldDistributionCreateIn,
     OwnerYieldDistributionPayoutIn
@@ -1185,6 +1186,74 @@ async def complete_work_order(
     return ResponseEnvelope(data={"work_order_id": str(work_order_id), "status": "COMPLETED", "completed_at": now.isoformat()})
 
 
+@router.patch("/work-orders/{work_order_id}", response_model=ResponseEnvelope[WorkOrderOut])
+async def update_work_order(
+    work_order_id: str,
+    payload: WorkOrderUpdateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    existing = await conn.fetchrow("SELECT * FROM maintenance_work_orders WHERE work_order_id = $1", work_order_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Work order not found")
+
+    data = payload.model_dump(exclude_unset=True)
+    if "status" in data and data["status"]:
+        data["status"] = data["status"].upper()
+        if data["status"] == "COMPLETED" and not data.get("completed_at") and not existing["completed_at"]:
+            data["completed_at"] = datetime.now(timezone.utc)
+    if "cost_bearer" in data and data["cost_bearer"]:
+        data["cost_bearer"] = data["cost_bearer"].upper()
+    if "approved_amount" in data and data["approved_amount"] is not None:
+        if "vat_amount" not in data:
+            data["vat_amount"] = round(float(data["approved_amount"]) * 0.15, 2)
+        if "total_amount" not in data:
+            data["total_amount"] = round(float(data["approved_amount"]) + float(data["vat_amount"]), 2)
+
+    if data:
+        sets = []
+        params = []
+        for idx, (col, val) in enumerate(data.items(), start=1):
+            sets.append(f"{col} = ${idx}")
+            params.append(val)
+        params.append(work_order_id)
+        async with conn.transaction():
+            await conn.execute(f"UPDATE maintenance_work_orders SET {', '.join(sets)} WHERE work_order_id = ${len(params)}", *params)
+            if data.get("status") == "COMPLETED" and existing["ticket_id"]:
+                pending = await conn.fetchval(
+                    "SELECT count(*) FROM maintenance_work_orders WHERE ticket_id = $1 AND status != 'COMPLETED'",
+                    existing["ticket_id"],
+                )
+                if pending == 0:
+                    await conn.execute(
+                        "UPDATE maintenance_tickets SET status = 'RESOLVED', closed_at = COALESCE(closed_at, now()) WHERE ticket_id = $1 AND status != 'CLOSED'",
+                        existing["ticket_id"],
+                    )
+            await AuditService.record(
+                conn, "WORK_ORDER", work_order_id, "UPDATE", user_id=x_user_id,
+                old_val=dict(existing), new_val=data,
+            )
+
+    row = await conn.fetchrow(
+        """
+        SELECT 
+            mwo.work_order_id, mwo.ticket_id, mt.description AS ticket_description, u.unit_number,
+            mwo.vendor_id, v.vendor_name, mwo.assigned_user_id, usr.full_name AS assigned_user_name,
+            mwo.cost_bearer, CAST(mwo.quoted_amount AS FLOAT) AS quoted_amount,
+            CAST(mwo.approved_amount AS FLOAT) AS approved_amount, CAST(mwo.vat_amount AS FLOAT) AS vat_amount,
+            CAST(mwo.total_amount AS FLOAT) AS total_amount, mwo.invoice_ref, mwo.notes, mwo.completed_at, mwo.status
+        FROM maintenance_work_orders mwo
+        LEFT JOIN maintenance_tickets mt ON mwo.ticket_id = mt.ticket_id
+        LEFT JOIN units u ON mt.unit_id = u.unit_id
+        LEFT JOIN vendors v ON mwo.vendor_id = v.vendor_id
+        LEFT JOIN users usr ON mwo.assigned_user_id = usr.user_id
+        WHERE mwo.work_order_id = $1
+        """,
+        work_order_id,
+    )
+    return ResponseEnvelope(data=WorkOrderOut(**dict(row)), meta=BaseMeta())
+
+
 # ---------------------------------------------------------
 # Vendors
 # ---------------------------------------------------------
@@ -1255,13 +1324,16 @@ async def create_vendor(
     vendor_id = await get_next_id(conn, "vendors", "vendor")
     st = (payload.status or "ACTIVE").upper()
 
-    await conn.execute(
-        """
-        INSERT INTO vendors (vendor_id, organization_id, vendor_name, phone, email, tax_number, status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-        """,
-        vendor_id, org_id, payload.vendor_name, payload.phone, payload.email, payload.tax_number, st
-    )
+    try:
+        await conn.execute(
+            """
+            INSERT INTO vendors (vendor_id, organization_id, vendor_name, phone, email, tax_number, status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            """,
+            vendor_id, org_id, payload.vendor_name, payload.phone, payload.email, payload.tax_number, st
+        )
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail="A vendor with this VAT / tax_number already exists.")
 
     out = VendorOut(
         vendor_id=vendor_id,
@@ -1274,6 +1346,41 @@ async def create_vendor(
         work_orders_count=0
     )
     return ResponseEnvelope(data=out)
+
+
+@router.patch("/vendors/{vendor_id}", response_model=ResponseEnvelope[VendorOut])
+async def update_vendor(
+    vendor_id: str,
+    payload: VendorUpdateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    existing = await conn.fetchrow("SELECT * FROM vendors WHERE vendor_id = $1", vendor_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    data = payload.model_dump(exclude_unset=True)
+    if "status" in data and data["status"]:
+        data["status"] = data["status"].upper()
+    if data:
+        sets = []
+        params = []
+        for idx, (col, val) in enumerate(data.items(), start=1):
+            sets.append(f"{col} = ${idx}")
+            params.append(val)
+        params.append(vendor_id)
+        async with conn.transaction():
+            await conn.execute(f"UPDATE vendors SET {', '.join(sets)} WHERE vendor_id = ${len(params)}", *params)
+            await AuditService.record(conn, "VENDOR", vendor_id, "UPDATE", user_id=x_user_id, old_val=dict(existing), new_val=data)
+
+    row = await conn.fetchrow(
+        """
+        SELECT v.vendor_id, v.organization_id, v.vendor_name, v.phone, v.email, v.tax_number, v.status,
+               (SELECT count(*) FROM maintenance_work_orders mwo WHERE mwo.vendor_id = v.vendor_id) AS work_orders_count
+        FROM vendors v WHERE v.vendor_id = $1
+        """,
+        vendor_id,
+    )
+    return ResponseEnvelope(data=VendorOut(**dict(row)), meta=BaseMeta())
 
 
 # ---------------------------------------------------------
@@ -1406,6 +1513,160 @@ async def create_management_contract(
     return ResponseEnvelope(data=out)
 
 
+@router.get("/management-contracts/{mc_id}", response_model=ResponseEnvelope[dict])
+async def get_management_contract_detail(mc_id: str, conn: asyncpg.Connection = Depends(get_db)):
+    mc = await conn.fetchrow(
+        """
+        SELECT mc.management_contract_id, mc.customer_id,
+               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
+               mc.contract_number, mc.start_date, mc.end_date, mc.fee_type,
+               CAST(mc.fee_rate AS FLOAT) AS fee_rate, mc.status
+        FROM management_contracts mc
+        LEFT JOIN customers c ON mc.customer_id = c.customer_id
+        WHERE mc.management_contract_id = $1
+        """,
+        mc_id,
+    )
+    if not mc:
+        raise HTTPException(status_code=404, detail="Management contract not found")
+
+    unit_rows = await conn.fetch(
+        """
+        SELECT mu.unit_id, u.unit_number, u.status, CAST(u.rent_price AS FLOAT) AS rent_price,
+               u.building_id, b.name AS building_name, COALESCE(p.name_ar, p.name_en) AS project_name,
+               mu.management_start, mu.management_end
+        FROM managed_units mu
+        JOIN units u ON mu.unit_id = u.unit_id
+        LEFT JOIN buildings b ON u.building_id = b.building_id
+        LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
+        WHERE mu.management_contract_id = $1
+        ORDER BY u.unit_number ASC
+        """,
+        mc_id,
+    )
+    mc_dict = dict(mc)
+    mc_dict["managed_units_count"] = len(unit_rows)
+    mc_dict["managed_units"] = [dict(r) for r in unit_rows]
+    return ResponseEnvelope(data=mc_dict, meta=BaseMeta())
+
+
+@router.patch("/management-contracts/{mc_id}", response_model=ResponseEnvelope[ManagementContractOut])
+async def update_management_contract(
+    mc_id: str,
+    payload: ManagementContractUpdateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    existing = await conn.fetchrow("SELECT * FROM management_contracts WHERE management_contract_id = $1", mc_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Management contract not found")
+
+    data = payload.model_dump(exclude_unset=True)
+    if "fee_type" in data and data["fee_type"]:
+        data["fee_type"] = data["fee_type"].upper()
+    if "status" in data and data["status"]:
+        data["status"] = data["status"].upper()
+
+    if data:
+        sets = []
+        params = []
+        for idx, (col, val) in enumerate(data.items(), start=1):
+            sets.append(f"{col} = ${idx}")
+            params.append(val)
+        params.append(mc_id)
+        async with conn.transaction():
+            await conn.execute(f"UPDATE management_contracts SET {', '.join(sets)} WHERE management_contract_id = ${len(params)}", *params)
+            await AuditService.record(conn, "MANAGEMENT_CONTRACT", mc_id, "UPDATE", user_id=x_user_id, old_val=dict(existing), new_val=data)
+
+    row = await conn.fetchrow(
+        """
+        SELECT mc.management_contract_id, mc.customer_id,
+               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
+               mc.contract_number, mc.start_date, mc.end_date, mc.fee_type,
+               CAST(mc.fee_rate AS FLOAT) AS fee_rate, mc.status,
+               (SELECT count(*) FROM managed_units mu WHERE mu.management_contract_id = mc.management_contract_id) AS managed_units_count
+        FROM management_contracts mc
+        LEFT JOIN customers c ON mc.customer_id = c.customer_id
+        WHERE mc.management_contract_id = $1
+        """,
+        mc_id,
+    )
+    return ResponseEnvelope(data=ManagementContractOut(**dict(row)), meta=BaseMeta())
+
+
+@router.post("/management-contracts/{mc_id}/units/{unit_id}", response_model=ResponseEnvelope[dict], status_code=status.HTTP_201_CREATED)
+async def add_unit_to_management_contract(
+    mc_id: str,
+    unit_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    mc = await conn.fetchrow("SELECT management_contract_id, start_date, end_date FROM management_contracts WHERE management_contract_id = $1", mc_id)
+    if not mc:
+        raise HTTPException(status_code=404, detail="Management contract not found")
+    u = await conn.fetchrow("SELECT unit_id, unit_number FROM units WHERE unit_id = $1", unit_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="Unit not found")
+
+    async with conn.transaction():
+        await conn.execute(
+            """
+            INSERT INTO managed_units (management_contract_id, unit_id, management_start, management_end)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (management_contract_id, unit_id) DO UPDATE SET management_end = EXCLUDED.management_end
+            """,
+            mc_id, unit_id, mc["start_date"], mc["end_date"],
+        )
+        await AuditService.record(conn, "MANAGED_UNIT", f"{mc_id}:{unit_id}", "LINK", user_id=x_user_id, new_val={"management_contract_id": mc_id, "unit_id": unit_id})
+
+    cnt = await conn.fetchval("SELECT count(*) FROM managed_units WHERE management_contract_id = $1", mc_id)
+    return ResponseEnvelope(data={"management_contract_id": mc_id, "unit_id": unit_id, "managed_units_count": cnt}, meta=BaseMeta())
+
+
+@router.post("/management-contracts/{mc_id}/buildings/{building_id}/units", response_model=ResponseEnvelope[dict], status_code=status.HTTP_201_CREATED)
+async def link_building_units_to_management_contract(
+    mc_id: str,
+    building_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    mc = await conn.fetchrow("SELECT management_contract_id, start_date, end_date FROM management_contracts WHERE management_contract_id = $1", mc_id)
+    if not mc:
+        raise HTTPException(status_code=404, detail="Management contract not found")
+    b_units = await conn.fetch("SELECT unit_id FROM units WHERE building_id = $1", building_id)
+    if not b_units:
+        raise HTTPException(status_code=404, detail="No units found for this building")
+
+    async with conn.transaction():
+        for bu in b_units:
+            await conn.execute(
+                """
+                INSERT INTO managed_units (management_contract_id, unit_id, management_start, management_end)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (management_contract_id, unit_id) DO UPDATE SET management_end = EXCLUDED.management_end
+                """,
+                mc_id, bu["unit_id"], mc["start_date"], mc["end_date"],
+            )
+        await AuditService.record(conn, "MANAGEMENT_CONTRACT", mc_id, "LINK_BUILDING", user_id=x_user_id, new_val={"building_id": building_id, "linked_units": len(b_units)})
+
+    cnt = await conn.fetchval("SELECT count(*) FROM managed_units WHERE management_contract_id = $1", mc_id)
+    return ResponseEnvelope(data={"management_contract_id": mc_id, "building_id": building_id, "linked_count": len(b_units), "managed_units_count": cnt}, meta=BaseMeta())
+
+
+@router.delete("/management-contracts/{mc_id}/units/{unit_id}", response_model=ResponseEnvelope[dict])
+async def remove_unit_from_management_contract(
+    mc_id: str,
+    unit_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    async with conn.transaction():
+        await conn.execute("DELETE FROM managed_units WHERE management_contract_id = $1 AND unit_id = $2", mc_id, unit_id)
+        await AuditService.record(conn, "MANAGED_UNIT", f"{mc_id}:{unit_id}", "UNLINK", user_id=x_user_id, old_val={"management_contract_id": mc_id, "unit_id": unit_id})
+    cnt = await conn.fetchval("SELECT count(*) FROM managed_units WHERE management_contract_id = $1", mc_id)
+    return ResponseEnvelope(data={"management_contract_id": mc_id, "unit_id": unit_id, "unlinked": True, "managed_units_count": cnt}, meta=BaseMeta())
+
+
 # ---------------------------------------------------------
 # Owner Relations & Periodic Yield Distributions
 # ---------------------------------------------------------
@@ -1464,8 +1725,8 @@ async def list_owner_distributions(
             CAST(d.net_yield_amount AS FLOAT) AS net_yield_amount,
             d.status,
             d.payment_reference,
-            d.bank_name,
-            d.iban,
+            COALESCE(d.bank_name, c.bank_name) AS bank_name,
+            COALESCE(d.iban, c.bank_iban) AS iban,
             d.paid_at,
             d.notes,
             d.created_at
@@ -1496,7 +1757,8 @@ async def calculate_owner_yield_preview(
     Reconciles actual rent collections against management fee rate and approved owner maintenance work orders.
     """
     contract = await conn.fetchrow("""
-        SELECT mc.*, COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name
+        SELECT mc.*, COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
+               c.bank_name, c.bank_iban
         FROM management_contracts mc
         JOIN customers c ON mc.customer_id = c.customer_id
         WHERE mc.management_contract_id = $1
@@ -1600,6 +1862,8 @@ async def calculate_owner_yield_preview(
         work_orders_count=wo_count,
         other_deductions=other_ded,
         net_yield_amount=net_yield,
+        bank_name=contract["bank_name"] if "bank_name" in contract else None,
+        bank_iban=contract["bank_iban"] if "bank_iban" in contract else None,
         units_breakdown=breakdown
     )
     return ResponseEnvelope(data=preview)
@@ -1622,22 +1886,24 @@ async def create_owner_distribution(
     dist_id = await get_next_id(conn, "owner_yield_distributions", "dist")
     now = datetime.now(timezone.utc)
 
+    cust = await conn.fetchrow("SELECT mobile, bank_name, bank_iban FROM customers WHERE customer_id = $1", preview.owner_customer_id)
+    cust_bank_name = (cust["bank_name"] if cust else None) or preview.bank_name
+    cust_bank_iban = (cust["bank_iban"] if cust else None) or preview.bank_iban
+
     await conn.execute("""
         INSERT INTO owner_yield_distributions (
             distribution_id, organization_id, management_contract_id, owner_customer_id,
             period_start, period_end, gross_rent_collected, management_fee_rate,
             management_fee_amount, maintenance_expenses_deducted, other_deductions,
-            net_yield_amount, status, notes, created_at, updated_at
-        ) VALUES ($1, 'organization-1', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'DRAFT', $12, $13, $13)
+            net_yield_amount, status, bank_name, iban, notes, created_at, updated_at
+        ) VALUES ($1, 'organization-1', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'DRAFT', $12, $13, $14, $15, $15)
     """,
         dist_id, preview.management_contract_id, preview.owner_customer_id,
         preview.period_start, preview.period_end, preview.gross_rent_collected,
         preview.management_fee_rate, preview.management_fee_amount,
         preview.maintenance_expenses_deducted, preview.other_deductions,
-        preview.net_yield_amount, payload.notes, now
+        preview.net_yield_amount, cust_bank_name, cust_bank_iban, payload.notes, now
     )
-
-    cust = await conn.fetchrow("SELECT mobile FROM customers WHERE customer_id = $1", preview.owner_customer_id)
 
     out = OwnerYieldDistributionOut(
         distribution_id=dist_id,
@@ -1656,8 +1922,8 @@ async def create_owner_distribution(
         net_yield_amount=preview.net_yield_amount,
         status="DRAFT",
         payment_reference=None,
-        bank_name=None,
-        iban=None,
+        bank_name=cust_bank_name,
+        iban=cust_bank_iban,
         paid_at=None,
         notes=payload.notes,
         created_at=now
@@ -1684,11 +1950,18 @@ async def record_owner_distribution_payout(
     payload: OwnerYieldDistributionPayoutIn,
     conn: asyncpg.Connection = Depends(get_db)
 ):
-    dist = await conn.fetchrow("SELECT distribution_id, status FROM owner_yield_distributions WHERE distribution_id = $1", distribution_id)
+    dist = await conn.fetchrow("""
+        SELECT d.*, c.bank_name AS customer_bank_name, c.bank_iban AS customer_bank_iban
+        FROM owner_yield_distributions d
+        JOIN customers c ON d.owner_customer_id = c.customer_id
+        WHERE d.distribution_id = $1
+    """, distribution_id)
     if not dist:
         raise HTTPException(status_code=404, detail="Owner distribution not found")
 
     paid_time = payload.paid_at or datetime.now(timezone.utc)
+    eff_bank = payload.bank_name or dist["bank_name"] or dist["customer_bank_name"] or "مصرف الراجحي"
+    eff_iban = payload.iban or dist["iban"] or dist["customer_bank_iban"]
 
     await conn.execute("""
         UPDATE owner_yield_distributions 
@@ -1700,12 +1973,14 @@ async def record_owner_distribution_payout(
             notes = COALESCE($5, notes),
             updated_at = NOW()
         WHERE distribution_id = $6
-    """, payload.payment_reference, payload.bank_name, payload.iban, paid_time, payload.notes, distribution_id)
+    """, payload.payment_reference, eff_bank, eff_iban, paid_time, payload.notes, distribution_id)
 
     return ResponseEnvelope(data={
         "distribution_id": str(distribution_id),
         "status": "PAID",
         "payment_reference": payload.payment_reference,
+        "bank_name": eff_bank,
+        "iban": eff_iban,
         "paid_at": paid_time.isoformat()
     })
 
@@ -1721,7 +1996,8 @@ async def get_owner_distribution_statement_html(
     dist = await conn.fetchrow("""
         SELECT d.*, mc.contract_number, mc.fee_type,
                COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
-               c.mobile AS owner_mobile, c.email AS owner_email, c.national_id_hash AS owner_id_number
+               c.mobile AS owner_mobile, c.email AS owner_email, c.national_id_hash AS owner_id_number,
+               c.bank_name AS customer_bank_name, c.bank_iban AS customer_bank_iban
         FROM owner_yield_distributions d
         JOIN management_contracts mc ON d.management_contract_id = mc.management_contract_id
         JOIN customers c ON d.owner_customer_id = c.customer_id
@@ -1847,8 +2123,8 @@ async def get_owner_distribution_statement_html(
         <h4 style="margin: 0 0 10px 0; color: #6b21a8; font-size: 15px;">💳 بيانات التسوية والتحويل المالي للمالك</h4>
         <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; font-size: 13px;">
             <div><span style="color: #64748b;">رقم الحوالة البنكية / المرجع:</span> <strong>{dist['payment_reference'] or 'قيد الاعتماد'}</strong></div>
-            <div><span style="color: #64748b;">البنك المحول إليه:</span> <strong>{dist['bank_name'] or 'البنك الأهلي السعودي / الراجحي'}</strong></div>
-            <div><span style="color: #64748b;">الآيبان المحول له:</span> <strong>{dist['iban'] or '--'}</strong></div>
+            <div><span style="color: #64748b;">البنك المحول إليه:</span> <strong>{dist['bank_name'] or dist['customer_bank_name'] or 'البنك الأهلي السعودي / الراجحي'}</strong></div>
+            <div><span style="color: #64748b;">الآيبان المحول له:</span> <strong>{dist['iban'] or dist['customer_bank_iban'] or '--'}</strong></div>
             <div><span style="color: #64748b;">تاريخ التحويل الفعلي:</span> <strong>{dist['paid_at'].strftime('%Y-%m-%d') if dist['paid_at'] else 'مجدول'}</strong></div>
         </div>
     </div>

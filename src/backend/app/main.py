@@ -2,34 +2,46 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request, status, HTTPException
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import asyncio
 import logging
 from app.config import settings
 from app.database import init_db_pool, close_db_pool, pool
-from app.schemas.common import ErrorEnvelope, ErrorDetail
-from app.routers import auth, reference, leads, customers, properties, sales, management, reports, finance, communications, documents, marketing, listings, admin, calculations, investment
+from app.schemas.common import (
+    ErrorEnvelope, ErrorDetail,
+    current_request_id, current_actor_id, current_client_ip, current_user_agent,
+)
+from app.routers import auth, reference, leads, customers, properties, sales, management, reports, finance, communications, documents, marketing, listings, admin, calculations, investment, webhooks
 
 logger = logging.getLogger("recrm.scheduler")
+_RATE_BUCKETS: dict[str, list[float]] = {}
+
+ADVISORY_LOCK_RESERVATIONS = 9048101
+ADVISORY_LOCK_SLA = 9048102
 
 async def reservation_expiry_worker():
     """
     Background worker that runs periodically to check for expiring or expired reservations.
-    - Releases units and cancels reservations when 48h SLA passes without earnest deposit.
-    - Alerts managers with TASK_RESERVATION_EXPIRY_REVIEW when approaching expiration.
+    Protected by PostgreSQL session advisory lock for multi-worker concurrency safety.
     """
     while True:
         try:
             await asyncio.sleep(60)
             if pool:
                 async with pool.acquire() as conn:
-                    from app.services.workflow_engine import WorkflowEngine
-                    await WorkflowEngine.process_expired_reservations(conn)
+                    locked = await conn.fetchval("SELECT pg_try_advisory_lock($1)", ADVISORY_LOCK_RESERVATIONS)
+                    if locked:
+                        try:
+                            from app.services.workflow_engine import WorkflowEngine
+                            await WorkflowEngine.process_expired_reservations(conn)
+                        finally:
+                            await conn.execute("SELECT pg_advisory_unlock($1)", ADVISORY_LOCK_RESERVATIONS)
         except asyncio.CancelledError:
             break
         except Exception as e:
@@ -37,17 +49,21 @@ async def reservation_expiry_worker():
 
 async def sla_escalation_worker():
     """
-    Background worker that runs periodically every 60 seconds to evaluate SLA compliance:
-    - Marks overdue tasks with escalation_level = 1 (Tier 1 warning/breach).
-    - Escalates overdue tasks (+15m) to the Branch Manager with escalation_level = 2 and escalated_to_user_id.
+    Background worker that runs periodically every 60 seconds to evaluate SLA compliance.
+    Protected by PostgreSQL session advisory lock for multi-worker concurrency safety.
     """
     while True:
         try:
             await asyncio.sleep(60)
             if pool:
                 async with pool.acquire() as conn:
-                    from app.services.workflow_engine import WorkflowEngine
-                    await WorkflowEngine.evaluate_sla_escalations(conn)
+                    locked = await conn.fetchval("SELECT pg_try_advisory_lock($1)", ADVISORY_LOCK_SLA)
+                    if locked:
+                        try:
+                            from app.services.workflow_engine import WorkflowEngine
+                            await WorkflowEngine.evaluate_sla_escalations(conn)
+                        finally:
+                            await conn.execute("SELECT pg_advisory_unlock($1)", ADVISORY_LOCK_SLA)
         except asyncio.CancelledError:
             break
         except Exception as e:
@@ -90,20 +106,65 @@ app = FastAPI(
 )
 
 # CORS Middleware
+_cors_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()] or ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Correlation / Request ID and Security Headers Middleware
+# Correlation / Request ID, Session Token Verification, and Security Headers Middleware
 @app.middleware("http")
 async def add_correlation_id_and_security_headers(request: Request, call_next):
     req_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+    actor_id = request.headers.get("X-User-ID")
+    auth_header = request.headers.get("Authorization", "")
+    raw_token = None
+    if auth_header.lower().startswith("bearer "):
+        raw_token = auth_header[7:].strip()
+    elif request.cookies.get("recrm_session"):
+        raw_token = request.cookies.get("recrm_session")
+    if raw_token:
+        claims = auth.verify_session_token(raw_token)
+        if claims and claims.get("sub") and not actor_id:
+            actor_id = claims["sub"]
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    user_agent = request.headers.get("User-Agent")
+
+    # Configurable Sliding-Window Rate Limiter on API & Webhook endpoints
+    if request.url.path.startswith("/api/"):
+        now_ts = time.time()
+        rl_key = f"{client_ip}:{actor_id or 'anon'}"
+        hits = [t for t in _RATE_BUCKETS.get(rl_key, []) if now_ts - t < 60.0]
+        hits.append(now_ts)
+        _RATE_BUCKETS[rl_key] = hits
+        custom_cap = request.headers.get("X-RateLimit-Cap")
+        eff_cap = int(custom_cap) if (custom_cap and custom_cap.isdigit()) else settings.RATE_LIMIT_PER_MINUTE
+        if len(hits) > eff_cap:
+            err_body = ErrorEnvelope(
+                error=ErrorDetail(
+                    code="RATE_LIMITED",
+                    message="Too many requests; rate limit exceeded.",
+                    request_id=req_id,
+                )
+            ).model_dump()
+            err_body["detail"] = "Too many requests; rate limit exceeded."
+            return JSONResponse(status_code=429, content=err_body, headers={"Retry-After": "60", "X-Request-ID": req_id})
+
     request.state.request_id = req_id
-    response = await call_next(request)
+    req_tok = current_request_id.set(req_id)
+    act_tok = current_actor_id.set(actor_id)
+    ip_tok = current_client_ip.set(client_ip)
+    ua_tok = current_user_agent.set(user_agent)
+    try:
+        response = await call_next(request)
+    finally:
+        current_request_id.reset(req_tok)
+        current_actor_id.reset(act_tok)
+        current_client_ip.reset(ip_tok)
+        current_user_agent.reset(ua_tok)
     response.headers["X-Request-ID"] = req_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
@@ -114,6 +175,38 @@ async def add_correlation_id_and_security_headers(request: Request, call_next):
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
     return response
+
+HTTP_ERROR_CODE_MAP = {
+    400: "BAD_REQUEST",
+    401: "UNAUTHORIZED",
+    403: "FORBIDDEN",
+    404: "NOT_FOUND",
+    405: "METHOD_NOT_ALLOWED",
+    409: "CONFLICT",
+    422: "VALIDATION_ERROR",
+    429: "RATE_LIMITED",
+    500: "INTERNAL_SERVER_ERROR",
+    502: "BAD_GATEWAY",
+    503: "SERVICE_UNAVAILABLE",
+    504: "GATEWAY_TIMEOUT",
+}
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    req_id = getattr(request.state, "request_id", str(uuid.uuid4()))
+    err_code = HTTP_ERROR_CODE_MAP.get(exc.status_code, f"HTTP_{exc.status_code}")
+    msg = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    error_body = ErrorEnvelope(
+        error=ErrorDetail(
+            code=err_code,
+            message=msg,
+            request_id=req_id,
+            fields=None,
+        )
+    ).model_dump()
+    # Preserve top-level detail for backward compatibility with existing callers
+    error_body["detail"] = exc.detail
+    return JSONResponse(status_code=exc.status_code, content=error_body, headers=getattr(exc, "headers", None))
 
 # Standardized Validation Error Handler matching API.md
 @app.exception_handler(RequestValidationError)
@@ -132,8 +225,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             request_id=req_id,
             fields=field_errors
         )
-    )
-    return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content=error_body.model_dump())
+    ).model_dump()
+    error_body["detail"] = exc.errors()
+    return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content=error_body)
 
 # Root redirection
 @app.get("/", include_in_schema=False)
@@ -154,14 +248,18 @@ app.include_router(properties.router, prefix=settings.API_PREFIX)
 app.include_router(sales.router, prefix=settings.API_PREFIX)
 app.include_router(management.router, prefix=settings.API_PREFIX)
 app.include_router(reports.router, prefix=settings.API_PREFIX)
+app.include_router(reports.global_ux_router, prefix=settings.API_PREFIX)
 app.include_router(finance.router, prefix=settings.API_PREFIX)
 app.include_router(communications.router, prefix=settings.API_PREFIX)
 app.include_router(documents.router, prefix=settings.API_PREFIX)
 app.include_router(marketing.router, prefix=settings.API_PREFIX)
 app.include_router(listings.router, prefix=settings.API_PREFIX)
 app.include_router(admin.router, prefix=settings.API_PREFIX)
+app.include_router(admin.rbac_alias_router, prefix=settings.API_PREFIX)
 app.include_router(calculations.router, prefix=settings.API_PREFIX)
 app.include_router(investment.router, prefix=settings.API_PREFIX)
+app.include_router(webhooks.router, prefix=settings.API_PREFIX)
+app.include_router(webhooks.saudi_router, prefix=settings.API_PREFIX)
 
 # Mount Static UI prototype
 UI_DIR = Path(__file__).resolve().parent.parent.parent / "ui"

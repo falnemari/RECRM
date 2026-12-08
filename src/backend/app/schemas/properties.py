@@ -234,3 +234,25 @@ class UnitSearchCriteria(BaseModel):
     max_price: Optional[float] = None
     min_area: Optional[float] = None
 
+
+class UnitStatusHistoryOut(BaseModel):
+    unit_status_history_id: str
+    unit_id: str
+    old_status: Optional[str] = None
+    new_status: str
+    changed_by_user_id: Optional[str] = None
+    changed_by_user_name: Optional[str] = None
+    changed_at: datetime
+    reason: Optional[str] = None
+
+
+class PropertyMediaOut(BaseModel):
+    media_id: str
+    unit_id: str
+    media_type: str
+    storage_uri: str
+    file_hash: Optional[str] = None
+    sort_order: int = 0
+    created_at: datetime
+
+

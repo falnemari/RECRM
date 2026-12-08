@@ -1,17 +1,32 @@
+import hashlib
+import re
 from datetime import datetime, timezone, timedelta
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from uuid import UUID
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Header
 import asyncpg
 from app.database import get_db, get_next_id
-from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta
+from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta, current_actor_id
 from app.schemas.leads import (
     LeadOut, LeadCreate, LeadUpdate, LeadNoteOut, LeadNoteCreate, LeadUnitItem,
     LeadQualifyIn, LeadContactIn
 )
 from app.routers.auth import check_user_scope_override, resolve_user_data_scope, resolve_data_scope_filter
 from app.services.workflow_engine import WorkflowEngine
+from app.services.audit_service import AuditService
+
+
+class LeadAssignIn(BaseModel):
+    assigned_user_id: str
+    branch_id: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class LeadDeduplicateCheckIn(BaseModel):
+    mobile: Optional[str] = None
+    email: Optional[str] = None
+    national_id: Optional[str] = None
 
 router = APIRouter(prefix="/leads", tags=["Leads"])
 
@@ -978,8 +993,23 @@ async def list_lead_notes(lead_id: str, conn: asyncpg.Connection = Depends(get_d
     )
 
 @router.post("/{lead_id}/notes", response_model=ResponseEnvelope[LeadNoteOut], status_code=status.HTTP_201_CREATED)
-async def add_lead_note(lead_id: str, payload: LeadNoteCreate, conn: asyncpg.Connection = Depends(get_db)):
-    user_id = await conn.fetchval("SELECT user_id FROM users LIMIT 1")
+async def add_lead_note(
+    lead_id: str,
+    payload: LeadNoteCreate,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    exists = await conn.fetchval("SELECT 1 FROM leads WHERE lead_id = $1", lead_id)
+    if not exists:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    cand = x_user_id or current_actor_id.get()
+    user_id = None
+    if cand and cand != "GUEST":
+        user_id = await conn.fetchval("SELECT user_id FROM users WHERE user_id = $1", cand)
+    if not user_id:
+        user_id = await conn.fetchval("SELECT user_id FROM users WHERE status = 'ACTIVE' ORDER BY created_at ASC LIMIT 1")
+
     note_id = await conn.fetchval(
         """
         INSERT INTO lead_notes (lead_id, user_id, note_text, created_at)
@@ -988,6 +1018,7 @@ async def add_lead_note(lead_id: str, payload: LeadNoteCreate, conn: asyncpg.Con
         """,
         lead_id, user_id, payload.note
     )
+    await AuditService.record(conn, "LEAD_NOTE", note_id, "CREATE", user_id=user_id, new_val={"lead_id": lead_id, "note": payload.note})
     query = """
         SELECT 
             ln.note_id,
@@ -1002,6 +1033,131 @@ async def add_lead_note(lead_id: str, payload: LeadNoteCreate, conn: asyncpg.Con
     """
     row = await conn.fetchrow(query, note_id)
     return ResponseEnvelope(data=LeadNoteOut(**dict(row)), meta=BaseMeta())
+
+
+@router.post("/{lead_id}/assign", response_model=ResponseEnvelope[LeadOut])
+async def assign_lead_endpoint(
+    lead_id: str,
+    payload: LeadAssignIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    cur = await conn.fetchrow("SELECT lead_id, customer_id, status, assigned_user_id, branch_id, first_contact_due_at FROM leads WHERE lead_id = $1", lead_id)
+    if not cur:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    agent = await conn.fetchrow("SELECT user_id, branch_id FROM users WHERE user_id = $1 AND status = 'ACTIVE'", payload.assigned_user_id)
+    if not agent:
+        raise HTTPException(status_code=400, detail="Target assigned user not found or inactive.")
+
+    eff_branch = payload.branch_id or agent["branch_id"] or cur["branch_id"]
+    due_at = cur["first_contact_due_at"] or (datetime.now(timezone.utc) + timedelta(minutes=30))
+    async with conn.transaction():
+        await conn.execute(
+            """
+            UPDATE leads
+            SET assigned_user_id = $1,
+                branch_id = COALESCE($2, branch_id),
+                first_contact_due_at = $3,
+                updated_at = now()
+            WHERE lead_id = $4
+            """,
+            payload.assigned_user_id, eff_branch, due_at, lead_id,
+        )
+        await AuditService.record(
+            conn, "LEAD", lead_id, "ASSIGN", user_id=x_user_id,
+            old_val={"assigned_user_id": cur["assigned_user_id"]},
+            new_val={"assigned_user_id": payload.assigned_user_id, "branch_id": eff_branch, "notes": payload.notes},
+        )
+    row = await conn.fetchrow(f"{LEAD_SELECT_QUERY} WHERE l.lead_id = $1", lead_id)
+    units = await fetch_lead_units(conn, lead_id)
+    return ResponseEnvelope(data=LeadOut(**dict(row), units=units), meta=BaseMeta())
+
+
+async def _run_lead_deduplicate_check(
+    conn: asyncpg.Connection,
+    mobile: Optional[str],
+    email: Optional[str],
+    national_id: Optional[str],
+    exclude_lead_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    raw_digits = re.sub(r"\D", "", mobile or "")
+    tail_9 = raw_digits[-9:] if len(raw_digits) >= 9 else None
+    clean_email = email.strip().lower() if (email and email.strip()) else None
+    clean_nid = re.sub(r"[\s\-_]", "", national_id.strip()) if (national_id and national_id.strip()) else None
+    nid_hash = hashlib.sha256(clean_nid.encode()).hexdigest() if clean_nid else None
+
+    conds = []
+    params: List[Any] = []
+    if tail_9:
+        params.append(tail_9)
+        conds.append(f"RIGHT(REGEXP_REPLACE(COALESCE(c.mobile, ''), '[^0-9]', '', 'g'), 9) = ${len(params)}")
+    if clean_email:
+        params.append(clean_email)
+        conds.append(f"LOWER(TRIM(COALESCE(c.email, ''))) = ${len(params)}")
+    if nid_hash and clean_nid:
+        params.extend([clean_nid, nid_hash])
+        conds.append(f"(c.national_id_hash = ${len(params)-1} OR c.national_id_hash = ${len(params)})")
+
+    if not conds:
+        return {"is_duplicate": False, "matched_customers": [], "matched_leads": []}
+
+    cust_rows = await conn.fetch(
+        f"""
+        SELECT c.customer_id, c.customer_type, c.first_name, c.last_name, c.company_name, c.mobile, c.email, c.status
+        FROM customers c
+        WHERE {' OR '.join(conds)}
+        ORDER BY c.created_at ASC
+        LIMIT 20
+        """,
+        *params,
+    )
+    cust_ids = [r["customer_id"] for r in cust_rows]
+    lead_rows = []
+    if cust_ids:
+        if exclude_lead_id:
+            lead_rows = await conn.fetch(
+                "SELECT lead_id, customer_id, status, inquiry_type, assigned_user_id, created_at FROM leads WHERE customer_id = ANY($1::varchar[]) AND lead_id != $2 ORDER BY created_at DESC LIMIT 20",
+                cust_ids, exclude_lead_id
+            )
+        else:
+            lead_rows = await conn.fetch(
+                "SELECT lead_id, customer_id, status, inquiry_type, assigned_user_id, created_at FROM leads WHERE customer_id = ANY($1::varchar[]) ORDER BY created_at DESC LIMIT 20",
+                cust_ids
+            )
+    return {
+        "is_duplicate": len(cust_rows) > 0 or len(lead_rows) > 0,
+        "matched_customers": [dict(r) for r in cust_rows],
+        "matched_leads": [dict(r) for r in lead_rows],
+    }
+
+
+@router.post("/deduplicate/check", response_model=ResponseEnvelope[Dict[str, Any]])
+async def check_new_lead_deduplicate(payload: LeadDeduplicateCheckIn, conn: asyncpg.Connection = Depends(get_db)):
+    data = await _run_lead_deduplicate_check(conn, payload.mobile, payload.email, payload.national_id)
+    return ResponseEnvelope(data=data, meta=BaseMeta())
+
+
+@router.post("/{lead_id}/deduplicate/check", response_model=ResponseEnvelope[Dict[str, Any]])
+async def check_existing_lead_deduplicate(
+    lead_id: str,
+    payload: Optional[LeadDeduplicateCheckIn] = None,
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    l_row = await conn.fetchrow(
+        """
+        SELECT l.lead_id, c.mobile, c.email, c.national_id_hash
+        FROM leads l JOIN customers c ON l.customer_id = c.customer_id
+        WHERE l.lead_id = $1
+        """,
+        lead_id,
+    )
+    if not l_row:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    mob = (payload.mobile if payload and payload.mobile else None) or l_row["mobile"]
+    em = (payload.email if payload and payload.email else None) or l_row["email"]
+    nid = payload.national_id if payload and payload.national_id else None
+    data = await _run_lead_deduplicate_check(conn, mob, em, nid, exclude_lead_id=lead_id)
+    return ResponseEnvelope(data=data, meta=BaseMeta())
 
 
 @router.get("/{lead_id}/inventory", response_model=ResponseEnvelope[dict])

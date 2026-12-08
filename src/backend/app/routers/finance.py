@@ -6,16 +6,17 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Header
 from fastapi.responses import HTMLResponse
 import asyncpg
-from app.database import get_db
+from app.database import get_db, get_next_id
 from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta
 from app.schemas.contracts import (
-    ContractOut, ContractCreate, ContractDetailOut, ConvertReservationIn, AdvanceContractIn,
+    ContractOut, ContractCreate, ContractUpdateIn, ContractDetailOut, ConvertReservationIn, AdvanceContractIn,
     PaymentOut, PaymentCreate, RecordPaymentIn,
     CommissionOut, CommissionCreate,
     FinanceSummary,
     InvoiceOut, CollectInvoiceIn, GenerateFeeInvoicesIn, EditReferenceIn
 )
 from app.services.workflow_engine import WorkflowEngine
+from app.services.audit_service import AuditService
 from app.services.calculation_service import CalculationService
 from app.services.document_templates import render_invoice_document, render_commission_settlement, render_payment_receipt_document, get_base_html_wrapper
 
@@ -401,6 +402,197 @@ async def create_contract(payload: ContractCreate, conn: asyncpg.Connection = De
 
     row = await conn.fetchrow(f"{CONTRACT_SELECT_QUERY} WHERE c.contract_id = $1", contract_id)
     return ResponseEnvelope(data=ContractOut(**dict(row)), meta=BaseMeta())
+
+
+@router.patch("/contracts/{contract_id}", response_model=ResponseEnvelope[ContractOut])
+async def update_contract(
+    contract_id: str,
+    payload: ContractUpdateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_finance_access(conn, x_user_id)
+    existing = await conn.fetchrow("SELECT * FROM contracts WHERE contract_id = $1", contract_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Contract not found")
+
+    data = payload.model_dump(exclude_unset=True)
+    if "status" in data and data["status"]:
+        data["status"] = data["status"].upper()
+    if data:
+        sets = []
+        params = []
+        for idx, (col, val) in enumerate(data.items(), start=1):
+            sets.append(f"{col} = ${idx}")
+            params.append(val)
+        params.append(contract_id)
+        async with conn.transaction():
+            await conn.execute(f"UPDATE contracts SET {', '.join(sets)} WHERE contract_id = ${len(params)}", *params)
+            await AuditService.record(conn, "CONTRACT", contract_id, "UPDATE", user_id=x_user_id, old_val=dict(existing), new_val=data)
+
+    row = await conn.fetchrow(f"{CONTRACT_SELECT_QUERY} WHERE c.contract_id = $1", contract_id)
+    return ResponseEnvelope(data=ContractOut(**dict(row)), meta=BaseMeta())
+
+
+@router.get("/contracts/{contract_id}/payments", response_model=CollectionEnvelope[PaymentOut])
+async def list_contract_payments(
+    contract_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_finance_access(conn, x_user_id)
+    exists = await conn.fetchval("SELECT 1 FROM contracts WHERE contract_id = $1", contract_id)
+    if not exists:
+        raise HTTPException(status_code=404, detail="Contract not found")
+    rows = await conn.fetch(
+        """
+        SELECT payment_id, contract_id, payment_reference, due_date,
+               CAST(amount_due AS FLOAT) AS amount_due,
+               CAST(amount_paid AS FLOAT) AS amount_paid,
+               CAST(amount_due - amount_paid AS FLOAT) AS remaining_balance,
+               paid_at, method, status, notes
+        FROM payments WHERE contract_id = $1 ORDER BY due_date ASC NULLS LAST
+        """,
+        contract_id,
+    )
+    items = [PaymentOut(**dict(r)) for r in rows]
+    return CollectionEnvelope(data=items, meta=CollectionMeta(page=1, page_size=max(1, len(items)), total=len(items)))
+
+
+@router.post("/contracts/{contract_id}/payments", response_model=ResponseEnvelope[PaymentOut], status_code=status.HTTP_201_CREATED)
+async def create_contract_payment(
+    contract_id: str,
+    payload: PaymentCreate,
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_finance_access(conn, x_user_id)
+    con = await conn.fetchrow("SELECT contract_id, contract_number FROM contracts WHERE contract_id = $1", contract_id)
+    if not con:
+        raise HTTPException(status_code=404, detail="Contract not found")
+
+    pay_ref = payload.payment_reference or (f"IDEM-{idempotency_key}" if idempotency_key else None)
+    if pay_ref:
+        dup = await conn.fetchrow(
+            """
+            SELECT payment_id, contract_id, payment_reference, due_date,
+                   CAST(amount_due AS FLOAT) AS amount_due, CAST(amount_paid AS FLOAT) AS amount_paid,
+                   CAST(amount_due - amount_paid AS FLOAT) AS remaining_balance, paid_at, method, status, notes
+            FROM payments WHERE contract_id = $1 AND payment_reference = $2
+            """,
+            contract_id, pay_ref,
+        )
+        if dup:
+            return ResponseEnvelope(data=PaymentOut(**dict(dup)), meta=BaseMeta())
+
+    pay_id = await get_next_id(conn, "payments", "payment")
+    if not pay_ref:
+        pay_ref = f"PAY-{pay_id.split('-')[-1].zfill(6)}"
+    due_dt = payload.due_date or date.today()
+
+    async with conn.transaction():
+        await conn.execute(
+            """
+            INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, status)
+            VALUES ($1, $2, $3, $4, $5, 0, 'DUE')
+            """,
+            pay_id, contract_id, pay_ref, due_dt, payload.amount_due,
+        )
+        await AuditService.record(
+            conn, "PAYMENT", pay_id, "CREATE", user_id=x_user_id,
+            new_val={"contract_id": contract_id, "payment_reference": pay_ref, "amount_due": payload.amount_due},
+        )
+
+    row = await conn.fetchrow(
+        """
+        SELECT payment_id, contract_id, payment_reference, due_date,
+               CAST(amount_due AS FLOAT) AS amount_due, CAST(amount_paid AS FLOAT) AS amount_paid,
+               CAST(amount_due - amount_paid AS FLOAT) AS remaining_balance, paid_at, method, status, notes
+        FROM payments WHERE payment_id = $1
+        """,
+        pay_id,
+    )
+    return ResponseEnvelope(data=PaymentOut(**dict(row)), meta=BaseMeta())
+
+
+@router.get("/contracts/{contract_id}/commissions", response_model=CollectionEnvelope[CommissionOut])
+async def list_contract_commissions(
+    contract_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_finance_access(conn, x_user_id)
+    exists = await conn.fetchval("SELECT 1 FROM contracts WHERE contract_id = $1", contract_id)
+    if not exists:
+        raise HTTPException(status_code=404, detail="Contract not found")
+    rows = await conn.fetch(
+        """
+        SELECT c.commission_id, c.contract_id, c.user_id, u.full_name AS user_name,
+               c.commission_type, CAST(c.rate AS FLOAT) AS rate, CAST(c.amount AS FLOAT) AS amount,
+               c.status, c.approved_at, c.paid_at, c.compensation_type,
+               CAST(c.gross_deal_value AS FLOAT) AS gross_deal_value,
+               CAST(c.gross_brokerage_amount AS FLOAT) AS gross_brokerage_amount,
+               CAST(c.gov_fees_deducted AS FLOAT) AS gov_fees_deducted,
+               CAST(c.net_commission_base AS FLOAT) AS net_commission_base,
+               c.calculation_notes
+        FROM commissions c LEFT JOIN users u ON c.user_id = u.user_id
+        WHERE c.contract_id = $1 ORDER BY c.commission_id DESC
+        """,
+        contract_id,
+    )
+    items = [CommissionOut(**dict(r)) for r in rows]
+    return CollectionEnvelope(data=items, meta=CollectionMeta(page=1, page_size=max(1, len(items)), total=len(items)))
+
+
+@router.post("/contracts/{contract_id}/commissions", response_model=ResponseEnvelope[CommissionOut], status_code=status.HTTP_201_CREATED)
+async def create_contract_commission(
+    contract_id: str,
+    payload: CommissionCreate,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    await verify_finance_access(conn, x_user_id)
+    con = await conn.fetchrow("SELECT contract_id, contract_value FROM contracts WHERE contract_id = $1", contract_id)
+    if not con:
+        raise HTTPException(status_code=404, detail="Contract not found")
+    if payload.rate is not None and payload.rate > 2.5:
+        raise HTTPException(status_code=400, detail="Brokerage commission rate cannot exceed statutory 2.5% ceiling (Article 19).")
+
+    comm_id = await conn.fetchval("SELECT ('comm-' || nextval('seq_commissions_id'))")
+    deal_val = float(con["contract_value"] or 0.0)
+    async with conn.transaction():
+        await conn.execute(
+            """
+            INSERT INTO commissions (
+                commission_id, contract_id, user_id, commission_type, rate, amount, status,
+                compensation_type, gross_deal_value, gross_brokerage_amount, gov_fees_deducted, net_commission_base
+            ) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', 'COMMISSION', $7, $6, 0, $6)
+            """,
+            comm_id, contract_id, payload.user_id, payload.commission_type.upper(),
+            payload.rate or 2.5, payload.amount, deal_val,
+        )
+        await AuditService.record(
+            conn, "COMMISSION", comm_id, "CREATE", user_id=x_user_id,
+            new_val={"contract_id": contract_id, "user_id": payload.user_id, "rate": payload.rate, "amount": payload.amount},
+        )
+
+    row = await conn.fetchrow(
+        """
+        SELECT c.commission_id, c.contract_id, c.user_id, u.full_name AS user_name,
+               c.commission_type, CAST(c.rate AS FLOAT) AS rate, CAST(c.amount AS FLOAT) AS amount,
+               c.status, c.approved_at, c.paid_at, c.compensation_type,
+               CAST(c.gross_deal_value AS FLOAT) AS gross_deal_value,
+               CAST(c.gross_brokerage_amount AS FLOAT) AS gross_brokerage_amount,
+               CAST(c.gov_fees_deducted AS FLOAT) AS gov_fees_deducted,
+               CAST(c.net_commission_base AS FLOAT) AS net_commission_base,
+               c.calculation_notes
+        FROM commissions c LEFT JOIN users u ON c.user_id = u.user_id
+        WHERE c.commission_id = $1
+        """,
+        comm_id,
+    )
+    return ResponseEnvelope(data=CommissionOut(**dict(row)), meta=BaseMeta())
 
 @router.post("/reservations/{reservation_id}/initiate-contract", response_model=ResponseEnvelope[ContractOut], status_code=status.HTTP_201_CREATED)
 async def initiate_contract(
@@ -870,8 +1062,8 @@ async def get_payment_html(
             c.contract_number,
             COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
             u.unit_number,
-            'مصرف الراجحي' AS bank_name,
-            'SA0380000000608010167890' AS bank_iban,
+            COALESCE(cust.bank_name, 'مصرف الراجحي') AS bank_name,
+            COALESCE(cust.bank_iban, 'SA0380000000608010167890') AS bank_iban,
             COALESCE(p.notes, 'دفعة تعاقدية مبيعات') AS installment_label
         FROM payments p
         LEFT JOIN contracts c ON p.contract_id = c.contract_id
@@ -902,8 +1094,8 @@ async def get_payment_html(
                 ten.contract_number,
                 COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
                 u.unit_number,
-                COALESCE(ten.bank_name, 'مصرف الراجحي') AS bank_name,
-                COALESCE(ten.bank_iban, 'SA0380000000608010167890') AS bank_iban,
+                COALESCE(ten.bank_name, cust.bank_name, 'مصرف الراجحي') AS bank_name,
+                COALESCE(ten.bank_iban, cust.bank_iban, 'SA0380000000608010167890') AS bank_iban,
                 'دفعة إيجار تعاقدية' AS installment_label
             FROM rent_collections rc
             JOIN tenancies ten ON rc.tenancy_id = ten.tenancy_id

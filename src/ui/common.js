@@ -231,6 +231,10 @@
             options.headers['Content-Type'] = options.headers['Content-Type'] || 'application/json';
             const activeUser = localStorage.getItem('recrm_user_id') || 'user-51';
             options.headers['X-User-ID'] = options.headers['X-User-ID'] || activeUser;
+            const sessionTok = localStorage.getItem('recrm_auth_token');
+            if (sessionTok && !options.headers['Authorization']) {
+                options.headers['Authorization'] = `Bearer ${sessionTok}`;
+            }
         }
 
         try {
@@ -1803,7 +1807,200 @@
     }
 
     // -------------------------------------------------------------------------
-    // 10. Global Namespace Export
+    // 10. Global Omnibar (Search + Alert Bell + 10-Domain Reports) & Mobile CSS
+    // -------------------------------------------------------------------------
+    function injectGlobalResponsiveAndOmnibar() {
+        if (!document.getElementById('recrm-global-responsive-css')) {
+            const st = document.createElement('style');
+            st.id = 'recrm-global-responsive-css';
+            st.textContent = `
+                #recrm-global-omnibar {
+                    background: #0f172a;
+                    border-bottom: 1px solid #1e293b;
+                    padding: 6px 18px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 12px;
+                    flex-wrap: wrap;
+                    color: #f8fafc;
+                    font-size: 0.85em;
+                    position: relative;
+                    z-index: 950;
+                }
+                #recrm-global-search-input {
+                    background: #1e293b;
+                    border: 1px solid #334155;
+                    color: #fff;
+                    border-radius: 6px;
+                    padding: 5px 12px;
+                    min-width: 240px;
+                    font-size: 0.92em;
+                }
+                #recrm-global-search-results, #recrm-alert-dropdown {
+                    position: absolute;
+                    top: 38px;
+                    background: #ffffff;
+                    color: #0f172a;
+                    border: 1px solid #cbd5e1;
+                    border-radius: 8px;
+                    box-shadow: 0 12px 28px rgba(0,0,0,0.22);
+                    min-width: 320px;
+                    max-width: 420px;
+                    max-height: 360px;
+                    overflow-y: auto;
+                    display: none;
+                    z-index: 9999;
+                }
+                @media (max-width: 768px) {
+                    .table-responsive table, table.mobile-cards {
+                        display: block;
+                        width: 100%;
+                        overflow-x: auto;
+                        -webkit-overflow-scrolling: touch;
+                    }
+                    .toolbar, .filters, .form-row {
+                        flex-direction: column !important;
+                        align-items: stretch !important;
+                    }
+                    #recrm-global-search-input {
+                        min-width: 150px;
+                        flex: 1;
+                    }
+                }
+            `;
+            document.head.appendChild(st);
+        }
+
+        if (document.getElementById('recrm-global-omnibar') || !document.body) return;
+        const isAr = (localStorage.getItem('recrm_lang') || 'ar') === 'ar';
+        const bar = document.createElement('div');
+        bar.id = 'recrm-global-omnibar';
+        bar.innerHTML = `
+            <div style="position:relative; display:flex; align-items:center; gap:8px;">
+                <span>🔍</span>
+                <input type="search" id="recrm-global-search-input" placeholder="${isAr ? 'بحث شامل (عميل، طلب، وحدة، عقد، صيانة)...' : 'Global search (Customer, Lead, Unit, Contract)...'}" autocomplete="off">
+                <div id="recrm-global-search-results"></div>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; position:relative;">
+                <button type="button" onclick="window.RECRM.ui.openDomainReportsModal()" style="background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; padding:4px 10px; cursor:pointer; font-weight:600;">
+                    📊 ${isAr ? 'التقارير والتصدير CSV' : 'Reports & CSV'}
+                </button>
+                <button type="button" id="recrm-alert-bell-btn" style="background:#1e293b; color:#fff; border:1px solid #334155; border-radius:6px; padding:4px 10px; cursor:pointer; position:relative;">
+                    🔔 <span id="recrm-alert-badge" style="background:#ef4444; color:#fff; border-radius:999px; padding:1px 6px; font-size:0.75em; font-weight:700; display:none;">0</span>
+                </button>
+                <div id="recrm-alert-dropdown" style="inset-inline-end:0;"></div>
+            </div>
+        `;
+        document.body.insertBefore(bar, document.body.firstChild);
+
+        const sInput = document.getElementById('recrm-global-search-input');
+        const sBox = document.getElementById('recrm-global-search-results');
+        sInput.addEventListener('input', utils.debounce(async () => {
+            const q = (sInput.value || '').trim();
+            if (!q) { sBox.style.display = 'none'; return; }
+            try {
+                const res = await apiRequest(`/api/v1/search?q=${encodeURIComponent(q)}`);
+                const items = (res.data && res.data.results) || [];
+                sBox.innerHTML = items.length ? items.map(it => `
+                    <a href="${it.url}" style="display:block; padding:8px 12px; border-bottom:1px solid #f1f5f9; text-decoration:none; color:#0f172a;">
+                        <div style="font-size:0.75em; font-weight:700; color:#2563eb;">${it.entity} • ${it.id}</div>
+                        <div style="font-weight:700; font-size:0.9em;">${utils.escapeHtml(it.title || '')}</div>
+                        <div style="font-size:0.78em; color:#64748b;">${utils.escapeHtml(it.subtitle || '')}</div>
+                    </a>
+                `).join('') : `<div style="padding:12px; color:#94a3b8; text-align:center;">No matches</div>`;
+                sBox.style.display = 'block';
+            } catch (_) {}
+        }, 260));
+
+        const bellBtn = document.getElementById('recrm-alert-bell-btn');
+        const alertDrop = document.getElementById('recrm-alert-dropdown');
+        const badge = document.getElementById('recrm-alert-badge');
+        async function refreshAlerts() {
+            try {
+                const res = await apiRequest('/api/v1/notifications/alerts');
+                const alerts = (res.data && res.data.alerts) || [];
+                if (alerts.length > 0) {
+                    badge.textContent = alerts.length;
+                    badge.style.display = 'inline-block';
+                } else {
+                    badge.style.display = 'none';
+                }
+                alertDrop.innerHTML = alerts.length ? alerts.map(a => `
+                    <a href="${a.url}" style="display:block; padding:9px 12px; border-bottom:1px solid #f1f5f9; text-decoration:none; color:#0f172a;">
+                        <div style="font-size:0.74em; font-weight:700; color:${a.severity === 'HIGH' ? '#dc2626' : '#d97706'};">${a.type}</div>
+                        <div style="font-size:0.88em; font-weight:600;">${utils.escapeHtml(a.title)}</div>
+                    </a>
+                `).join('') : `<div style="padding:14px; color:#64748b; text-align:center;">✓ All SLA & compliance queues clear</div>`;
+            } catch (_) {}
+        }
+        bellBtn.onclick = () => {
+            alertDrop.style.display = alertDrop.style.display === 'block' ? 'none' : 'block';
+        };
+        document.addEventListener('click', (ev) => {
+            if (!bar.contains(ev.target)) {
+                sBox.style.display = 'none';
+                alertDrop.style.display = 'none';
+            }
+        });
+        refreshAlerts();
+    }
+
+    async function openDomainReportsModal() {
+        let overlay = document.getElementById('recrm-reports-hub-modal');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'recrm-reports-hub-modal';
+            overlay.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.65); display:flex; align-items:center; justify-content:center; z-index:99998;';
+            document.body.appendChild(overlay);
+        }
+        const domains = ['leads', 'pipeline', 'inventory', 'sales', 'maintenance', 'collections', 'commissions', 'marketing', 'security', 'integrations/health'];
+        overlay.innerHTML = `
+            <div style="background:#fff; border-radius:12px; max-width:880px; width:95%; max-height:88vh; overflow-y:auto; padding:20px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 style="margin:0;">📊 Enterprise Domain Reports & CSV Export</h3>
+                    <button type="button" onclick="document.getElementById('recrm-reports-hub-modal').style.display='none'" style="border:none; background:#e2e8f0; border-radius:6px; padding:4px 10px; cursor:pointer;">✕</button>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+                    <select id="rep-domain-sel" style="padding:6px 10px; border:1px solid #cbd5e1; border-radius:6px;">
+                        ${domains.map(d => `<option value="${d}">${d.toUpperCase()}</option>`).join('')}
+                    </select>
+                    <input type="date" id="rep-from" style="padding:6px; border:1px solid #cbd5e1; border-radius:6px;">
+                    <input type="date" id="rep-to" style="padding:6px; border:1px solid #cbd5e1; border-radius:6px;">
+                    <button type="button" id="rep-run-btn" style="background:#2563eb; color:#fff; border:none; border-radius:6px; padding:6px 14px; cursor:pointer; font-weight:700;">Run Report</button>
+                    <button type="button" id="rep-csv-btn" style="background:#0f172a; color:#fff; border:none; border-radius:6px; padding:6px 14px; cursor:pointer; font-weight:700;">⬇ Export CSV</button>
+                </div>
+                <pre id="rep-summary-box" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; font-size:0.84em; overflow-x:auto;">Select a domain and click Run Report.</pre>
+            </div>
+        `;
+        overlay.style.display = 'flex';
+        const buildParams = (fmt) => {
+            const f = document.getElementById('rep-from').value;
+            const t = document.getElementById('rep-to').value;
+            const q = new URLSearchParams({ format: fmt });
+            if (f) q.set('date_from', f);
+            if (t) q.set('date_to', t);
+            return q.toString();
+        };
+        document.getElementById('rep-run-btn').onclick = async () => {
+            const dom = document.getElementById('rep-domain-sel').value;
+            const res = await apiRequest(`/api/v1/reports/${dom}?${buildParams('json')}`);
+            document.getElementById('rep-summary-box').textContent = JSON.stringify(res.data.summary, null, 2) + `\n\nSample Rows (${res.data.count}):\n` + JSON.stringify((res.data.rows || []).slice(0, 5), null, 2);
+        };
+        document.getElementById('rep-csv-btn').onclick = () => {
+            const dom = document.getElementById('rep-domain-sel').value;
+            window.open(`${getApiBase()}/api/v1/reports/${dom}?${buildParams('csv')}`, '_blank');
+        };
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', injectGlobalResponsiveAndOmnibar);
+    } else {
+        setTimeout(injectGlobalResponsiveAndOmnibar, 0);
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Global Namespace Export
     // -------------------------------------------------------------------------
     const RECRM = {
         api,
@@ -1813,6 +2010,7 @@
             confirm: confirmDialog,
             renderPagination,
             openSituationModal,
+            openDomainReportsModal,
             showEditViewingModal,
             showViewingsManagerModal,
             collectSituationInvoice,

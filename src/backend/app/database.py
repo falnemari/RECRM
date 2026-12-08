@@ -1,11 +1,30 @@
+import asyncio
+from functools import wraps
 import asyncpg
 from typing import AsyncGenerator, Optional
 import logging
 from app.config import settings
+from app.schemas.common import current_actor_id
 
 logger = logging.getLogger("recrm.database")
 
 pool: Optional[asyncpg.Pool] = None
+
+
+def retry_on_deadlock(max_attempts: int = 3, base_delay: float = 0.08):
+    """Retries async DB operations on PostgreSQL DeadlockDetectedError / SerializationError."""
+    def decorator(func):
+        @wraps(func)
+        async def wrapper(*args, **kwargs):
+            for attempt in range(max_attempts):
+                try:
+                    return await func(*args, **kwargs)
+                except (asyncpg.DeadlockDetectedError, asyncpg.SerializationError):
+                    if attempt == max_attempts - 1:
+                        raise
+                    await asyncio.sleep(base_delay * (2 ** attempt))
+        return wrapper
+    return decorator
 
 async def init_db_pool() -> asyncpg.Pool:
     global pool
@@ -33,10 +52,15 @@ async def close_db_pool() -> None:
         logger.info("PostgreSQL asyncpg connection pool closed.")
 
 async def get_db() -> AsyncGenerator[asyncpg.Connection, None]:
-    """Dependency that yields a database connection from the pool."""
+    """Dependency that yields a database connection from the pool and propagates actor context."""
     if pool is None:
         raise RuntimeError("Database connection pool is not initialized")
     async with pool.acquire() as conn:
+        actor = current_actor_id.get()
+        try:
+            await conn.execute("SELECT set_config('app.current_user_id', $1, false)", actor or "")
+        except Exception:
+            pass
         yield conn
 
 async def get_next_id(conn: asyncpg.Connection, table_name: str, prefix: str) -> str:

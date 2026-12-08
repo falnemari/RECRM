@@ -1,13 +1,19 @@
 from typing import Optional, List, Dict, Any
 from uuid import uuid4
 from datetime import datetime, date, timezone
+from pathlib import Path
 import hashlib
+import hmac
 import json
+import mimetypes
+import os
+import time
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Request, Header
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 import asyncpg
+from app.config import settings
 from app.database import get_db, get_next_id
-from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope
+from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta, current_actor_id, parse_multipart_form_body
 from app.schemas.documents import (
     DocumentsSummaryOut,
     DocumentTypeOut,
@@ -16,6 +22,31 @@ from app.schemas.documents import (
     DocumentAccessLogOut
 )
 from app.services.document_templates import render_document_html
+from app.services.audit_service import AuditService
+
+VAULT_STORAGE_ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent / "storage" / "documents"
+MAX_DOC_UPLOAD_BYTES = 25 * 1024 * 1024
+
+
+def _sign_document_token(doc_id: str, action: str, exp_ts: int) -> str:
+    msg = f"{doc_id}:{action}:{exp_ts}".encode("utf-8")
+    return hmac.new(settings.AUTH_SECRET_KEY.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
+def _verify_document_token(doc_id: str, action: str, exp_ts: int, token: str) -> bool:
+    if exp_ts < int(time.time()):
+        return False
+    expected = _sign_document_token(doc_id, action, exp_ts)
+    return hmac.compare_digest(expected, token or "")
+
+
+async def _resolve_doc_actor(conn: asyncpg.Connection, x_user_id: Optional[str], fallback_uid: Optional[str] = None) -> Optional[str]:
+    cand = x_user_id or current_actor_id.get() or fallback_uid
+    if cand and cand != "GUEST":
+        ok = await conn.fetchval("SELECT user_id FROM users WHERE user_id = $1", cand)
+        if ok:
+            return ok
+    return await conn.fetchval("SELECT user_id FROM users WHERE status = 'ACTIVE' ORDER BY created_at ASC LIMIT 1")
 
 router = APIRouter(tags=["Document Management"])
 
@@ -455,12 +486,58 @@ async def list_documents(
         meta=CollectionMeta(page=page, page_size=page_size, total=total)
     )
 
+@router.post("/documents/upload-url", response_model=ResponseEnvelope[Dict[str, Any]])
+async def generate_document_upload_url(
+    file_name: str = Query("document.pdf"),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+):
+    exp_ts = int(time.time()) + 3600
+    sig = _sign_document_token(file_name, "UPLOAD", exp_ts)
+    return ResponseEnvelope(
+        data={
+            "file_name": file_name,
+            "upload_url": f"/api/v1/documents?expires={exp_ts}&token={sig}",
+            "method": "POST",
+            "expires_in_seconds": 3600,
+        },
+        meta=BaseMeta(),
+    )
+
+
 @router.post("/documents", response_model=ResponseEnvelope[DocumentOut], status_code=status.HTTP_201_CREATED)
 async def create_document(
-    payload: DocumentCreateIn,
     request: Request,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     conn: asyncpg.Connection = Depends(get_db)
 ):
+    ct = request.headers.get("content-type", "")
+    raw_file_bytes: Optional[bytes] = None
+    if "multipart/form-data" in ct:
+        fields, files = parse_multipart_form_body(ct, await request.body())
+        uploaded_name = None
+        if "file" in files:
+            uploaded_name, raw_file_bytes, _ = files["file"]
+        elif files:
+            uploaded_name, raw_file_bytes, _ = next(iter(files.values()))
+        payload = DocumentCreateIn(
+            file_name=fields.get("file_name") or uploaded_name or "uploaded_document.bin",
+            document_type_id=fields.get("document_type_id") or None,
+            document_type_code=fields.get("document_type_code") or "TITLE_DEED",
+            customer_id=fields.get("customer_id") or None,
+            unit_id=fields.get("unit_id") or None,
+            contract_id=fields.get("contract_id") or None,
+            lead_id=fields.get("lead_id") or None,
+            opportunity_id=fields.get("opportunity_id") or None,
+            task_id=fields.get("task_id") or None,
+            notes=fields.get("notes") or None,
+            issued_at=date.fromisoformat(fields["issued_at"][:10]) if fields.get("issued_at") else None,
+            expires_at=date.fromisoformat(fields["expires_at"][:10]) if fields.get("expires_at") else None,
+            status=fields.get("status") or "ACTIVE",
+            uploaded_by_user_id=fields.get("uploaded_by_user_id") or None,
+        )
+    else:
+        payload = DocumentCreateIn(**(await request.json()))
+
     org = await conn.fetchrow("SELECT organization_id FROM organizations WHERE status = 'ACTIVE' LIMIT 1")
     if not org:
         org = await conn.fetchrow("SELECT organization_id FROM organizations LIMIT 1")
@@ -478,22 +555,24 @@ async def create_document(
 
     doc_id = await get_next_id(conn, "documents", "document")
     now = datetime.now(timezone.utc)
-    storage_uri = payload.storage_uri or f"s3://recrm-documents/{org_id}/{doc_id}/{payload.file_name}"
-    
-    # Generate unique sha256 hash for deduplication and integrity
-    file_hash = hashlib.sha256(f"{doc_id}-{payload.file_name}-{now.isoformat()}".encode()).hexdigest()
 
-    user_id = payload.uploaded_by_user_id
-    user_name = None
-    if not user_id:
-        default_user = await conn.fetchrow("SELECT user_id, full_name FROM users WHERE status = 'ACTIVE' LIMIT 1")
-        if default_user:
-            user_id = default_user["user_id"]
-            user_name = default_user["full_name"]
+    if raw_file_bytes is not None:
+        if len(raw_file_bytes) == 0:
+            raise HTTPException(status_code=400, detail="Uploaded document file is empty.")
+        if len(raw_file_bytes) > MAX_DOC_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="Uploaded document exceeds 25MB limit.")
+        file_hash = hashlib.sha256(raw_file_bytes).hexdigest()
+        VAULT_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+        safe_base = os.path.basename(payload.file_name).replace(" ", "_")
+        disk_name = f"{doc_id}_v1_{safe_base}"
+        (VAULT_STORAGE_ROOT / disk_name).write_bytes(raw_file_bytes)
+        storage_uri = f"vault://documents/{disk_name}"
     else:
-        usr = await conn.fetchrow("SELECT full_name FROM users WHERE user_id = $1", user_id)
-        if usr:
-            user_name = usr["full_name"]
+        storage_uri = payload.storage_uri or f"vault://documents/{doc_id}/{payload.file_name}"
+        file_hash = hashlib.sha256(f"{doc_id}-{payload.file_name}-{now.isoformat()}".encode()).hexdigest()
+
+    user_id = await _resolve_doc_actor(conn, x_user_id, payload.uploaded_by_user_id)
+    user_name = await conn.fetchval("SELECT full_name FROM users WHERE user_id = $1", user_id) if user_id else None
 
     cust_name = None
     if payload.customer_id:
@@ -546,6 +625,10 @@ async def create_document(
             ) VALUES ($1, $2, 'UPLOAD', $3, $4)
             """,
             doc_id, user_id, now, client_ip
+        )
+        await AuditService.record(
+            conn, "DOCUMENT", doc_id, "UPLOAD", user_id=user_id,
+            new_val={"file_name": payload.file_name, "version_no": 1, "file_hash": file_hash},
         )
 
     is_exp = bool(payload.expires_at and payload.expires_at < date.today())
@@ -1398,42 +1481,165 @@ async def generate_workflow_document(
 
     return ResponseEnvelope(data=DocumentOut(**dict(row)))
 
+@router.post("/documents/{document_id}/versions", response_model=ResponseEnvelope[DocumentOut])
+async def upload_document_version(
+    document_id: str,
+    request: Request,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    doc = await conn.fetchrow("SELECT * FROM documents WHERE document_id = $1", document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    ct = request.headers.get("content-type", "")
+    raw_file_bytes: Optional[bytes] = None
+    new_file_name = doc["file_name"]
+    new_notes = doc["notes"]
+    new_expires_at = doc["expires_at"]
+    explicit_uri = None
+
+    if "multipart/form-data" in ct:
+        fields, files = parse_multipart_form_body(ct, await request.body())
+        if "file" in files:
+            up_name, raw_file_bytes, _ = files["file"]
+            new_file_name = fields.get("file_name") or up_name or new_file_name
+        elif files:
+            up_name, raw_file_bytes, _ = next(iter(files.values()))
+            new_file_name = fields.get("file_name") or up_name or new_file_name
+        elif fields.get("file_name"):
+            new_file_name = fields["file_name"]
+        if fields.get("notes"):
+            new_notes = fields["notes"]
+        if fields.get("expires_at"):
+            new_expires_at = date.fromisoformat(fields["expires_at"][:10])
+    else:
+        body = await request.json()
+        new_file_name = body.get("file_name") or new_file_name
+        explicit_uri = body.get("storage_uri")
+        if "notes" in body and body["notes"] is not None:
+            new_notes = body["notes"]
+        if body.get("expires_at"):
+            new_expires_at = date.fromisoformat(str(body["expires_at"])[:10])
+
+    next_ver = int(doc["version_no"] or 1) + 1
+    now = datetime.now(timezone.utc)
+
+    if raw_file_bytes is not None:
+        if len(raw_file_bytes) == 0:
+            raise HTTPException(status_code=400, detail="Uploaded version file is empty.")
+        file_hash = hashlib.sha256(raw_file_bytes).hexdigest()
+        VAULT_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+        safe_base = os.path.basename(new_file_name).replace(" ", "_")
+        disk_name = f"{document_id}_v{next_ver}_{safe_base}"
+        (VAULT_STORAGE_ROOT / disk_name).write_bytes(raw_file_bytes)
+        new_uri = f"vault://documents/{disk_name}"
+    else:
+        new_uri = explicit_uri or f"vault://documents/{document_id}/v{next_ver}/{new_file_name}"
+        file_hash = hashlib.sha256(f"{document_id}-v{next_ver}-{new_file_name}-{now.isoformat()}".encode()).hexdigest()
+
+    user_id = await _resolve_doc_actor(conn, x_user_id)
+    client_ip = request.client.host if request.client else "127.0.0.1"
+
+    async with conn.transaction():
+        await conn.execute(
+            """
+            UPDATE documents
+            SET file_name = $1, storage_uri = $2, file_hash = $3, version_no = $4,
+                notes = $5, expires_at = $6, uploaded_by_user_id = COALESCE($7, uploaded_by_user_id)
+            WHERE document_id = $8
+            """,
+            new_file_name, new_uri, file_hash, next_ver, new_notes, new_expires_at, user_id, document_id,
+        )
+        await conn.execute(
+            "INSERT INTO document_access_log (document_id, user_id, action, accessed_at, ip_address) VALUES ($1, $2, 'NEW_VERSION', NOW(), $3)",
+            document_id, user_id, client_ip,
+        )
+        await AuditService.record(
+            conn, "DOCUMENT", document_id, "NEW_VERSION", user_id=user_id,
+            old_val={"version_no": doc["version_no"], "file_name": doc["file_name"]},
+            new_val={"version_no": next_ver, "file_name": new_file_name, "file_hash": file_hash},
+        )
+
+    return await get_document(document_id=document_id, request=request, conn=conn)
+
+
 @router.post("/documents/{document_id}/access-url", response_model=ResponseEnvelope[dict])
 async def generate_access_url(
     document_id: str,
     request: Request,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     conn: asyncpg.Connection = Depends(get_db)
 ):
-    doc = await conn.fetchrow("SELECT document_id, file_name, storage_uri FROM documents WHERE document_id = $1", document_id)
+    doc = await conn.fetchrow("SELECT document_id, file_name, storage_uri, version_no FROM documents WHERE document_id = $1", document_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    default_user = await conn.fetchrow("SELECT user_id FROM users WHERE status = 'ACTIVE' LIMIT 1")
-    user_id = default_user["user_id"] if default_user else "user-1"
+    user_id = await _resolve_doc_actor(conn, x_user_id)
     client_ip = request.client.host if request.client else "127.0.0.1"
 
-    # Log download action
     await conn.execute(
         """
         INSERT INTO document_access_log (
             document_id, user_id, action, accessed_at, ip_address
-        ) VALUES ($1, $2, 'DOWNLOAD', NOW(), $3)
+        ) VALUES ($1, $2, 'ACCESS_URL', NOW(), $3)
         """,
         document_id, user_id, client_ip
     )
 
-    signed_token = uuid4().hex
+    exp_ts = int(time.time()) + 3600
+    sig = _sign_document_token(document_id, "DOWNLOAD", exp_ts)
     if doc.get("storage_uri") and doc["storage_uri"].startswith("/ui/"):
         access_url = doc["storage_uri"]
     else:
-        access_url = f"https://storage.recrm.sa/signed-access/{document_id}/{doc['file_name']}?token={signed_token}&expires_in=3600"
+        access_url = f"/api/v1/documents/{document_id}/download?expires={exp_ts}&token={sig}"
 
     return ResponseEnvelope(data={
         "document_id": str(document_id),
         "file_name": doc["file_name"],
+        "version_no": doc["version_no"],
         "access_url": access_url,
         "expires_in_seconds": 3600
     })
+
+
+@router.get("/documents/{document_id}/download")
+async def download_signed_document(
+    document_id: str,
+    expires: int = Query(...),
+    token: str = Query(...),
+    request: Request = None,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    if not _verify_document_token(document_id, "DOWNLOAD", expires, token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid or expired signed document download URL.")
+
+    doc = await conn.fetchrow("SELECT document_id, file_name, storage_uri FROM documents WHERE document_id = $1", document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    user_id = await _resolve_doc_actor(conn, x_user_id)
+    client_ip = request.client.host if (request and request.client) else "127.0.0.1"
+    await conn.execute(
+        "INSERT INTO document_access_log (document_id, user_id, action, accessed_at, ip_address) VALUES ($1, $2, 'DOWNLOAD', NOW(), $3)",
+        document_id, user_id, client_ip,
+    )
+
+    uri = doc["storage_uri"] or ""
+    if uri.startswith("vault://documents/"):
+        rel = uri[len("vault://documents/"):]
+        disk_path = VAULT_STORAGE_ROOT / rel
+        if disk_path.is_file():
+            mime, _ = mimetypes.guess_type(doc["file_name"])
+            return Response(
+                content=disk_path.read_bytes(),
+                media_type=mime or "application/octet-stream",
+                headers={"Content-Disposition": f'inline; filename="{os.path.basename(doc["file_name"])}"'},
+            )
+
+    html_resp = await get_document_html(document_id=document_id, request=request, conn=conn)
+    return html_resp
 
 @router.get("/documents/{document_id}/access-log", response_model=CollectionEnvelope[DocumentAccessLogOut])
 async def get_document_access_log(

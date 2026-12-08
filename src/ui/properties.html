@@ -1877,9 +1877,11 @@
                             </div>
                         </div>
                         <div class="card-actions" style="display: flex; gap: 6px; flex-wrap: wrap;">
-                            <button type="button" class="btn btn-sm" onclick="viewUnitDetails('${u.unit_id}')" style="flex: 1; min-width: 75px;">👁️ ${t.btn_view_details}</button>
-                            <button type="button" class="btn btn-primary-sm" onclick="openEditUnitModal('${u.unit_id}')" style="flex: 1; min-width: 75px;">✏️ ${t.btn_edit}</button>
-                            <button type="button" class="btn btn-sm" onclick="confirmDeleteUnitDirect('${u.unit_id}')" style="flex: 1; min-width: 75px; background: #fff1f2; border: 1px solid #fecdd3; color: #be123c; font-weight: 600;">🗑️ ${isAr ? 'حذف' : 'Delete'}</button>
+                            <button type="button" class="btn btn-sm" onclick="viewUnitDetails('${u.unit_id}')" style="flex: 1; min-width: 70px;">👁️ ${t.btn_view_details}</button>
+                            <button type="button" class="btn btn-primary-sm" onclick="openEditUnitModal('${u.unit_id}')" style="flex: 1; min-width: 70px;">✏️ ${t.btn_edit}</button>
+                            <button type="button" class="btn btn-sm" onclick="openUnitStatusHistoryModal('${u.unit_id}', '${u.unit_number}', '${u.status}')" style="flex: 1; min-width: 70px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; font-weight: 600;">📜 ${isAr ? 'السجل' : 'History'}</button>
+                            <button type="button" class="btn btn-sm" onclick="openUnitMediaModal('${u.unit_id}', '${u.unit_number}')" style="flex: 1; min-width: 70px; background: #f5f3ff; border: 1px solid #ddd6fe; color: #6d28d9; font-weight: 600;">🖼️ ${isAr ? 'الصور' : 'Media'}</button>
+                            <button type="button" class="btn btn-sm" onclick="confirmDeleteUnitDirect('${u.unit_id}')" style="flex: 1; min-width: 65px; background: #fff1f2; border: 1px solid #fecdd3; color: #be123c; font-weight: 600;">🗑️ ${isAr ? 'حذف' : 'Delete'}</button>
                         </div>
                     </div>
                 `;
@@ -3920,6 +3922,178 @@
             const uId = activeDetailsUnit.unit_id;
             closeDetailsModal();
             openEditUnitModal(uId);
+        }
+
+        // ================= UNIT STATUS HISTORY & QUICK TRANSITION =================
+        async function openUnitStatusHistoryModal(unitId, unitNum, currentStatus) {
+            const isAr = currentLang === 'ar';
+            const overlay = document.createElement('div');
+            overlay.className = 'modal-overlay';
+            overlay.style.display = 'flex';
+            overlay.innerHTML = `
+                <div class="modal" style="max-width: 680px;">
+                    <div class="modal-header">
+                        <h3>📜 ${isAr ? 'سجل حالات الوحدة وتحديث الحالة — ' : 'Unit Status History — '}${unitNum} (${unitId})</h3>
+                        <button type="button" class="close-btn">&times;</button>
+                    </div>
+                    <div style="padding: 18px;">
+                        <form id="unit-quick-status-form" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:16px; display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end;">
+                            <div style="flex:1; min-width:140px;">
+                                <label style="display:block; font-size:0.8em; font-weight:700; margin-bottom:4px;">${isAr ? 'الحالة الجديدة' : 'New Status'}</label>
+                                <select id="qs-status" style="width:100%; padding:7px; border-radius:6px; border:1px solid #cbd5e1;">
+                                    ${['AVAILABLE', 'RESERVED', 'SOLD', 'RENTED', 'INACTIVE', 'MAINTENANCE'].map(s => `<option value="${s}" ${s === currentStatus ? 'selected' : ''}>${s}</option>`).join('')}
+                                </select>
+                            </div>
+                            <div style="flex:2; min-width:200px;">
+                                <label style="display:block; font-size:0.8em; font-weight:700; margin-bottom:4px;">${isAr ? 'سبب التغيير (إلزامي للتدقيق)' : 'Reason'}</label>
+                                <input type="text" id="qs-reason" required placeholder="${isAr ? 'مثال: جاهزة للتأجير بعد الصيانة' : 'e.g. Ready after inspection'}" style="width:100%; padding:7px; border-radius:6px; border:1px solid #cbd5e1;">
+                            </div>
+                            <button type="submit" class="btn btn-sm" style="background:#2563eb; color:white; padding:8px 14px;">${isAr ? 'تحديث الحالة' : 'Update Status'}</button>
+                        </form>
+                        <div id="unit-history-timeline" style="max-height:340px; overflow-y:auto;">${isAr ? 'جاري التحميل...' : 'Loading...'}</div>
+                    </div>
+                </div>
+            `;
+            const close = () => overlay.remove();
+            overlay.querySelector('.close-btn').onclick = close;
+            document.body.appendChild(overlay);
+
+            const loadTimeline = async () => {
+                const container = overlay.querySelector('#unit-history-timeline');
+                try {
+                    const res = await RECRM.api.get(`/api/v1/units/${unitId}/status-history`);
+                    const rows = res.data || [];
+                    if (rows.length === 0) {
+                        container.innerHTML = `<div style="text-align:center; padding:24px; color:#64748b;">${isAr ? 'لا توجد تغييرات مسجلة بعد لهذه الوحدة.' : 'No status changes recorded yet.'}</div>`;
+                        return;
+                    }
+                    container.innerHTML = rows.map(r => `
+                        <div style="border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; margin-bottom:8px; background:white;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                                <div>
+                                    <span class="id-badge">${r.old_status || '--'}</span>
+                                    <span style="margin:0 6px; font-weight:800; color:#2563eb;">➔</span>
+                                    <span class="id-badge" style="background:#dcfce7; color:#166534;">${r.new_status}</span>
+                                </div>
+                                <small style="color:#64748b;">${new Date(r.changed_at).toLocaleString()} • 👤 ${r.changed_by_user_name || r.changed_by_user_id || 'System'}</small>
+                            </div>
+                            <div style="margin-top:6px; font-size:0.86em; color:#334155;">📝 ${r.reason || '--'}</div>
+                        </div>
+                    `).join('');
+                } catch (err) {
+                    container.innerHTML = `<div style="color:#dc2626; padding:16px;">${err.message}</div>`;
+                }
+            };
+            await loadTimeline();
+
+            overlay.querySelector('#unit-quick-status-form').onsubmit = async (e) => {
+                e.preventDefault();
+                try {
+                    await RECRM.api.post(`/api/v1/units/${unitId}/status`, {
+                        status: overlay.querySelector('#qs-status').value,
+                        reason: overlay.querySelector('#qs-reason').value.trim()
+                    });
+                    RECRM.showToast(isAr ? 'تم تحديث حالة الوحدة وتوثيق السجل بنجاح' : 'Status updated', 'success');
+                    overlay.querySelector('#qs-reason').value = '';
+                    await loadTimeline();
+                    await fetchUnits(currentUnitsPage);
+                } catch (err) {
+                    RECRM.showToast(err.message, 'error');
+                }
+            };
+        }
+
+        // ================= UNIT PROPERTY MEDIA GALLERY & UPLOAD =================
+        async function openUnitMediaModal(unitId, unitNum) {
+            const isAr = currentLang === 'ar';
+            const overlay = document.createElement('div');
+            overlay.className = 'modal-overlay';
+            overlay.style.display = 'flex';
+            overlay.innerHTML = `
+                <div class="modal" style="max-width: 720px;">
+                    <div class="modal-header">
+                        <h3>🖼️ ${isAr ? 'معرض صور ومخططات الوحدة — ' : 'Property Media Gallery — '}${unitNum} (${unitId})</h3>
+                        <button type="button" class="close-btn">&times;</button>
+                    </div>
+                    <div style="padding: 18px;">
+                        <form id="unit-media-upload-form" style="background:#f8fafc; border:1px dashed #94a3b8; border-radius:8px; padding:14px; margin-bottom:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                            <input type="file" id="um-file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg,.pdf,.mp4" required style="flex:2; min-width:200px;">
+                            <select id="um-type" style="padding:7px; border-radius:6px; border:1px solid #cbd5e1;">
+                                <option value="PHOTO">📷 صورة (PHOTO)</option>
+                                <option value="FLOORPLAN">📐 مخطط (FLOORPLAN)</option>
+                                <option value="VIDEO">🎥 فيديو (VIDEO)</option>
+                            </select>
+                            <button type="submit" class="btn btn-sm" style="background:#6d28d9; color:white; padding:8px 16px;">⬆️ ${isAr ? 'رفع ملف' : 'Upload'}</button>
+                        </form>
+                        <div id="unit-media-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(155px, 1fr)); gap:12px; max-height:360px; overflow-y:auto;"></div>
+                    </div>
+                </div>
+            `;
+            const close = () => overlay.remove();
+            overlay.querySelector('.close-btn').onclick = close;
+            document.body.appendChild(overlay);
+
+            const loadMedia = async () => {
+                const grid = overlay.querySelector('#unit-media-grid');
+                try {
+                    const res = await RECRM.api.get(`/api/v1/units/${unitId}/media`);
+                    const items = res.data || [];
+                    if (items.length === 0) {
+                        grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:24px; color:#64748b;">${isAr ? 'لا توجد صور أو وسائط مرفقة لهذه الوحدة حالياً.' : 'No media uploaded for this unit yet.'}</div>`;
+                        return;
+                    }
+                    grid.innerHTML = items.map(m => {
+                        const isImg = m.media_type === 'PHOTO' && (m.storage_uri.startsWith('/ui/') || m.storage_uri.startsWith('http'));
+                        return `
+                            <div style="border:1px solid #e2e8f0; border-radius:8px; padding:8px; background:white; display:flex; flex-direction:column; gap:6px;">
+                                <div style="height:105px; background:#f1f5f9; border-radius:6px; display:flex; align-items:center; justify-content:center; overflow:hidden;">
+                                    ${isImg ? `<img src="${m.storage_uri}" alt="Media" style="width:100%; height:100%; object-fit:cover;">` : `<a href="${m.storage_uri}" target="_blank" style="font-size:2em; text-decoration:none;">📄</a>`}
+                                </div>
+                                <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78em;">
+                                    <span class="id-badge">${m.media_type} #${m.sort_order}</span>
+                                    <button type="button" class="btn btn-sm" style="background:#fee2e2; color:#991b1b; padding:2px 8px;" onclick="deleteUnitMediaItem('${unitId}', '${m.media_id}')">🗑️</button>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                } catch (err) {
+                    grid.innerHTML = `<div style="grid-column:1/-1; color:#dc2626;">${err.message}</div>`;
+                }
+            };
+            window.deleteUnitMediaItem = async (uId, mId) => {
+                try {
+                    await RECRM.api.delete(`/api/v1/units/${uId}/media/${mId}`);
+                    RECRM.showToast(isAr ? 'تم حذف الملف بنجاح' : 'Media deleted', 'success');
+                    await loadMedia();
+                } catch (err) {
+                    RECRM.showToast(err.message, 'error');
+                }
+            };
+            await loadMedia();
+
+            overlay.querySelector('#unit-media-upload-form').onsubmit = async (e) => {
+                e.preventDefault();
+                const fileInput = overlay.querySelector('#um-file');
+                if (!fileInput.files || !fileInput.files[0]) return;
+                const fd = new FormData();
+                fd.append('file', fileInput.files[0]);
+                fd.append('media_type', overlay.querySelector('#um-type').value);
+                try {
+                    const activeUser = localStorage.getItem('recrm_user_id') || 'user-51';
+                    const res = await fetch(`${API_BASE}/api/v1/units/${unitId}/media`, {
+                        method: 'POST',
+                        headers: { 'X-User-ID': activeUser },
+                        body: fd
+                    });
+                    const json = await res.json();
+                    if (!res.ok) throw new Error(json?.error?.message || json?.detail || 'Upload failed');
+                    RECRM.showToast(isAr ? 'تم رفع الصورة وإرفاقها بالوحدة بنجاح' : 'Media uploaded', 'success');
+                    fileInput.value = '';
+                    await loadMedia();
+                } catch (err) {
+                    RECRM.showToast(err.message, 'error');
+                }
+            };
         }
 
         // ================= LIFECYCLE INITIALIZATION =================

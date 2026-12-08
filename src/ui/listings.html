@@ -750,6 +750,9 @@
                     const toggleAction = l.status === 'PUBLISHED'
                         ? `<button class="btn btn-outline btn-sm" onclick="pauseListing('${l.listing_id}')">⏸ Pause</button>`
                         : `<button class="btn btn-success btn-sm" onclick="publishListing('${l.listing_id}')">▶ Publish</button>`;
+                    const expireAction = l.status !== 'EXPIRED'
+                        ? `<button class="btn btn-outline btn-sm" style="color:#b91c1c; border-color:#fecaca;" onclick="expireListing('${l.listing_id}')">⏹ Expire</button>`
+                        : '';
 
                     return `
                         <tr>
@@ -763,9 +766,11 @@
                             <td><span class="badge ${statusClass}">${l.status}</span></td>
                             <td>${pubDate}</td>
                             <td>
-                                <div style="display: flex; gap: 4px;">
+                                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
                                     <button class="btn btn-outline btn-sm" onclick="viewListingDetails('${l.listing_id}')">👁 View</button>
+                                    <button class="btn btn-outline btn-sm" style="border-color:#0d9488; color:#0f766e;" onclick="verifyListingFal('${l.listing_id}')">🛡️ FAL</button>
                                     ${toggleAction}
+                                    ${expireAction}
                                 </div>
                             </td>
                         </tr>
@@ -796,9 +801,11 @@
 
                 const mediaGalleryHtml = l.media && l.media.length > 0 
                     ? `<div class="media-gallery">` + l.media.map(m => `
-                        <div class="media-thumb">
-                            <span style="font-size: 1.5em;">🖼️</span>
-                            <small style="position: absolute; bottom: 2px; font-size: 0.7em;">Photo ${m.sort_order}</small>
+                        <div class="media-thumb" style="overflow:hidden;">
+                            ${(m.storage_uri && (m.storage_uri.startsWith('/ui/') || m.storage_uri.startsWith('http')))
+                                ? `<img src="${m.storage_uri}" alt="Media ${m.sort_order}" style="width:100%; height:100%; object-fit:cover;">`
+                                : `<span style="font-size: 1.5em;">🖼️</span>`}
+                            <small style="position: absolute; bottom: 2px; background:rgba(255,255,255,0.85); padding:0 4px; border-radius:3px; font-size: 0.7em;">#${m.sort_order}</small>
                         </div>
                     `).join('') + `</div>`
                     : `<p style="color: var(--text-muted); font-size: 0.85em;">No photos attached to unit yet.</p>`;
@@ -866,6 +873,17 @@
             }
         }
 
+        async function expireListing(listingId) {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/listings/${listingId}/expire`, { method: 'POST' });
+                if (!res.ok) throw new Error('Failed to expire listing');
+                fetchSummary();
+                fetchListings();
+            } catch (err) {
+                alert(err.message);
+            }
+        }
+
         // Modals & Creation
         function openNewListingModal() {
             loadUnitsDropdown();
@@ -919,6 +937,23 @@
                 fetchListings();
             } catch (err) {
                 alert(err.message);
+            }
+        }
+
+        async function verifyListingFal(listingId) {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/integrations/saudi/rega/listings/${encodeURIComponent(listingId)}/verify`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({})
+                });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.detail || 'FAL verification failed');
+                const d = json.data;
+                fetchListings();
+                alert(`REGA / Wathq Compliance Verified!\n\nFAL License: ${d.fal_brokerage_license}\nAd Permit #: ${d.rega_ad_permit_number}\nTitle Deed #: ${d.wathq_deed_number}`);
+            } catch (e) {
+                alert(e.message);
             }
         }
 

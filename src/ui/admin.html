@@ -347,6 +347,7 @@
             <button class="tab-btn" onclick="switchTab('scope')">🌐 <span data-i18n="tab_scope">Data Scope Matrix</span></button>
             <button class="tab-btn" onclick="switchTab('audit')">📜 <span data-i18n="tab_audit">Audit Logs</span></button>
             <button class="tab-btn" onclick="switchTab('login-events')">🔑 <span data-i18n="tab_login_events">Login History</span></button>
+            <button class="tab-btn" onclick="switchTab('reference')">📚 <span data-i18n="tab_reference">البيانات المرجعية / Reference Data</span></button>
         </div>
 
         <!-- ================= TAB 1: BRANCHES ================= -->
@@ -477,9 +478,14 @@
                     <option value="USER">USER</option>
                     <option value="BRANCH">BRANCH</option>
                     <option value="ROLE">ROLE</option>
+                    <option value="PERMISSION">PERMISSION</option>
                     <option value="CUSTOMER">CUSTOMER</option>
                     <option value="LEAD">LEAD</option>
+                    <option value="UNIT">UNIT</option>
+                    <option value="RESERVATION">RESERVATION</option>
                     <option value="CONTRACT">CONTRACT</option>
+                    <option value="DOCUMENT">DOCUMENT</option>
+                    <option value="SESSION">SESSION</option>
                 </select>
                 <select id="audit-action-filter" onchange="fetchAuditLogs()">
                     <option value="" data-i18n="opt_all_actions">All Actions</option>
@@ -487,7 +493,13 @@
                     <option value="UPDATE">UPDATE</option>
                     <option value="DELETE">DELETE</option>
                     <option value="DEACTIVATE">DEACTIVATE</option>
+                    <option value="LOGIN">LOGIN</option>
+                    <option value="LOGOUT">LOGOUT</option>
+                    <option value="STATUS_CHANGE">STATUS_CHANGE</option>
                 </select>
+                <input type="text" id="audit-entity-id-filter" placeholder="Entity ID (e.g. unit-1)" style="width: 160px;" oninput="fetchAuditLogs()">
+                <input type="date" id="audit-date-from" onchange="fetchAuditLogs()" title="From Date">
+                <input type="date" id="audit-date-to" onchange="fetchAuditLogs()" title="To Date">
                 <button class="btn btn-sm" onclick="fetchAuditLogs()">🔄 <span data-i18n="btn_refresh">Refresh</span></button>
             </div>
             <div class="table-wrap">
@@ -522,8 +534,10 @@
                 <select id="login-type-filter" onchange="fetchLoginEvents()">
                     <option value="" data-i18n="opt_all_event_types">All Event Types</option>
                     <option value="LOGIN">LOGIN</option>
+                    <option value="SWITCH_USER">SWITCH_USER</option>
                     <option value="LOGOUT">LOGOUT</option>
                     <option value="FAILED_LOGIN">FAILED_LOGIN</option>
+                    <option value="MFA_FAILED">MFA_FAILED</option>
                     <option value="PASSWORD_RESET">PASSWORD_RESET</option>
                 </select>
                 <button class="btn btn-sm" onclick="fetchLoginEvents()">🔄 <span data-i18n="btn_refresh">Refresh</span></button>
@@ -542,6 +556,33 @@
                     </thead>
                     <tbody id="login-events-table-body">
                         <tr><td colspan="6" style="text-align: center; padding: 30px;" data-i18n="loading">Loading login events...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ================= TAB 7: REFERENCE DATA CATALOGS ================= -->
+        <div class="tab-pane" id="pane-reference">
+            <div class="controls-bar" style="justify-content: space-between;">
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <label style="font-weight: 700;">📚 الكتالوج المرجعي / Catalog:</label>
+                    <select id="ref-catalog-select" onchange="fetchReferenceCatalog()" style="min-width: 240px; font-weight: 700;">
+                        <option value="cities">🏙️ المدن والمناطق (Cities)</option>
+                        <option value="property-types">🏠 أنواع العقارات (Property Types)</option>
+                        <option value="lead-sources">📣 مصادر الطلبات (Lead Sources)</option>
+                        <option value="loss-reasons">❌ أسباب الخسارة (Loss Reasons)</option>
+                        <option value="activity-types">📋 أنواع الأنشطة (Activity Types)</option>
+                        <option value="document-types">📄 أنواع المستندات (Document Types)</option>
+                    </select>
+                    <button class="btn btn-sm" onclick="fetchReferenceCatalog()">🔄 تحديث / Refresh</button>
+                </div>
+                <button class="btn btn-sm" style="background: #10b981; color: white;" onclick="openReferenceItemModal()">+ إضافة عنصر مرجعي / Add Item</button>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead id="ref-table-head"></thead>
+                    <tbody id="ref-table-body">
+                        <tr><td colspan="6" style="text-align: center; padding: 30px;">اختر الكتالوج لعرض البيانات...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -1005,6 +1046,7 @@
             else if (tabName === 'scope') fetchScopesAndSetupTester();
             else if (tabName === 'audit') fetchAuditLogs();
             else if (tabName === 'login-events') fetchLoginEvents();
+            else if (tabName === 'reference') fetchReferenceCatalog();
         }
 
         function updateActionButtonText() {
@@ -1720,20 +1762,169 @@
         }
 
         // ================= AUDIT LOGS =================
+        let cachedAuditLogs = [];
         async function fetchAuditLogs() {
             const entity = document.getElementById('audit-entity-filter').value;
             const action = document.getElementById('audit-action-filter').value;
+            const entityId = document.getElementById('audit-entity-id-filter')?.value?.trim() || '';
+            const dateFrom = document.getElementById('audit-date-from')?.value || '';
+            const dateTo = document.getElementById('audit-date-to')?.value || '';
             let url = `${API_BASE}/api/v1/admin/audit-logs?page_size=60`;
             if (entity) url += `&entity_type=${encodeURIComponent(entity)}`;
             if (action) url += `&action=${encodeURIComponent(action)}`;
+            if (entityId) url += `&entity_id=${encodeURIComponent(entityId)}`;
+            if (dateFrom) url += `&date_from=${encodeURIComponent(dateFrom)}`;
+            if (dateTo) url += `&date_to=${encodeURIComponent(dateTo)}`;
 
             try {
                 const res = await fetch(url);
                 const json = await res.json();
-                renderAuditLogs(json.data || []);
+                cachedAuditLogs = json.data || [];
+                renderAuditLogs(cachedAuditLogs);
             } catch (err) {
                 console.error(err);
             }
+        }
+
+        function showAuditDiffModal(auditId) {
+            const item = (cachedAuditLogs || []).find(x => x.audit_log_id === auditId);
+            if (!item) return;
+            const oldTxt = item.old_value_json ? JSON.stringify(item.old_value_json, null, 2) : 'null';
+            const newTxt = item.new_value_json ? JSON.stringify(item.new_value_json, null, 2) : 'null';
+            RECRM.confirmDialog({
+                title: `📜 Audit Diff — ${item.entity_type} (${item.entity_id || '--'}) [${item.action}]`,
+                message: `
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; direction: ltr; text-align: left;">
+                        <div>
+                            <strong style="color:#991b1b; font-size:0.85em;">Before (Old Value):</strong>
+                            <pre style="max-height:260px; overflow:auto; background:#fef2f2; border:1px solid #fecaca; padding:8px; border-radius:6px; font-size:0.76em;">${oldTxt}</pre>
+                        </div>
+                        <div>
+                            <strong style="color:#166534; font-size:0.85em;">After (New Value):</strong>
+                            <pre style="max-height:260px; overflow:auto; background:#f0fdf4; border:1px solid #bbf7d0; padding:8px; border-radius:6px; font-size:0.76em;">${newTxt}</pre>
+                        </div>
+                    </div>
+                `,
+                confirmText: currentLang === 'ar' ? 'إغلاق' : 'Close',
+                cancelText: currentLang === 'ar' ? 'نسخ المعرّف' : 'Copy ID'
+            });
+        }
+
+        // ================= REFERENCE DATA CATALOGS =================
+        let cachedRefItems = [];
+        async function fetchReferenceCatalog() {
+            const cat = document.getElementById('ref-catalog-select')?.value || 'cities';
+            const thead = document.getElementById('ref-table-head');
+            const tbody = document.getElementById('ref-table-body');
+            if (!tbody) return;
+            try {
+                const res = await RECRM.api.get(`/api/v1/admin/reference/${cat}`);
+                cachedRefItems = res.data || [];
+                if (cachedRefItems.length === 0) {
+                    thead.innerHTML = '';
+                    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:24px;">لا توجد عناصر مسجلة</td></tr>`;
+                    return;
+                }
+                const cols = Object.keys(cachedRefItems[0]);
+                thead.innerHTML = `<tr>${cols.map(c => `<th>${c}</th>`).join('')}<th>Actions</th></tr>`;
+                tbody.innerHTML = cachedRefItems.map((row, idx) => `
+                    <tr>
+                        ${cols.map(c => `<td>${row[c] !== null && row[c] !== undefined ? String(row[c]) : '--'}</td>`).join('')}
+                        <td><button class="btn btn-sm btn-outline" onclick="openReferenceItemModal(${idx})">✏️ تعديل / Edit</button></td>
+                    </tr>
+                `).join('');
+            } catch (err) {
+                tbody.innerHTML = `<tr><td colspan="6" style="color:#dc2626; text-align:center; padding:20px;">${err.message}</td></tr>`;
+            }
+        }
+
+        function openReferenceItemModal(editIdx = null) {
+            const cat = document.getElementById('ref-catalog-select')?.value || 'cities';
+            const existing = editIdx !== null ? cachedRefItems[editIdx] : null;
+            const pkCol = existing ? Object.keys(existing)[0] : null;
+            const itemId = existing && pkCol ? existing[pkCol] : null;
+
+            const overlay = document.createElement('div');
+            overlay.className = 'modal-overlay';
+            overlay.style.display = 'flex';
+            overlay.innerHTML = `
+                <div class="modal" style="max-width: 520px;">
+                    <div class="modal-header">
+                        <h3>${itemId ? '✏️ تعديل عنصر مرجعي / Edit Item' : '+ إضافة عنصر مرجعي / Add Reference Item'} (${cat})</h3>
+                        <button class="close-btn" type="button">&times;</button>
+                    </div>
+                    <form id="ref-item-form" style="padding: 18px;">
+                        ${cat !== 'cities' ? `
+                        <div class="form-group">
+                            <label>Code *</label>
+                            <input type="text" id="ref-f-code" value="${existing?.code || ''}" required>
+                        </div>` : `
+                        <div class="form-group">
+                            <label>Region / المنطقة</label>
+                            <input type="text" id="ref-f-region" value="${existing?.region_name || ''}">
+                        </div>`}
+                        ${(cat === 'cities' || cat === 'property-types') ? `
+                        <div class="form-group">
+                            <label>الاسم بالعربية (name_ar) *</label>
+                            <input type="text" id="ref-f-name-ar" value="${existing?.name_ar || ''}" required>
+                        </div>
+                        <div class="form-group">
+                            <label>English Name (name_en) *</label>
+                            <input type="text" id="ref-f-name-en" value="${existing?.name_en || ''}" required>
+                        </div>` : `
+                        <div class="form-group">
+                            <label>الاسم / Name *</label>
+                            <input type="text" id="ref-f-name" value="${existing?.name || ''}" required>
+                        </div>`}
+                        ${cat === 'property-types' ? `
+                        <div class="form-group">
+                            <label>Category (RESIDENTIAL / COMMERCIAL / LAND)</label>
+                            <input type="text" id="ref-f-category" value="${existing?.category || 'RESIDENTIAL'}">
+                        </div>` : ''}
+                        ${cat === 'lead-sources' ? `
+                        <div class="form-group">
+                            <label>Channel (DIGITAL / WALK_IN / PORTAL / REFERRAL)</label>
+                            <input type="text" id="ref-f-channel" value="${existing?.channel || 'DIGITAL'}">
+                        </div>` : ''}
+                        ${cat === 'document-types' ? `
+                        <div class="form-group">
+                            <label><input type="checkbox" id="ref-f-expiry" ${existing?.expiry_required ? 'checked' : ''}> يتطلب تاريخ انتهاء (Expiry Required)</label>
+                        </div>` : ''}
+                        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:16px;">
+                            <button type="button" class="btn btn-outline ref-cancel">إلغاء / Cancel</button>
+                            <button type="submit" class="btn" style="background:#2563eb; color:white;">حفظ / Save</button>
+                        </div>
+                    </form>
+                </div>
+            `;
+            const close = () => overlay.remove();
+            overlay.querySelector('.close-btn').onclick = close;
+            overlay.querySelector('.ref-cancel').onclick = close;
+            overlay.querySelector('#ref-item-form').onsubmit = async (e) => {
+                e.preventDefault();
+                const body = {};
+                if (document.getElementById('ref-f-code')) body.code = document.getElementById('ref-f-code').value.trim();
+                if (document.getElementById('ref-f-region')) body.region_name = document.getElementById('ref-f-region').value.trim();
+                if (document.getElementById('ref-f-name-ar')) body.name_ar = document.getElementById('ref-f-name-ar').value.trim();
+                if (document.getElementById('ref-f-name-en')) body.name_en = document.getElementById('ref-f-name-en').value.trim();
+                if (document.getElementById('ref-f-name')) body.name = document.getElementById('ref-f-name').value.trim();
+                if (document.getElementById('ref-f-category')) body.category = document.getElementById('ref-f-category').value.trim();
+                if (document.getElementById('ref-f-channel')) body.channel = document.getElementById('ref-f-channel').value.trim();
+                if (document.getElementById('ref-f-expiry')) body.expiry_required = document.getElementById('ref-f-expiry').checked;
+                try {
+                    if (itemId) {
+                        await RECRM.api.patch(`/api/v1/admin/reference/${cat}/${itemId}`, body);
+                    } else {
+                        await RECRM.api.post(`/api/v1/admin/reference/${cat}`, body);
+                    }
+                    RECRM.showToast('تم حفظ العنصر المرجعي بنجاح', 'success');
+                    close();
+                    fetchReferenceCatalog();
+                } catch (err) {
+                    RECRM.showToast(err.message, 'error');
+                }
+            };
+            document.body.appendChild(overlay);
         }
 
         function renderAuditLogs(logs) {
@@ -1772,8 +1963,11 @@
                         <td>${actionBadge}</td>
                         <td style="font-family: monospace; font-size: 0.85em;">${l.ip_address || '--'}</td>
                         <td style="max-width: 340px;">
-                            <div class="cell-multiline" style="max-height: 75px; overflow-y: auto; font-family: monospace; font-size: 0.76em; background: #f8fafc; padding: 4px 6px; border-radius: 4px; border: 1px solid var(--border); line-height: 1.35;">
-                                <pre style="margin: 0; white-space: pre-wrap; word-break: break-all;">${detailsText}</pre>
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                                <div class="cell-multiline" style="flex:1; max-height: 75px; overflow-y: auto; font-family: monospace; font-size: 0.76em; background: #f8fafc; padding: 4px 6px; border-radius: 4px; border: 1px solid var(--border); line-height: 1.35;">
+                                    <pre style="margin: 0; white-space: pre-wrap; word-break: break-all;">${detailsText}</pre>
+                                </div>
+                                <button class="btn btn-sm btn-outline" onclick="showAuditDiffModal('${l.audit_log_id}')" title="View Before/After Diff">🔍</button>
                             </div>
                         </td>
                     </tr>

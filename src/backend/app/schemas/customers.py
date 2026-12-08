@@ -18,6 +18,8 @@ class CustomerOut(BaseModel):
     national_id_hash: Optional[str] = None
     is_duplicate: Optional[bool] = False
     duplicate_note: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_iban: Optional[str] = None
     status: str
     created_at: datetime
     updated_at: datetime
@@ -32,6 +34,8 @@ class CustomerCreate(BaseModel):
     mobile: Optional[str] = None
     email: Optional[str] = None
     national_id: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_iban: Optional[str] = None
 
 class CustomerUpdate(BaseModel):
     customer_type: Optional[str] = None
@@ -43,12 +47,26 @@ class CustomerUpdate(BaseModel):
     mobile: Optional[str] = None
     email: Optional[str] = None
     national_id: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_iban: Optional[str] = None
     status: Optional[str] = None
 
 class Customer360Out(BaseModel):
     profile: CustomerOut
     leads: List[Any] = []
     opportunities: List[Any] = []
+    viewings: List[Any] = []
+    offers: List[Any] = []
+    reservations: List[Any] = []
+    contracts: List[Any] = []
     tenancies: List[Any] = []
+    management_contracts: List[Any] = []
     owned_units: List[Any] = []
+    payments: List[Any] = []
+    rent_collections: List[Any] = []
+    communications: List[Any] = []
+    tasks: List[Any] = []
+    activities: List[Any] = []
+    documents: List[Any] = []
     tickets: List[Any] = []
+    audit_history: List[Any] = []

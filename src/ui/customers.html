@@ -945,6 +945,21 @@
                             </select>
                         </div>
                     </div>
+
+                    <!-- Section 4: Bank Account Details -->
+                    <div class="form-section">
+                        <div class="form-section-title">🏦 <span data-i18n="sec_bank_details">Bank Account Details (IBAN)</span></div>
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label data-i18n="form_bank_name">Bank Name</label>
+                                <input type="text" id="f-bank-name" placeholder="e.g. Al Rajhi Bank, SNB" data-i18n-placeholder="placeholder_bank_name">
+                            </div>
+                            <div class="form-group">
+                                <label data-i18n="form_bank_iban">IBAN Number</label>
+                                <input type="text" id="f-bank-iban" placeholder="SA0380000000000000000000" style="font-family: monospace; font-weight: 600;" data-i18n-placeholder="placeholder_bank_iban">
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline btn-sm" onclick="closeAddCustomerModal()" data-i18n="btn_cancel">Cancel</button>
@@ -1040,6 +1055,20 @@
                             </div>
                         </div>
                     </div>
+
+                    <div class="form-section">
+                        <div class="form-section-title">🏦 <span data-i18n="sec_bank_details">Bank Account Details (IBAN)</span></div>
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label data-i18n="form_bank_name">Bank Name</label>
+                                <input type="text" id="edit-bank-name" placeholder="e.g. Al Rajhi Bank, SNB" data-i18n-placeholder="placeholder_bank_name">
+                            </div>
+                            <div class="form-group">
+                                <label data-i18n="form_bank_iban">IBAN Number</label>
+                                <input type="text" id="edit-bank-iban" placeholder="SA0380000000000000000000" style="font-family: monospace; font-weight: 600;" data-i18n-placeholder="placeholder_bank_iban">
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline btn-sm" onclick="closeEditCustomerModal()" data-i18n="btn_cancel">Cancel</button>
@@ -1110,6 +1139,8 @@
                 form_mobile: "Mobile Phone *", form_email: "Email Address", form_national_id: "National ID / Iqama / CR",
                 form_nationality: "Nationality Code (e.g. SA)", form_language: "Preferred Language", form_status: "Account Status",
                 sec_cust_info: "Customer Information", sec_contact_details: "Contact Details", sec_id_lang: "Identity & Preferences",
+                sec_bank_details: "Bank Account Details (IBAN)", form_bank_name: "Bank Name", form_bank_iban: "IBAN Number",
+                placeholder_bank_name: "e.g. Al Rajhi Bank, SNB", placeholder_bank_iban: "SA0380000000000000000000",
                 btn_cancel: "Cancel", btn_save: "Save Customer Profile", btn_save_changes: "Save Changes",
                 placeholder_first_name: "e.g. Mohammed",
                 placeholder_last_name: "e.g. Al-Otaibi",
@@ -1145,6 +1176,8 @@
                 form_mobile: "رقم الجوال *", form_email: "البريد الإلكتروني", form_national_id: "الهوية الوطنية / الإقامة / السجل",
                 form_nationality: "رمز الجنسية (مثال: SA)", form_language: "اللغة المفضلة", form_status: "حالة الحساب",
                 sec_cust_info: "بيانات العميل الأساسية", sec_contact_details: "معلومات الاتصال والتواصل", sec_id_lang: "الهوية والحالة وخيارات النظام",
+                sec_bank_details: "بيانات الحساب البنكي (الآيبان)", form_bank_name: "اسم البنك", form_bank_iban: "رقم الآيبان (IBAN)",
+                placeholder_bank_name: "مثال: مصرف الراجحي، البنك الأهلي", placeholder_bank_iban: "SA0380000000000000000000",
                 btn_cancel: "إلغاء", btn_save: "حفظ ملف العميل", btn_save_changes: "حفظ التغييرات",
                 placeholder_first_name: "مثال: محمد",
                 placeholder_last_name: "مثال: العتيبي",
@@ -1304,6 +1337,7 @@
                                     <div>
                                         <div style="font-weight: 700; color: #0f172a;">${displayName}</div>
                                         ${c.national_id ? `<div style="font-size: 0.76em; color: #64748b;">ID: ${c.national_id}</div>` : ''}
+                                        ${c.bank_iban ? `<div style="font-size: 0.74em; color: #1e40af; font-family: monospace; margin-top: 2px;">🏦 ${c.bank_name ? c.bank_name + ' • ' : ''}${c.bank_iban}</div>` : ''}
                                     </div>
                                 </div>
                             </td>
@@ -1397,7 +1431,9 @@
                 email: document.getElementById('f-email').value.trim() || null,
                 nationality_code: document.getElementById('f-nationality').value.trim().toUpperCase() || 'SA',
                 preferred_language: document.getElementById('f-lang').value || 'ar',
-                national_id: document.getElementById('f-national-id').value.trim() || null
+                national_id: document.getElementById('f-national-id').value.trim() || null,
+                bank_name: document.getElementById('f-bank-name').value.trim() || null,
+                bank_iban: document.getElementById('f-bank-iban').value.trim() || null
             };
 
             try {
@@ -1452,6 +1488,8 @@
             document.getElementById('edit-lang').value = customer.preferred_language || 'ar';
             document.getElementById('edit-status').value = customer.status || 'ACTIVE';
             document.getElementById('edit-national-id').value = customer.national_id || '';
+            document.getElementById('edit-bank-name').value = customer.bank_name || '';
+            document.getElementById('edit-bank-iban').value = customer.bank_iban || '';
 
             toggleCompanyFields('edit');
             document.getElementById('edit-modal').style.display = 'flex';
@@ -1476,7 +1514,9 @@
                 email: document.getElementById('edit-email').value.trim() || null,
                 nationality_code: document.getElementById('edit-nationality').value.trim().toUpperCase() || 'SA',
                 preferred_language: document.getElementById('edit-lang').value || 'ar',
-                status: document.getElementById('edit-status').value || 'ACTIVE'
+                status: document.getElementById('edit-status').value || 'ACTIVE',
+                bank_name: document.getElementById('edit-bank-name').value.trim() || null,
+                bank_iban: document.getElementById('edit-bank-iban').value.trim() || null
             };
 
             const nid = document.getElementById('edit-national-id').value.trim();
@@ -1523,8 +1563,21 @@
                 const p = d.profile || {};
                 const leads = d.leads || [];
                 const opportunities = d.opportunities || [];
+                const viewings = d.viewings || [];
+                const offers = d.offers || [];
+                const reservations = d.reservations || [];
+                const contracts = d.contracts || [];
                 const tenancies = d.tenancies || [];
+                const managementContracts = d.management_contracts || [];
                 const ownedUnits = d.owned_units || [];
+                const payments = d.payments || [];
+                const rentCollections = d.rent_collections || [];
+                const communications = d.communications || [];
+                const tasks = d.tasks || [];
+                const activities = d.activities || [];
+                const documents = d.documents || [];
+                const tickets = d.tickets || [];
+                const auditHistory = d.audit_history || [];
 
                 const displayName = p.customer_type === 'COMPANY' ? (p.company_name || 'Corporate') : (p.full_name || 'Individual');
                 const isCompany = p.customer_type === 'COMPANY';
@@ -1556,6 +1609,7 @@
                                     <span>✉️ <strong>${p.email || '--'}</strong></span>
                                     <span>🪪 <strong>${p.national_id || '--'}</strong></span>
                                     <span>🌐 <strong>${p.nationality_code || 'SA'} (${(p.preferred_language || 'ar').toUpperCase()})</strong></span>
+                                    ${p.bank_name || p.bank_iban ? `<span>🏦 <strong>${p.bank_name || '--'}</strong> ${p.bank_iban ? `<code style="background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:4px; font-weight:700;">${p.bank_iban}</code>` : ''}</span>` : ''}
                                 </div>
                             </div>
                         </div>
@@ -1597,72 +1651,115 @@
                         </a>
                     </div>
 
-                    <!-- 4. Sectional Relationship Lists -->
-                    <div style="margin-bottom: 16px;">
-                        <h4 style="margin: 0 0 8px 0; font-size: 0.92em; color: #0f172a; display: flex; align-items: center; justify-content: space-between;">
-                            <span>📋 ${isAr ? 'الطلبات المسجلة' : 'Inbound Leads'} (${leads.length})</span>
-                        </h4>
+                    <!-- 4. 10-Section Tabbed Customer 360 Explorer -->
+                    <div id="c360-tabs-bar" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; border-bottom:1px solid #e2e8f0; padding-bottom:10px;">
+                        <button type="button" class="btn btn-sm c360-tab-btn" style="background:#0f172a; color:#fff;" onclick="switchC360Tab('overview', this)">📋 ${isAr ? 'الطلبات والصفقات' : 'Leads & Deals'} (${leads.length + opportunities.length})</button>
+                        <button type="button" class="btn btn-sm c360-tab-btn" onclick="switchC360Tab('viewings', this)">👁️ ${isAr ? 'المعاينات والعروض' : 'Viewings & Offers'} (${viewings.length + offers.length})</button>
+                        <button type="button" class="btn btn-sm c360-tab-btn" onclick="switchC360Tab('contracts', this)">📝 ${isAr ? 'الحجوزات والعقود' : 'Reservations & Contracts'} (${reservations.length + contracts.length})</button>
+                        <button type="button" class="btn btn-sm c360-tab-btn" onclick="switchC360Tab('portfolio', this)">🏢 ${isAr ? 'الإيجار والأملاك' : 'Leases, PMC & Units'} (${tenancies.length + managementContracts.length + ownedUnits.length})</button>
+                        <button type="button" class="btn btn-sm c360-tab-btn" onclick="switchC360Tab('finance', this)">💰 ${isAr ? 'المدفوعات والتحصيل' : 'Payments & Rent'} (${payments.length + rentCollections.length})</button>
+                        <button type="button" class="btn btn-sm c360-tab-btn" onclick="switchC360Tab('comms', this)">💬 ${isAr ? 'التواصل' : 'Communications'} (${communications.length})</button>
+                        <button type="button" class="btn btn-sm c360-tab-btn" onclick="switchC360Tab('tasks', this)">✅ ${isAr ? 'المهام والأنشطة' : 'Tasks & Activities'} (${tasks.length + activities.length})</button>
+                        <button type="button" class="btn btn-sm c360-tab-btn" onclick="switchC360Tab('docs', this)">📁 ${isAr ? 'المستندات والصيانة' : 'Docs & Tickets'} (${documents.length + tickets.length})</button>
+                        ${auditHistory.length ? `<button type="button" class="btn btn-sm c360-tab-btn" onclick="switchC360Tab('audit', this)">🛡️ ${isAr ? 'سجل التدقيق' : 'Audit History'} (${auditHistory.length})</button>` : ''}
+                    </div>
+
+                    <div id="c360-pane-overview" class="c360-tab-pane">
+                        <h4 style="margin:0 0 8px 0; font-size:0.92em;">📋 ${isAr ? 'الطلبات المسجلة' : 'Inbound Leads'} (${leads.length})</h4>
                         ${leads.length ? leads.map(l => `
                             <div class="c360-card-item">
                                 <div>
                                     <span class="id-badge">${l.lead_id}</span>
                                     <span style="font-weight: 700; margin-inline-start: 6px;">${l.inquiry_type || 'BUY'}</span>
-                                    <span style="color: #64748b; font-size: 0.85em;">• ${isAr ? 'الحالة:' : 'Status:'} <strong>${l.status}</strong></span>
-                                    <span style="color: #64748b; font-size: 0.85em;">• ${isAr ? 'الأولوية:' : 'Priority:'} <strong>${l.priority}</strong></span>
+                                    <span style="color: #64748b; font-size: 0.85em;">• ${l.status} • ${l.priority}</span>
                                 </div>
-                                <button type="button" class="btn btn-sm" style="background: #fdf4ff; color: #86198f; border: 1px solid #f0abfc;" onclick="openSituationModal({ leadId: '${l.lead_id}' })" title="Situation & Operational Journey">📍 ${isAr ? 'مسار المعاملة' : 'Situation'}</button>
+                                <button type="button" class="btn btn-sm" style="background: #fdf4ff; color: #86198f; border: 1px solid #f0abfc;" onclick="openSituationModal({ leadId: '${l.lead_id}' })">📍 ${isAr ? 'مسار المعاملة' : 'Situation'}</button>
                             </div>
-                        `).join('') : `<p style="color: #94a3b8; font-size: 0.84em; margin: 4px 0 12px 0;">${isAr ? 'لا توجد طلبات مسجلة لهذا العميل.' : 'No leads recorded.'}</p>`}
-                    </div>
+                        `).join('') : `<p style="color:#94a3b8; font-size:0.84em;">${isAr ? 'لا توجد طلبات مسجلة.' : 'No leads recorded.'}</p>`}
 
-                    <div style="margin-bottom: 16px;">
-                        <h4 style="margin: 0 0 8px 0; font-size: 0.92em; color: #0f172a; display: flex; align-items: center; justify-content: space-between;">
-                            <span>💼 ${isAr ? 'فرص المبيعات النشطة' : 'Sales Pipeline Deals'} (${opportunities.length})</span>
-                        </h4>
+                        <h4 style="margin:14px 0 8px 0; font-size:0.92em;">💼 ${isAr ? 'فرص المبيعات النشطة' : 'Sales Pipeline Deals'} (${opportunities.length})</h4>
                         ${opportunities.length ? opportunities.map(o => `
                             <div class="c360-card-item">
                                 <div>
                                     <span class="badge badge-active">${o.stage}</span>
                                     <span style="font-weight: 700; color: #15803d; margin-inline-start: 8px;">${Number(o.expected_value || 0).toLocaleString()} SAR</span>
-                                    <span style="color: #64748b; font-size: 0.85em;">• ${isAr ? 'الإغلاق المتوقع:' : 'Target:'} ${o.expected_close_date || '--'}</span>
+                                    <span style="color: #64748b; font-size: 0.85em;">• ${o.expected_close_date || '--'}</span>
                                 </div>
-                                <button type="button" class="btn btn-sm" style="background: #fdf4ff; color: #86198f; border: 1px solid #f0abfc;" onclick="openSituationModal({ oppId: '${o.opportunity_id}' })" title="Situation & Operational Journey">📍 ${isAr ? 'مسار المعاملة' : 'Situation'}</button>
+                                <button type="button" class="btn btn-sm" style="background: #fdf4ff; color: #86198f; border: 1px solid #f0abfc;" onclick="openSituationModal({ oppId: '${o.opportunity_id}' })">📍 ${isAr ? 'مسار المعاملة' : 'Situation'}</button>
                             </div>
-                        `).join('') : `<p style="color: #94a3b8; font-size: 0.84em; margin: 4px 0 12px 0;">${isAr ? 'لا توجد صفقات جارية في مسار المبيعات.' : 'No pipeline opportunities.'}</p>`}
+                        `).join('') : `<p style="color:#94a3b8; font-size:0.84em;">${isAr ? 'لا توجد صفقات جارية.' : 'No pipeline opportunities.'}</p>`}
                     </div>
 
-                    <div style="margin-bottom: 16px;">
-                        <h4 style="margin: 0 0 8px 0; font-size: 0.92em; color: #0f172a;">
-                            🔑 ${isAr ? 'عقود الإيجار والتأجير' : 'Leases & Tenancies'} (${tenancies.length})
-                        </h4>
-                        ${tenancies.length ? tenancies.map(t => `
-                            <div class="c360-card-item">
-                                <div>
-                                    <strong>#${t.contract_number}</strong>
-                                    <span style="color: #15803d; font-weight: 700; margin-inline-start: 8px;">${Number(t.rent_amount || 0).toLocaleString()} SAR</span>
-                                    <span style="color: #64748b; font-size: 0.85em;">• ${isAr ? 'الحالة:' : 'Status:'} ${t.status}</span>
-                                </div>
-                            </div>
-                        `).join('') : `<p style="color: #94a3b8; font-size: 0.84em; margin: 4px 0 12px 0;">${isAr ? 'لا توجد عقود إيجار مسجلة.' : 'No tenancy agreements.'}</p>`}
+                    <div id="c360-pane-viewings" class="c360-tab-pane" style="display:none;">
+                        <h4 style="margin:0 0 8px 0; font-size:0.92em;">👁️ ${isAr ? 'المعاينات الميدانية' : 'Property Viewings'} (${viewings.length})</h4>
+                        ${viewings.length ? viewings.map(v => `<div class="c360-card-item"><div><span class="id-badge">${v.viewing_id}</span> <strong>${v.unit_number || v.unit_id || '--'}</strong> • ${v.status || '--'} • <span style="color:#64748b;">${v.scheduled_start || ''}</span></div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                        <h4 style="margin:14px 0 8px 0; font-size:0.92em;">🏷️ ${isAr ? 'العروض السعرية' : 'Commercial Offers'} (${offers.length})</h4>
+                        ${offers.length ? offers.map(of => `<div class="c360-card-item"><div><span class="id-badge">${of.offer_id}</span> <strong>${Number(of.offer_amount || 0).toLocaleString()} SAR</strong> • <span class="badge badge-active">${of.status}</span></div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
                     </div>
 
-                    <div>
-                        <h4 style="margin: 0 0 8px 0; font-size: 0.92em; color: #0f172a;">
-                            🏢 ${isAr ? 'الوحدات العقارية المملوكة' : 'Owned Units'} (${ownedUnits.length})
-                        </h4>
-                        ${ownedUnits.length ? ownedUnits.map(u => `
-                            <div class="c360-card-item">
-                                <div>
-                                    <strong>${u.unit_number}</strong>
-                                    <span style="color: #64748b; font-size: 0.85em; margin-inline-start: 6px;">(${u.status})</span>
-                                    <span style="color: #15803d; font-weight: 700; margin-inline-start: 8px;">${Number(u.asking_price || 0).toLocaleString()} SAR</span>
-                                </div>
-                            </div>
-                        `).join('') : `<p style="color: #94a3b8; font-size: 0.84em; margin: 4px 0 0 0;">${isAr ? 'لا يملك أي وحدات مسجلة بالمخزون.' : 'No units owned.'}</p>`}
+                    <div id="c360-pane-contracts" class="c360-tab-pane" style="display:none;">
+                        <h4 style="margin:0 0 8px 0; font-size:0.92em;">🔒 ${isAr ? 'حجوزات العربون' : 'Reservations'} (${reservations.length})</h4>
+                        ${reservations.length ? reservations.map(r => `<div class="c360-card-item"><div><strong>${r.reservation_number || r.reservation_id}</strong> • ${r.unit_number || ''} • <strong>${Number(r.deposit_amount || 0).toLocaleString()} SAR</strong> (${r.status})</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                        <h4 style="margin:14px 0 8px 0; font-size:0.92em;">📜 ${isAr ? 'العقود الموثقة' : 'Contracts'} (${contracts.length})</h4>
+                        ${contracts.length ? contracts.map(c => `<div class="c360-card-item"><div><strong>${c.contract_number}</strong> (${c.contract_type}) • <strong style="color:#15803d;">${Number(c.total_value || 0).toLocaleString()} SAR</strong> • ${c.status}</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                    </div>
+
+                    <div id="c360-pane-portfolio" class="c360-tab-pane" style="display:none;">
+                        <h4 style="margin:0 0 8px 0; font-size:0.92em;">🔑 ${isAr ? 'عقود الإيجار' : 'Tenancies'} (${tenancies.length})</h4>
+                        ${tenancies.length ? tenancies.map(t => `<div class="c360-card-item"><div><strong>#${t.contract_number}</strong> • ${Number(t.rent_amount || 0).toLocaleString()} SAR • ${t.status}</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                        <h4 style="margin:14px 0 8px 0; font-size:0.92em;">🏛️ ${isAr ? 'اتفاقيات إدارة الأملاك' : 'Management Contracts'} (${managementContracts.length})</h4>
+                        ${managementContracts.length ? managementContracts.map(mc => `<div class="c360-card-item"><div><strong>${mc.contract_number}</strong> (${mc.fee_type}) • ${mc.units_count || 0} units • ${mc.status}</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                        <h4 style="margin:14px 0 8px 0; font-size:0.92em;">🏢 ${isAr ? 'الوحدات المملوكة' : 'Owned Units'} (${ownedUnits.length})</h4>
+                        ${ownedUnits.length ? ownedUnits.map(u => `<div class="c360-card-item"><div><strong>${u.unit_number}</strong> (${u.status}) • ${Number(u.asking_price || 0).toLocaleString()} SAR</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                    </div>
+
+                    <div id="c360-pane-finance" class="c360-tab-pane" style="display:none;">
+                        <h4 style="margin:0 0 8px 0; font-size:0.92em;">💳 ${isAr ? 'الدفعات والسندات' : 'Payments'} (${payments.length})</h4>
+                        ${payments.length ? payments.map(py => `<div class="c360-card-item"><div><span class="id-badge">${py.payment_id}</span> <strong>${Number(py.amount || 0).toLocaleString()} SAR</strong> • ${py.payment_method || ''} • ${py.status}</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                        <h4 style="margin:14px 0 8px 0; font-size:0.92em;">📅 ${isAr ? 'جدول تحصيل الإيجارات' : 'Rent Collections'} (${rentCollections.length})</h4>
+                        ${rentCollections.length ? rentCollections.map(rc => `<div class="c360-card-item"><div><strong>${rc.due_date || '--'}</strong> • ${Number(rc.amount_due || 0).toLocaleString()} SAR • ${rc.status}</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                    </div>
+
+                    <div id="c360-pane-comms" class="c360-tab-pane" style="display:none;">
+                        <h4 style="margin:0 0 8px 0; font-size:0.92em;">💬 ${isAr ? 'سجل التواصل الموحد' : 'Communications Timeline'} (${communications.length})</h4>
+                        ${communications.length ? communications.map(cm => `<div class="c360-card-item"><div><span class="id-badge">${cm.channel}</span> <strong>${cm.subject || cm.direction || ''}</strong><div style="font-size:0.84em; color:#475569;">${cm.message_body || ''}</div></div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                    </div>
+
+                    <div id="c360-pane-tasks" class="c360-tab-pane" style="display:none;">
+                        <h4 style="margin:0 0 8px 0; font-size:0.92em;">✅ ${isAr ? 'المهام المرتبطة' : 'Tasks'} (${tasks.length})</h4>
+                        ${tasks.length ? tasks.map(tk => `<div class="c360-card-item"><div><span class="id-badge">${tk.task_id}</span> <strong>${tk.title}</strong> • ${tk.status}</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                        <h4 style="margin:14px 0 8px 0; font-size:0.92em;">📌 ${isAr ? 'الأنشطة المسجلة' : 'Activities'} (${activities.length})</h4>
+                        ${activities.length ? activities.map(ac => `<div class="c360-card-item"><div><strong>${ac.subject}</strong> • ${ac.outcome || ''} • <span style="color:#64748b;">${ac.occurred_at || ''}</span></div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                    </div>
+
+                    <div id="c360-pane-docs" class="c360-tab-pane" style="display:none;">
+                        <h4 style="margin:0 0 8px 0; font-size:0.92em;">📁 ${isAr ? 'المستندات المؤرشفة' : 'Vault Documents'} (${documents.length})</h4>
+                        ${documents.length ? documents.map(dc => `<div class="c360-card-item"><div><span class="id-badge">${dc.document_id}</span> <strong>${dc.file_name}</strong> (v${dc.version_no || 1}) • ${dc.status}</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                        <h4 style="margin:14px 0 8px 0; font-size:0.92em;">🔧 ${isAr ? 'بلاغات الصيانة' : 'Maintenance Tickets'} (${tickets.length})</h4>
+                        ${tickets.length ? tickets.map(mt => `<div class="c360-card-item"><div><span class="id-badge">${mt.ticket_id}</span> <strong>${mt.category}</strong> (${mt.priority}) • ${mt.status}</div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
+                    </div>
+
+                    <div id="c360-pane-audit" class="c360-tab-pane" style="display:none;">
+                        <h4 style="margin:0 0 8px 0; font-size:0.92em;">🛡️ ${isAr ? 'سجل التدقيق والحوكمة' : 'Audit History'} (${auditHistory.length})</h4>
+                        ${auditHistory.length ? auditHistory.map(au => `<div class="c360-card-item"><div><span class="id-badge">${au.action}</span> <strong>${au.actor_name || au.user_id || 'SYSTEM'}</strong> • <span style="color:#64748b;">${au.occurred_at || ''}</span></div></div>`).join('') : `<p style="color:#94a3b8; font-size:0.84em;">--</p>`}
                     </div>
                 `;
             } catch (e) {
                 document.getElementById('c360-body').innerHTML = '<p style="color: red; text-align: center; padding: 20px;">Failed to load Customer 360 data.</p>';
+            }
+        }
+
+        function switchC360Tab(paneKey, btnEl) {
+            document.querySelectorAll('.c360-tab-pane').forEach(el => { el.style.display = 'none'; });
+            const target = document.getElementById(`c360-pane-${paneKey}`);
+            if (target) target.style.display = 'block';
+            document.querySelectorAll('.c360-tab-btn').forEach(b => {
+                b.style.background = '';
+                b.style.color = '';
+            });
+            if (btnEl) {
+                btnEl.style.background = '#0f172a';
+                btnEl.style.color = '#fff';
             }
         }
 

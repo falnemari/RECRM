@@ -102,6 +102,13 @@ class ContractCreate(BaseModel):
     contract_value: float = Field(..., gt=0)
     status: str = "SIGNED"
 
+class ContractUpdateIn(BaseModel):
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    contract_value: Optional[float] = Field(default=None, gt=0)
+    status: Optional[str] = None
+    ejar_contract_number: Optional[str] = None
+
 class ConvertReservationIn(BaseModel):
     contract_number: Optional[str] = None
     contract_type: str = "SALE"
