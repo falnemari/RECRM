@@ -343,13 +343,13 @@ async def test_offer_followup_outcomes():
         )
         assert res["status"] == "COMPLETED"
         assert res["business_transition"]["decision"] == "ACCEPTED"
-        assert res["business_transition"]["new_stage"] == "RESERVATION"
+        assert res["business_transition"]["new_stage"] == "NEGOTIATION"
 
-        # Check DB updates
+        # Check DB updates: stage remains NEGOTIATION until TASK_RESERVATION_VERIFY_AVAILABILITY locks unit
         offer_row = await conn.fetchrow("SELECT status FROM offers WHERE offer_id = $1", offer_id)
         assert offer_row["status"] == "ACCEPTED"
         opp_row = await conn.fetchrow("SELECT stage FROM opportunities WHERE opportunity_id = $1", opp_id)
-        assert opp_row["stage"] == "RESERVATION"
+        assert opp_row["stage"] == "NEGOTIATION"
 
         # Verify next task spawned is TASK_RESERVATION_VERIFY_AVAILABILITY
         next_t = res["business_transition"]["next_task"]

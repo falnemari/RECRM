@@ -1,6 +1,7 @@
 from typing import Optional, List
 from uuid import UUID, uuid4
 from datetime import datetime, date, timezone, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 import random
 import json
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Header
@@ -9,6 +10,11 @@ import asyncpg
 from app.database import get_db, get_next_id
 from app.services.workflow_engine import WorkflowEngine
 from app.services.audit_service import AuditService
+from app.services.pmc_scope_service import (
+    sync_contract_hierarchy_units,
+    recompute_contract_scope,
+    get_contract_scope_assets,
+)
 from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta
 from app.schemas.management import (
     ManagementSummaryOut,
@@ -144,7 +150,7 @@ async def list_tenancies(
             t.unit_id,
             u.unit_number,
             t.tenant_customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS tenant_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS tenant_name,
             c.mobile AS tenant_mobile,
             t.contract_number,
             t.ejar_contract_number,
@@ -254,7 +260,7 @@ async def get_tenancy_detail(tenancy_id: str, conn: asyncpg.Connection = Depends
             t.unit_id,
             u.unit_number,
             t.tenant_customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS tenant_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS tenant_name,
             c.mobile AS tenant_mobile,
             c.email AS tenant_email,
             t.contract_number,
@@ -303,7 +309,7 @@ async def get_tenancy_detail(tenancy_id: str, conn: asyncpg.Connection = Depends
             inv.invoice_type,
             inv.payer_type,
             inv.payer_customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS payer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS payer_name,
             c.mobile AS payer_mobile,
             inv.opportunity_id,
             inv.lead_id,
@@ -358,25 +364,36 @@ async def get_tenancy_detail(tenancy_id: str, conn: asyncpg.Connection = Depends
 async def update_tenancy_status(
     tenancy_id: str,
     status_update: str = Query(..., alias="status"),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     conn: asyncpg.Connection = Depends(get_db)
 ):
     status_clean = status_update.upper()
-    existing = await conn.fetchrow("SELECT tenancy_id, unit_id, status FROM tenancies WHERE tenancy_id = $1", tenancy_id)
+    existing = await conn.fetchrow("SELECT tenancy_id, unit_id, contract_number, status FROM tenancies WHERE tenancy_id = $1", tenancy_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Tenancy not found")
 
+    unit_released = False
     async with conn.transaction():
         await conn.execute("UPDATE tenancies SET status = $1 WHERE tenancy_id = $2", status_clean, tenancy_id)
-        if status_clean in ("EXPIRED", "TERMINATED"):
-            # Set unit back to AVAILABLE if not rented by another active contract
-            active_cnt = await conn.fetchval(
-                "SELECT count(*) FROM tenancies WHERE unit_id = $1 AND status = 'ACTIVE' AND tenancy_id != $2",
-                existing["unit_id"], tenancy_id
+        if status_clean in ("EXPIRED", "TERMINATED", "CANCELLED"):
+            if existing["contract_number"]:
+                await conn.execute(
+                    """
+                    UPDATE contracts SET status = $1
+                    WHERE (contract_number = $2 OR contract_id = $2)
+                      AND UPPER(COALESCE(contract_type, '')) != 'SALE'
+                      AND status IN ('ACTIVE', 'SIGNED', 'DRAFT')
+                    """,
+                    status_clean, existing["contract_number"],
+                )
+            unit_released = await WorkflowEngine.release_unit_for_brokerage_readiness(
+                conn,
+                existing["unit_id"],
+                f"إغلاق/انتهاء عقد الإيجار {existing['contract_number'] or tenancy_id} ({status_clean}) وتهيئة الوحدة للوساطة لاحقاً",
+                changed_by_user_id=x_user_id,
             )
-            if active_cnt == 0:
-                await conn.execute("UPDATE units SET status = 'AVAILABLE' WHERE unit_id = $1", existing["unit_id"])
 
-    return ResponseEnvelope(data={"tenancy_id": str(tenancy_id), "status": status_clean})
+    return ResponseEnvelope(data={"tenancy_id": str(tenancy_id), "status": status_clean, "unit_released": unit_released})
 
 
 # ---------------------------------------------------------
@@ -463,7 +480,7 @@ async def list_rent_collections(
             rc.tenancy_id,
             t.contract_number,
             u.unit_number,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS tenant_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS tenant_name,
             rc.due_date,
             CAST(rc.amount_due AS FLOAT) AS amount_due,
             CAST(rc.amount_paid AS FLOAT) AS amount_paid,
@@ -509,7 +526,7 @@ async def create_rent_collection_installment(
 ):
     tenancy = await conn.fetchrow(
         """
-        SELECT t.tenancy_id, t.contract_number, u.unit_number, COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS tenant_name
+        SELECT t.tenancy_id, t.contract_number, u.unit_number, CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS tenant_name
         FROM tenancies t
         LEFT JOIN units u ON t.unit_id = u.unit_id
         LEFT JOIN customers c ON t.tenant_customer_id = c.customer_id
@@ -562,9 +579,9 @@ async def record_rent_payment(
             t.bank_name, t.bank_iban, t.bank_beneficiary,
             t.payment_frequency, t.rent_amount,
             u.unit_number, u.owner_customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS tenant_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS tenant_name,
             c.mobile AS tenant_mobile,
-            COALESCE(c_own.first_name || ' ' || c_own.last_name, c_own.company_name) AS owner_name,
+            CASE WHEN c_own.customer_type = 'COMPANY' AND COALESCE(TRIM(c_own.company_name), '') <> '' THEN c_own.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c_own.first_name, ''), ' ', COALESCE(c_own.last_name, ''))), ''), c_own.company_name) END AS owner_name,
             con.contract_id
         FROM rent_collections rc
         LEFT JOIN tenancies t ON rc.tenancy_id = t.tenancy_id
@@ -783,8 +800,12 @@ async def list_maintenance_tickets(
             mt.ticket_id,
             mt.unit_id,
             u.unit_number,
+            COALESCE(mt.building_id, u.building_id) AS building_id,
+            b.name AS building_name,
+            COALESCE(mt.project_id, u.project_id, b.project_id) AS project_id,
+            COALESCE(p.name_ar, p.name_en) AS project_name,
             mt.reported_by_customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS reported_by_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS reported_by_name,
             mt.assigned_user_id,
             usr.full_name AS assigned_user_name,
             mt.priority,
@@ -797,6 +818,8 @@ async def list_maintenance_tickets(
             (SELECT count(*) FROM maintenance_work_orders mwo WHERE mwo.ticket_id = mt.ticket_id) AS work_orders_count
         FROM maintenance_tickets mt
         LEFT JOIN units u ON mt.unit_id = u.unit_id
+        LEFT JOIN buildings b ON COALESCE(mt.building_id, u.building_id) = b.building_id
+        LEFT JOIN projects p ON COALESCE(mt.project_id, u.project_id, b.project_id) = p.project_id
         LEFT JOIN customers c ON mt.reported_by_customer_id = c.customer_id
         LEFT JOIN users usr ON mt.assigned_user_id = usr.user_id
         WHERE {where_clause}
@@ -819,15 +842,39 @@ async def create_maintenance_ticket(
     payload: MaintenanceTicketCreateIn,
     conn: asyncpg.Connection = Depends(get_db)
 ):
-    unit = await conn.fetchrow("SELECT unit_id, unit_number FROM units WHERE unit_id = $1", payload.unit_id)
-    if not unit:
-        raise HTTPException(status_code=404, detail="Unit not found")
+    if not payload.unit_id and not payload.building_id and not payload.project_id:
+        raise HTTPException(status_code=400, detail="يرجى تحديد الوحدة أو المبنى أو المشروع المعني ببلاغ الصيانة.")
+
+    unit = None
+    bld = None
+    prj = None
+    eff_bld_id = payload.building_id
+    eff_prj_id = payload.project_id
+
+    if payload.unit_id:
+        unit = await conn.fetchrow("SELECT unit_id, unit_number, building_id, project_id FROM units WHERE unit_id = $1", payload.unit_id)
+        if not unit:
+            raise HTTPException(status_code=404, detail="Unit not found")
+        eff_bld_id = eff_bld_id or unit["building_id"]
+        eff_prj_id = eff_prj_id or unit["project_id"]
+
+    if eff_bld_id:
+        bld = await conn.fetchrow("SELECT building_id, name, project_id FROM buildings WHERE building_id = $1", eff_bld_id)
+        if not bld:
+            raise HTTPException(status_code=404, detail="Building not found")
+        eff_prj_id = eff_prj_id or bld["project_id"]
+
+    if eff_prj_id:
+        prj = await conn.fetchrow("SELECT project_id, COALESCE(name_ar, name_en) AS project_name FROM projects WHERE project_id = $1", eff_prj_id)
+        if not prj:
+            raise HTTPException(status_code=404, detail="Project not found")
 
     reported_by_name = None
     if payload.reported_by_customer_id:
-        cust = await conn.fetchrow("SELECT first_name, last_name, company_name FROM customers WHERE customer_id = $1", payload.reported_by_customer_id)
+        cust = await conn.fetchrow("SELECT customer_type, first_name, last_name, company_name FROM customers WHERE customer_id = $1", payload.reported_by_customer_id)
         if cust:
-            reported_by_name = (f"{cust['first_name'] or ''} {cust['last_name'] or ''}").strip() or cust['company_name']
+            from app.schemas.common import format_customer_display_name
+            reported_by_name = format_customer_display_name(dict(cust))
 
     assigned_user_name = None
     if payload.assigned_user_id:
@@ -843,11 +890,11 @@ async def create_maintenance_ticket(
     await conn.execute(
         """
         INSERT INTO maintenance_tickets (
-            ticket_id, unit_id, reported_by_customer_id, assigned_user_id,
+            ticket_id, unit_id, building_id, project_id, reported_by_customer_id, assigned_user_id,
             priority, category, description, opened_at, due_at, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'OPEN')
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'OPEN')
         """,
-        ticket_id, payload.unit_id, payload.reported_by_customer_id,
+        ticket_id, payload.unit_id, eff_bld_id, eff_prj_id, payload.reported_by_customer_id,
         payload.assigned_user_id, priority, category, payload.description,
         now, payload.due_at
     )
@@ -855,7 +902,11 @@ async def create_maintenance_ticket(
     out = MaintenanceTicketOut(
         ticket_id=ticket_id,
         unit_id=payload.unit_id,
-        unit_number=unit["unit_number"],
+        unit_number=unit["unit_number"] if unit else None,
+        building_id=eff_bld_id,
+        building_name=bld["name"] if bld else None,
+        project_id=eff_prj_id,
+        project_name=prj["project_name"] if prj else None,
         reported_by_customer_id=payload.reported_by_customer_id,
         reported_by_name=reported_by_name,
         assigned_user_id=payload.assigned_user_id,
@@ -880,7 +931,7 @@ async def get_maintenance_ticket_detail(ticket_id: str, conn: asyncpg.Connection
             mt.unit_id,
             u.unit_number,
             mt.reported_by_customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS reported_by_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS reported_by_name,
             c.mobile AS reporter_mobile,
             mt.assigned_user_id,
             usr.full_name AS assigned_user_name,
@@ -1386,6 +1437,134 @@ async def update_vendor(
 # ---------------------------------------------------------
 # Owner Management Contracts
 # ---------------------------------------------------------
+def _pmc_row_to_out(r: Any) -> ManagementContractOut:
+    d = dict(r)
+    p_cnt = int(d.get("managed_projects_count") or 0)
+    b_cnt = int(d.get("managed_buildings_count") or 0)
+    u_cnt = int(d.get("managed_units_count") or 0)
+    parts = []
+    if p_cnt:
+        parts.append(f"{p_cnt} مشاريع")
+    if b_cnt:
+        parts.append(f"{b_cnt} مباني")
+    if u_cnt:
+        parts.append(f"{u_cnt} وحدات")
+    d["scope_summary"] = " • ".join(parts) if parts else "بدون أصول مرتبطة بعد"
+    return ManagementContractOut(**d)
+
+
+PMC_SELECT_SQL = """
+    SELECT 
+        mc.management_contract_id,
+        mc.customer_id,
+        CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS owner_name,
+        mc.contract_number,
+        mc.start_date,
+        mc.end_date,
+        mc.fee_type,
+        CAST(mc.fee_rate AS FLOAT) AS fee_rate,
+        COALESCE(mc.billing_cycle, 'ANNUAL') AS billing_cycle,
+        COALESCE(mc.management_scope, 'UNITS') AS management_scope,
+        COALESCE(mc.auto_include_future_units, TRUE) AS auto_include_future_units,
+        mc.notes,
+        mc.status,
+        (SELECT count(*) FROM managed_projects mp WHERE mp.management_contract_id = mc.management_contract_id)::int AS managed_projects_count,
+        (SELECT count(*) FROM managed_buildings mb WHERE mb.management_contract_id = mc.management_contract_id)::int AS managed_buildings_count,
+        (SELECT count(*) FROM managed_units mu WHERE mu.management_contract_id = mc.management_contract_id)::int AS managed_units_count
+    FROM management_contracts mc
+    LEFT JOIN customers c ON mc.customer_id = c.customer_id
+"""
+
+
+@router.get("/management/owner-assets/{customer_id}", response_model=ResponseEnvelope[dict])
+async def get_owner_manageable_assets(
+    customer_id: str,
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    """
+    Returns all Projects, Buildings (even with 0 units!), and Units owned or developed by `customer_id`,
+    enabling Property Management contracting at Project, Building, or Unit granularity.
+    """
+    cust = await conn.fetchrow(
+        "SELECT customer_id, customer_type, first_name, last_name, company_name FROM customers WHERE customer_id = $1",
+        customer_id,
+    )
+    if not cust:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    projects = await conn.fetch(
+        """
+        SELECT p.project_id, p.name_ar, p.name_en, p.project_code, p.project_type,
+               p.district_name, c.name_ar AS city_name_ar, p.planned_buildings_count, p.planned_units_count,
+               CAST(p.total_land_area_sqm AS FLOAT) AS total_land_area_sqm,
+               p.owner_customer_id, p.developer_customer_id,
+               (SELECT count(*) FROM buildings b WHERE b.project_id = p.project_id)::int AS buildings_count,
+               (SELECT count(*) FROM units u WHERE u.project_id = p.project_id OR u.building_id IN (SELECT b2.building_id FROM buildings b2 WHERE b2.project_id = p.project_id))::int AS units_count
+        FROM projects p
+        LEFT JOIN cities c ON p.city_id = c.city_id
+        WHERE p.owner_customer_id = $1 OR p.developer_customer_id = $1
+        ORDER BY p.name_ar ASC
+        """,
+        customer_id,
+    )
+    buildings = await conn.fetch(
+        """
+        SELECT b.building_id, b.building_code, b.name AS building_name, b.project_id,
+               COALESCE(p.name_ar, p.name_en) AS project_name,
+               b.building_type, b.floors_count, b.planned_units_count,
+               COALESCE(b.district_name, p.district_name) AS district_name,
+               c.name_ar AS city_name_ar,
+               b.owner_customer_id, b.developer_customer_id,
+               (SELECT count(*) FROM units u WHERE u.building_id = b.building_id)::int AS units_count
+        FROM buildings b
+        LEFT JOIN projects p ON b.project_id = p.project_id
+        LEFT JOIN cities c ON COALESCE(b.city_id, p.city_id) = c.city_id
+        WHERE b.owner_customer_id = $1
+           OR b.developer_customer_id = $1
+           OR p.owner_customer_id = $1
+           OR p.developer_customer_id = $1
+        ORDER BY b.building_code ASC
+        """,
+        customer_id,
+    )
+    units = await conn.fetch(
+        """
+        SELECT u.unit_id, u.unit_number, u.status, u.floor_no, u.floor_label,
+               CAST(u.area_sqm AS FLOAT) AS area_sqm, CAST(u.rent_price AS FLOAT) AS rent_price,
+               u.building_id, b.name AS building_name, b.building_code,
+               COALESCE(u.project_id, b.project_id) AS project_id,
+               COALESCE(p.name_ar, p.name_en) AS project_name,
+               COALESCE(u.district_name, b.district_name, p.district_name) AS district_name,
+               c.name_ar AS city_name_ar,
+               COALESCE(u.owner_customer_id, b.owner_customer_id, p.owner_customer_id, p.developer_customer_id) AS effective_owner_id
+        FROM units u
+        LEFT JOIN buildings b ON u.building_id = b.building_id
+        LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
+        LEFT JOIN cities c ON COALESCE(u.city_id, b.city_id, p.city_id) = c.city_id
+        WHERE u.owner_customer_id = $1
+           OR b.owner_customer_id = $1
+           OR p.owner_customer_id = $1
+           OR p.developer_customer_id = $1
+           OR b.developer_customer_id = $1
+           OR u.developer_customer_id = $1
+        ORDER BY COALESCE(b.building_code, ''), u.unit_number ASC
+        """,
+        customer_id,
+    )
+
+    from app.schemas.common import format_customer_display_name
+    return ResponseEnvelope(
+        data={
+            "customer_id": customer_id,
+            "customer_name": format_customer_display_name(dict(cust)),
+            "projects": [dict(r) for r in projects],
+            "buildings": [dict(r) for r in buildings],
+            "units": [dict(r) for r in units],
+        },
+        meta=BaseMeta(),
+    )
+
+
 @router.get("/management-contracts", response_model=CollectionEnvelope[ManagementContractOut])
 async def list_management_contracts(
     page: int = Query(1, ge=1),
@@ -1430,26 +1609,14 @@ async def list_management_contracts(
     )
 
     query = f"""
-        SELECT 
-            mc.management_contract_id,
-            mc.customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
-            mc.contract_number,
-            mc.start_date,
-            mc.end_date,
-            mc.fee_type,
-            CAST(mc.fee_rate AS FLOAT) AS fee_rate,
-            mc.status,
-            (SELECT count(*) FROM managed_units mu WHERE mu.management_contract_id = mc.management_contract_id) AS managed_units_count
-        FROM management_contracts mc
-        LEFT JOIN customers c ON mc.customer_id = c.customer_id
+        {PMC_SELECT_SQL}
         WHERE {where_clause}
         ORDER BY mc.start_date DESC
         LIMIT ${p_idx} OFFSET ${p_idx + 1}
     """
     params.extend([ps_val, offset])
     rows = await conn.fetch(query, *params)
-    data = [ManagementContractOut(**dict(r)) for r in rows]
+    data = [_pmc_row_to_out(r) for r in rows]
 
     return CollectionEnvelope(
         data=data,
@@ -1461,7 +1628,7 @@ async def create_management_contract(
     payload: ManagementContractCreateIn,
     conn: asyncpg.Connection = Depends(get_db)
 ):
-    cust = await conn.fetchrow("SELECT customer_id, first_name, last_name, company_name FROM customers WHERE customer_id = $1", payload.customer_id)
+    cust = await conn.fetchrow("SELECT customer_id, customer_type, first_name, last_name, company_name FROM customers WHERE customer_id = $1", payload.customer_id)
     if not cust:
         raise HTTPException(status_code=404, detail="Owner customer not found")
 
@@ -1472,81 +1639,81 @@ async def create_management_contract(
 
     mc_id = await get_next_id(conn, "management_contracts", "management_contract")
     st = (payload.status or "ACTIVE").upper()
+    auto_inc = True if payload.auto_include_future_units is None else bool(payload.auto_include_future_units)
+    billing_cycle = (payload.billing_cycle or "ANNUAL").upper()
 
     async with conn.transaction():
         await conn.execute(
             """
             INSERT INTO management_contracts (
                 management_contract_id, customer_id, contract_number,
-                start_date, end_date, fee_type, fee_rate, status
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                start_date, end_date, fee_type, fee_rate, billing_cycle,
+                management_scope, auto_include_future_units, notes, status
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             """,
             mc_id, payload.customer_id, contract_number,
             payload.start_date, payload.end_date, (payload.fee_type or "PERCENT").upper(),
-            payload.fee_rate, st
+            payload.fee_rate, billing_cycle, (payload.management_scope or "UNITS").upper(),
+            auto_inc, payload.notes, st
         )
 
-        if payload.unit_ids:
-            for uid in payload.unit_ids:
-                await conn.execute(
-                    """
-                    INSERT INTO managed_units (management_contract_id, unit_id, management_start, management_end)
-                    VALUES ($1, $2, $3, $4)
-                    ON CONFLICT DO NOTHING
-                    """,
-                    mc_id, uid, payload.start_date, payload.end_date
-                )
+        for pid in (payload.project_ids or []):
+            await conn.execute(
+                """
+                INSERT INTO managed_projects (management_contract_id, project_id, management_start, management_end, auto_include_children)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT DO NOTHING
+                """,
+                mc_id, pid, payload.start_date, payload.end_date, auto_inc
+            )
 
-    owner_name = (f"{cust['first_name'] or ''} {cust['last_name'] or ''}").strip() or cust['company_name']
-    out = ManagementContractOut(
-        management_contract_id=mc_id,
-        customer_id=payload.customer_id,
-        owner_name=owner_name,
-        contract_number=contract_number,
-        start_date=payload.start_date,
-        end_date=payload.end_date,
-        fee_type=(payload.fee_type or "PERCENT").upper(),
-        fee_rate=payload.fee_rate,
-        status=st,
-        managed_units_count=len(payload.unit_ids or [])
-    )
-    return ResponseEnvelope(data=out)
+        for bid in (payload.building_ids or []):
+            await conn.execute(
+                """
+                INSERT INTO managed_buildings (management_contract_id, building_id, management_start, management_end, auto_include_units)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT DO NOTHING
+                """,
+                mc_id, bid, payload.start_date, payload.end_date, auto_inc
+            )
+
+        for uid in (payload.unit_ids or []):
+            await conn.execute(
+                """
+                INSERT INTO managed_units (management_contract_id, unit_id, management_start, management_end)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT DO NOTHING
+                """,
+                mc_id, uid, payload.start_date, payload.end_date
+            )
+
+        await sync_contract_hierarchy_units(conn, mc_id)
+        if not payload.management_scope:
+            await recompute_contract_scope(conn, mc_id)
+
+    row = await conn.fetchrow(f"{PMC_SELECT_SQL} WHERE mc.management_contract_id = $1", mc_id)
+    return ResponseEnvelope(data=_pmc_row_to_out(row))
 
 
 @router.get("/management-contracts/{mc_id}", response_model=ResponseEnvelope[dict])
 async def get_management_contract_detail(mc_id: str, conn: asyncpg.Connection = Depends(get_db)):
     mc = await conn.fetchrow(
-        """
-        SELECT mc.management_contract_id, mc.customer_id,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
-               mc.contract_number, mc.start_date, mc.end_date, mc.fee_type,
-               CAST(mc.fee_rate AS FLOAT) AS fee_rate, mc.status
-        FROM management_contracts mc
-        LEFT JOIN customers c ON mc.customer_id = c.customer_id
-        WHERE mc.management_contract_id = $1
-        """,
+        f"{PMC_SELECT_SQL} WHERE mc.management_contract_id = $1",
         mc_id,
     )
     if not mc:
         raise HTTPException(status_code=404, detail="Management contract not found")
 
-    unit_rows = await conn.fetch(
-        """
-        SELECT mu.unit_id, u.unit_number, u.status, CAST(u.rent_price AS FLOAT) AS rent_price,
-               u.building_id, b.name AS building_name, COALESCE(p.name_ar, p.name_en) AS project_name,
-               mu.management_start, mu.management_end
-        FROM managed_units mu
-        JOIN units u ON mu.unit_id = u.unit_id
-        LEFT JOIN buildings b ON u.building_id = b.building_id
-        LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
-        WHERE mu.management_contract_id = $1
-        ORDER BY u.unit_number ASC
-        """,
-        mc_id,
-    )
-    mc_dict = dict(mc)
-    mc_dict["managed_units_count"] = len(unit_rows)
-    mc_dict["managed_units"] = [dict(r) for r in unit_rows]
+    await sync_contract_hierarchy_units(conn, mc_id)
+    scope_assets = await get_contract_scope_assets(conn, mc_id)
+
+    mc_dict = _pmc_row_to_out(mc).model_dump()
+    mc_dict["managed_projects"] = scope_assets["managed_projects"]
+    mc_dict["managed_buildings"] = scope_assets["managed_buildings"]
+    mc_dict["managed_units"] = scope_assets["managed_units"]
+    mc_dict["managed_projects_count"] = len(scope_assets["managed_projects"])
+    mc_dict["managed_buildings_count"] = len(scope_assets["managed_buildings"])
+    mc_dict["managed_units_count"] = len(scope_assets["managed_units"])
     return ResponseEnvelope(data=mc_dict, meta=BaseMeta())
 
 
@@ -1566,6 +1733,8 @@ async def update_management_contract(
         data["fee_type"] = data["fee_type"].upper()
     if "status" in data and data["status"]:
         data["status"] = data["status"].upper()
+    if "billing_cycle" in data and data["billing_cycle"]:
+        data["billing_cycle"] = data["billing_cycle"].upper()
 
     if data:
         sets = []
@@ -1578,20 +1747,54 @@ async def update_management_contract(
             await conn.execute(f"UPDATE management_contracts SET {', '.join(sets)} WHERE management_contract_id = ${len(params)}", *params)
             await AuditService.record(conn, "MANAGEMENT_CONTRACT", mc_id, "UPDATE", user_id=x_user_id, old_val=dict(existing), new_val=data)
 
-    row = await conn.fetchrow(
-        """
-        SELECT mc.management_contract_id, mc.customer_id,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
-               mc.contract_number, mc.start_date, mc.end_date, mc.fee_type,
-               CAST(mc.fee_rate AS FLOAT) AS fee_rate, mc.status,
-               (SELECT count(*) FROM managed_units mu WHERE mu.management_contract_id = mc.management_contract_id) AS managed_units_count
-        FROM management_contracts mc
-        LEFT JOIN customers c ON mc.customer_id = c.customer_id
-        WHERE mc.management_contract_id = $1
-        """,
-        mc_id,
-    )
-    return ResponseEnvelope(data=ManagementContractOut(**dict(row)), meta=BaseMeta())
+    row = await conn.fetchrow(f"{PMC_SELECT_SQL} WHERE mc.management_contract_id = $1", mc_id)
+    return ResponseEnvelope(data=_pmc_row_to_out(row), meta=BaseMeta())
+
+
+@router.post("/management-contracts/{mc_id}/projects/{project_id}", response_model=ResponseEnvelope[dict], status_code=status.HTTP_201_CREATED)
+async def link_project_to_management_contract(
+    mc_id: str,
+    project_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    mc = await conn.fetchrow("SELECT management_contract_id, start_date, end_date, auto_include_future_units FROM management_contracts WHERE management_contract_id = $1", mc_id)
+    if not mc:
+        raise HTTPException(status_code=404, detail="Management contract not found")
+    prj = await conn.fetchrow("SELECT project_id, name_ar FROM projects WHERE project_id = $1", project_id)
+    if not prj:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    async with conn.transaction():
+        await conn.execute(
+            """
+            INSERT INTO managed_projects (management_contract_id, project_id, management_start, management_end, auto_include_children)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (management_contract_id, project_id) DO UPDATE SET management_end = EXCLUDED.management_end
+            """,
+            mc_id, project_id, mc["start_date"], mc["end_date"],
+            True if mc["auto_include_future_units"] is None else mc["auto_include_future_units"],
+        )
+        cnt = await sync_contract_hierarchy_units(conn, mc_id)
+        scope = await recompute_contract_scope(conn, mc_id)
+        await AuditService.record(conn, "MANAGEMENT_CONTRACT", mc_id, "LINK_PROJECT", user_id=x_user_id, new_val={"project_id": project_id, "managed_units_count": cnt})
+
+    return ResponseEnvelope(data={"management_contract_id": mc_id, "project_id": project_id, "management_scope": scope, "managed_units_count": cnt}, meta=BaseMeta())
+
+
+@router.delete("/management-contracts/{mc_id}/projects/{project_id}", response_model=ResponseEnvelope[dict])
+async def unlink_project_from_management_contract(
+    mc_id: str,
+    project_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    async with conn.transaction():
+        await conn.execute("DELETE FROM managed_projects WHERE management_contract_id = $1 AND project_id = $2", mc_id, project_id)
+        scope = await recompute_contract_scope(conn, mc_id)
+        await AuditService.record(conn, "MANAGEMENT_CONTRACT", mc_id, "UNLINK_PROJECT", user_id=x_user_id, old_val={"project_id": project_id})
+    cnt = await conn.fetchval("SELECT count(*) FROM managed_units WHERE management_contract_id = $1", mc_id)
+    return ResponseEnvelope(data={"management_contract_id": mc_id, "project_id": project_id, "unlinked": True, "management_scope": scope, "managed_units_count": cnt}, meta=BaseMeta())
 
 
 @router.post("/management-contracts/{mc_id}/units/{unit_id}", response_model=ResponseEnvelope[dict], status_code=status.HTTP_201_CREATED)
@@ -1617,12 +1820,14 @@ async def add_unit_to_management_contract(
             """,
             mc_id, unit_id, mc["start_date"], mc["end_date"],
         )
+        await recompute_contract_scope(conn, mc_id)
         await AuditService.record(conn, "MANAGED_UNIT", f"{mc_id}:{unit_id}", "LINK", user_id=x_user_id, new_val={"management_contract_id": mc_id, "unit_id": unit_id})
 
     cnt = await conn.fetchval("SELECT count(*) FROM managed_units WHERE management_contract_id = $1", mc_id)
     return ResponseEnvelope(data={"management_contract_id": mc_id, "unit_id": unit_id, "managed_units_count": cnt}, meta=BaseMeta())
 
 
+@router.post("/management-contracts/{mc_id}/buildings/{building_id}", response_model=ResponseEnvelope[dict], status_code=status.HTTP_201_CREATED)
 @router.post("/management-contracts/{mc_id}/buildings/{building_id}/units", response_model=ResponseEnvelope[dict], status_code=status.HTTP_201_CREATED)
 async def link_building_units_to_management_contract(
     mc_id: str,
@@ -1630,27 +1835,45 @@ async def link_building_units_to_management_contract(
     x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
-    mc = await conn.fetchrow("SELECT management_contract_id, start_date, end_date FROM management_contracts WHERE management_contract_id = $1", mc_id)
+    mc = await conn.fetchrow("SELECT management_contract_id, start_date, end_date, auto_include_future_units FROM management_contracts WHERE management_contract_id = $1", mc_id)
     if not mc:
         raise HTTPException(status_code=404, detail="Management contract not found")
+    bld = await conn.fetchrow("SELECT building_id, name, building_code FROM buildings WHERE building_id = $1", building_id)
+    if not bld:
+        raise HTTPException(status_code=404, detail="Building not found")
+
     b_units = await conn.fetch("SELECT unit_id FROM units WHERE building_id = $1", building_id)
-    if not b_units:
-        raise HTTPException(status_code=404, detail="No units found for this building")
 
     async with conn.transaction():
-        for bu in b_units:
-            await conn.execute(
-                """
-                INSERT INTO managed_units (management_contract_id, unit_id, management_start, management_end)
-                VALUES ($1, $2, $3, $4)
-                ON CONFLICT (management_contract_id, unit_id) DO UPDATE SET management_end = EXCLUDED.management_end
-                """,
-                mc_id, bu["unit_id"], mc["start_date"], mc["end_date"],
-            )
+        await conn.execute(
+            """
+            INSERT INTO managed_buildings (management_contract_id, building_id, management_start, management_end, auto_include_units)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (management_contract_id, building_id) DO UPDATE SET management_end = EXCLUDED.management_end
+            """,
+            mc_id, building_id, mc["start_date"], mc["end_date"],
+            True if mc["auto_include_future_units"] is None else mc["auto_include_future_units"],
+        )
+        cnt = await sync_contract_hierarchy_units(conn, mc_id)
+        scope = await recompute_contract_scope(conn, mc_id)
         await AuditService.record(conn, "MANAGEMENT_CONTRACT", mc_id, "LINK_BUILDING", user_id=x_user_id, new_val={"building_id": building_id, "linked_units": len(b_units)})
 
+    return ResponseEnvelope(data={"management_contract_id": mc_id, "building_id": building_id, "management_scope": scope, "linked_count": len(b_units), "managed_units_count": cnt}, meta=BaseMeta())
+
+
+@router.delete("/management-contracts/{mc_id}/buildings/{building_id}", response_model=ResponseEnvelope[dict])
+async def unlink_building_from_management_contract(
+    mc_id: str,
+    building_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    async with conn.transaction():
+        await conn.execute("DELETE FROM managed_buildings WHERE management_contract_id = $1 AND building_id = $2", mc_id, building_id)
+        scope = await recompute_contract_scope(conn, mc_id)
+        await AuditService.record(conn, "MANAGEMENT_CONTRACT", mc_id, "UNLINK_BUILDING", user_id=x_user_id, old_val={"building_id": building_id})
     cnt = await conn.fetchval("SELECT count(*) FROM managed_units WHERE management_contract_id = $1", mc_id)
-    return ResponseEnvelope(data={"management_contract_id": mc_id, "building_id": building_id, "linked_count": len(b_units), "managed_units_count": cnt}, meta=BaseMeta())
+    return ResponseEnvelope(data={"management_contract_id": mc_id, "building_id": building_id, "unlinked": True, "management_scope": scope, "managed_units_count": cnt}, meta=BaseMeta())
 
 
 @router.delete("/management-contracts/{mc_id}/units/{unit_id}", response_model=ResponseEnvelope[dict])
@@ -1662,6 +1885,7 @@ async def remove_unit_from_management_contract(
 ):
     async with conn.transaction():
         await conn.execute("DELETE FROM managed_units WHERE management_contract_id = $1 AND unit_id = $2", mc_id, unit_id)
+        await recompute_contract_scope(conn, mc_id)
         await AuditService.record(conn, "MANAGED_UNIT", f"{mc_id}:{unit_id}", "UNLINK", user_id=x_user_id, old_val={"management_contract_id": mc_id, "unit_id": unit_id})
     cnt = await conn.fetchval("SELECT count(*) FROM managed_units WHERE management_contract_id = $1", mc_id)
     return ResponseEnvelope(data={"management_contract_id": mc_id, "unit_id": unit_id, "unlinked": True, "managed_units_count": cnt}, meta=BaseMeta())
@@ -1713,16 +1937,21 @@ async def list_owner_distributions(
             d.management_contract_id,
             mc.contract_number,
             d.owner_customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS owner_name,
             c.mobile AS owner_mobile,
             d.period_start,
             d.period_end,
             CAST(d.gross_rent_collected AS FLOAT) AS gross_rent_collected,
             CAST(d.management_fee_rate AS FLOAT) AS management_fee_rate,
             CAST(d.management_fee_amount AS FLOAT) AS management_fee_amount,
+            CAST(COALESCE(d.management_fee_vat_amount, 0) AS FLOAT) AS management_fee_vat_amount,
+            CAST(d.management_fee_amount + COALESCE(d.management_fee_vat_amount, 0) AS FLOAT) AS management_fee_total_with_vat,
             CAST(d.maintenance_expenses_deducted AS FLOAT) AS maintenance_expenses_deducted,
             CAST(d.other_deductions AS FLOAT) AS other_deductions,
+            CAST(COALESCE(d.carried_forward_deficit, 0) AS FLOAT) AS carried_forward_deficit,
+            CAST(COALESCE(d.closing_deficit_balance, 0) AS FLOAT) AS closing_deficit_balance,
             CAST(d.net_yield_amount AS FLOAT) AS net_yield_amount,
+            d.fee_invoice_id,
             d.status,
             d.payment_reference,
             COALESCE(d.bank_name, c.bank_name) AS bank_name,
@@ -1757,7 +1986,7 @@ async def calculate_owner_yield_preview(
     Reconciles actual rent collections against management fee rate and approved owner maintenance work orders.
     """
     contract = await conn.fetchrow("""
-        SELECT mc.*, COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
+        SELECT mc.*, CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS owner_name,
                c.bank_name, c.bank_iban
         FROM management_contracts mc
         JOIN customers c ON mc.customer_id = c.customer_id
@@ -1767,6 +1996,8 @@ async def calculate_owner_yield_preview(
     if not contract:
         raise HTTPException(status_code=404, detail="Management contract not found")
 
+    await sync_contract_hierarchy_units(conn, payload.management_contract_id)
+
     units = await conn.fetch("""
         SELECT mu.unit_id, u.unit_number, u.rent_price
         FROM managed_units mu
@@ -1774,6 +2005,16 @@ async def calculate_owner_yield_preview(
         WHERE mu.management_contract_id = $1
     """, payload.management_contract_id)
 
+    managed_buildings = await conn.fetch(
+        "SELECT building_id FROM managed_buildings WHERE management_contract_id = $1",
+        payload.management_contract_id,
+    )
+    managed_projects = await conn.fetch(
+        "SELECT project_id FROM managed_projects WHERE management_contract_id = $1",
+        payload.management_contract_id,
+    )
+    bld_ids = [b["building_id"] for b in managed_buildings]
+    prj_ids = [p["project_id"] for p in managed_projects]
     unit_ids = [u["unit_id"] for u in units]
 
     gross_rent = 0.0
@@ -1782,19 +2023,12 @@ async def calculate_owner_yield_preview(
     wo_count = 0
     breakdown = []
 
-    if unit_ids:
-        # Actual collected rents for these units in the period
-        rent_rows = await conn.fetch("""
-            SELECT rc.rent_collection_id, rc.amount_paid, t.unit_id, u.unit_number, rc.due_date, rc.paid_at
-            FROM rent_collections rc
-            JOIN tenancies t ON rc.tenancy_id = t.tenancy_id
-            JOIN units u ON t.unit_id = u.unit_id
-            WHERE t.unit_id = ANY($1)
-              AND rc.status = 'PAID'
-              AND (rc.paid_at::date >= $2 AND rc.paid_at::date <= $3)
-        """, unit_ids, payload.period_start, payload.period_end)
+    settled_rc_ids: List[str] = []
+    settled_wo_ids: List[str] = []
 
-        if not rent_rows:
+    if unit_ids or bld_ids or prj_ids:
+        if unit_ids:
+            # Actual collected & unsettled rents for these units in the period (prevents double-counting!)
             rent_rows = await conn.fetch("""
                 SELECT rc.rent_collection_id, rc.amount_paid, t.unit_id, u.unit_number, rc.due_date, rc.paid_at
                 FROM rent_collections rc
@@ -1802,27 +2036,51 @@ async def calculate_owner_yield_preview(
                 JOIN units u ON t.unit_id = u.unit_id
                 WHERE t.unit_id = ANY($1)
                   AND rc.status = 'PAID'
-                  AND (rc.due_date >= $2 AND rc.due_date <= $3)
+                  AND rc.settlement_distribution_id IS NULL
+                  AND (rc.paid_at::date >= $2 AND rc.paid_at::date <= $3)
             """, unit_ids, payload.period_start, payload.period_end)
 
-        collections_count = len(rent_rows)
-        gross_rent = float(sum(r["amount_paid"] or 0.0 for r in rent_rows))
+            if not rent_rows:
+                rent_rows = await conn.fetch("""
+                    SELECT rc.rent_collection_id, rc.amount_paid, t.unit_id, u.unit_number, rc.due_date, rc.paid_at
+                    FROM rent_collections rc
+                    JOIN tenancies t ON rc.tenancy_id = t.tenancy_id
+                    JOIN units u ON t.unit_id = u.unit_id
+                    WHERE t.unit_id = ANY($1)
+                      AND rc.status = 'PAID'
+                      AND rc.settlement_distribution_id IS NULL
+                      AND (rc.due_date >= $2 AND rc.due_date <= $3)
+                """, unit_ids, payload.period_start, payload.period_end)
+        else:
+            rent_rows = []
 
-        # Maintenance work orders charged to OWNER in the period
+        collections_count = len(rent_rows)
+        settled_rc_ids = [r["rent_collection_id"] for r in rent_rows]
+        gross_rent_dec = sum((Decimal(str(r["amount_paid"] or "0")) for r in rent_rows), Decimal("0"))
+        gross_rent = float(gross_rent_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+        # Unsettled Maintenance work orders charged to OWNER (Unit + Building + Project common areas)
         wo_rows = await conn.fetch("""
-            SELECT mwo.work_order_id, COALESCE(mwo.approved_amount, mwo.quoted_amount, 0) as amount,
-                   mt.unit_id, u.unit_number, mt.description
+            SELECT DISTINCT mwo.work_order_id, COALESCE(mwo.approved_amount, mwo.quoted_amount, 0) as amount,
+                   mt.unit_id, mt.building_id, mt.project_id, u.unit_number, mt.description
             FROM maintenance_work_orders mwo
             JOIN maintenance_tickets mt ON mwo.ticket_id = mt.ticket_id
-            JOIN units u ON mt.unit_id = u.unit_id
-            WHERE mt.unit_id = ANY($1)
+            LEFT JOIN units u ON mt.unit_id = u.unit_id
+            WHERE (
+                  ($1::varchar[] IS NOT NULL AND cardinality($1::varchar[]) > 0 AND mt.unit_id = ANY($1::varchar[]))
+               OR ($2::varchar[] IS NOT NULL AND cardinality($2::varchar[]) > 0 AND mt.building_id = ANY($2::varchar[]) AND mt.unit_id IS NULL)
+               OR ($3::varchar[] IS NOT NULL AND cardinality($3::varchar[]) > 0 AND mt.project_id = ANY($3::varchar[]) AND mt.unit_id IS NULL AND mt.building_id IS NULL)
+            )
               AND mwo.status = 'COMPLETED'
               AND mwo.cost_bearer = 'OWNER'
-              AND (mwo.completed_at::date >= $2 AND mwo.completed_at::date <= $3)
-        """, unit_ids, payload.period_start, payload.period_end)
+              AND mwo.settlement_distribution_id IS NULL
+              AND (mwo.completed_at::date >= $4 AND mwo.completed_at::date <= $5)
+        """, unit_ids, bld_ids, prj_ids, payload.period_start, payload.period_end)
 
         wo_count = len(wo_rows)
-        work_orders_expense = float(sum(w["amount"] or 0.0 for w in wo_rows))
+        settled_wo_ids = [w["work_order_id"] for w in wo_rows]
+        wo_dec = sum((Decimal(str(w["amount"] or "0")) for w in wo_rows), Decimal("0"))
+        work_orders_expense = float(wo_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
         for u in units:
             u_rent = sum(float(r["amount_paid"] or 0) for r in rent_rows if r["unit_id"] == u["unit_id"])
@@ -1832,18 +2090,65 @@ async def calculate_owner_yield_preview(
                 "unit_number": u["unit_number"],
                 "gross_rent": u_rent,
                 "maintenance_expense": u_wo,
-                "net_unit_yield": round(max(0.0, u_rent - u_wo), 2)
+                "net_unit_yield": round(u_rent - u_wo, 2)
             })
-
-    fee_type = contract["fee_type"] or "PERCENT"
-    fee_rate = float(contract["fee_rate"] or 5.0)
-    if fee_type == "PERCENT":
-        management_fee = round(gross_rent * (fee_rate / 100.0), 2)
+        for w in wo_rows:
+            if not w["unit_id"]:
+                breakdown.append({
+                    "unit_id": w["building_id"] or w["project_id"] or "COMMON",
+                    "unit_number": f"صيانة عامة ({w['description'][:35]})",
+                    "gross_rent": 0.0,
+                    "maintenance_expense": float(w["amount"] or 0.0),
+                    "net_unit_yield": -float(w["amount"] or 0.0),
+                })
     else:
-        management_fee = round(fee_rate, 2)
+        gross_rent_dec = Decimal("0")
+        wo_dec = Decimal("0")
 
-    other_ded = float(payload.other_deductions or 0.0)
-    net_yield = round(max(0.0, gross_rent - management_fee - work_orders_expense - other_ded), 2)
+    fee_type = (contract["fee_type"] or "PERCENT").upper()
+    fee_rate_dec = Decimal(str(contract["fee_rate"] if contract["fee_rate"] is not None else "5.0"))
+    days_in_period = max(1, (payload.period_end - payload.period_start).days + 1)
+
+    if fee_type == "PERCENT":
+        prorate_ratio_dec = Decimal("1")
+        mgmt_fee_dec = (gross_rent_dec * (fee_rate_dec / Decimal("100"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    else:
+        # Pro-rata for FIXED annual management fee according to settlement window
+        if days_in_period >= 364:
+            prorate_ratio_dec = Decimal("1")
+        elif 178 <= days_in_period <= 185:
+            prorate_ratio_dec = Decimal("0.5")
+        elif 88 <= days_in_period <= 93:
+            prorate_ratio_dec = Decimal("0.25")
+        elif 28 <= days_in_period <= 31:
+            prorate_ratio_dec = Decimal("1") / Decimal("12")
+        else:
+            prorate_ratio_dec = Decimal(days_in_period) / Decimal("365")
+        mgmt_fee_dec = (fee_rate_dec * prorate_ratio_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    mgmt_vat_dec = (mgmt_fee_dec * Decimal("0.15")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    mgmt_total_dec = mgmt_fee_dec + mgmt_vat_dec
+
+    # Carry forward any unpaid deficit balance from the latest prior distribution on this contract
+    prior_deficit_val = await conn.fetchval(
+        """
+        SELECT COALESCE(closing_deficit_balance, 0)
+        FROM owner_yield_distributions
+        WHERE management_contract_id = $1 AND status != 'CANCELLED'
+        ORDER BY created_at DESC LIMIT 1
+        """,
+        payload.management_contract_id,
+    )
+    prior_deficit_dec = Decimal(str(prior_deficit_val or "0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    other_ded_dec = Decimal(str(payload.other_deductions or "0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    raw_net_dec = gross_rent_dec - mgmt_total_dec - wo_dec - other_ded_dec - prior_deficit_dec
+    if raw_net_dec >= Decimal("0"):
+        net_yield_dec = raw_net_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        closing_deficit_dec = Decimal("0.00")
+    else:
+        net_yield_dec = Decimal("0.00")
+        closing_deficit_dec = abs(raw_net_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     preview = OwnerYieldCalculationPreviewOut(
         management_contract_id=payload.management_contract_id,
@@ -1853,18 +2158,25 @@ async def calculate_owner_yield_preview(
         period_start=payload.period_start,
         period_end=payload.period_end,
         fee_type=fee_type,
-        management_fee_rate=fee_rate,
+        management_fee_rate=float(fee_rate_dec),
+        prorate_ratio=round(float(prorate_ratio_dec), 6),
         managed_units_count=len(units),
-        gross_rent_collected=gross_rent,
+        gross_rent_collected=float(gross_rent_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
         rent_collections_count=collections_count,
-        management_fee_amount=management_fee,
-        maintenance_expenses_deducted=work_orders_expense,
+        management_fee_amount=float(mgmt_fee_dec),
+        management_fee_vat_amount=float(mgmt_vat_dec),
+        management_fee_total_with_vat=float(mgmt_total_dec),
+        maintenance_expenses_deducted=float(wo_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
         work_orders_count=wo_count,
-        other_deductions=other_ded,
-        net_yield_amount=net_yield,
+        other_deductions=float(other_ded_dec),
+        carried_forward_deficit=float(prior_deficit_dec),
+        closing_deficit_balance=float(closing_deficit_dec),
+        net_yield_amount=float(net_yield_dec),
         bank_name=contract["bank_name"] if "bank_name" in contract else None,
         bank_iban=contract["bank_iban"] if "bank_iban" in contract else None,
-        units_breakdown=breakdown
+        units_breakdown=breakdown,
+        settled_rent_collection_ids=settled_rc_ids,
+        settled_work_order_ids=settled_wo_ids,
     )
     return ResponseEnvelope(data=preview)
 
@@ -1890,20 +2202,67 @@ async def create_owner_distribution(
     cust_bank_name = (cust["bank_name"] if cust else None) or preview.bank_name
     cust_bank_iban = (cust["bank_iban"] if cust else None) or preview.bank_iban
 
-    await conn.execute("""
-        INSERT INTO owner_yield_distributions (
-            distribution_id, organization_id, management_contract_id, owner_customer_id,
-            period_start, period_end, gross_rent_collected, management_fee_rate,
-            management_fee_amount, maintenance_expenses_deducted, other_deductions,
-            net_yield_amount, status, bank_name, iban, notes, created_at, updated_at
-        ) VALUES ($1, 'organization-1', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'DRAFT', $12, $13, $14, $15, $15)
-    """,
-        dist_id, preview.management_contract_id, preview.owner_customer_id,
-        preview.period_start, preview.period_end, preview.gross_rent_collected,
-        preview.management_fee_rate, preview.management_fee_amount,
-        preview.maintenance_expenses_deducted, preview.other_deductions,
-        preview.net_yield_amount, cust_bank_name, cust_bank_iban, payload.notes, now
-    )
+    fee_invoice_id = None
+    async with conn.transaction():
+        # Issue ZATCA-ready tax invoice for management fee + 15% VAT
+        if preview.management_fee_amount > 0:
+            fee_invoice_id = await get_next_id(conn, "invoices", "inv")
+            inv_no = f"INV-PMC-{dist_id.split('-')[-1] if '-' in dist_id else dist_id}"
+            covered = preview.gross_rent_collected >= preview.management_fee_total_with_vat
+            amt_paid = preview.management_fee_total_with_vat if covered else min(preview.gross_rent_collected, preview.management_fee_total_with_vat)
+            inv_status = "PAID" if covered else ("PARTIAL" if amt_paid > 0 else "PENDING")
+            line_items = json.dumps([
+                {
+                    "item_ar": f"أتعاب إدارة وتشغيل الأملاك للفترة ({preview.period_start} إلى {preview.period_end}) — عقد {preview.contract_number}",
+                    "amount": preview.management_fee_amount,
+                    "vat_rate": 15.0,
+                    "vat_amount": preview.management_fee_vat_amount,
+                    "total": preview.management_fee_total_with_vat,
+                }
+            ])
+            await conn.execute(
+                """
+                INSERT INTO invoices (
+                    invoice_id, invoice_number, invoice_type, payer_type, payer_customer_id,
+                    transaction_type, subtotal, vat_rate, vat_amount, total_amount, amount_paid,
+                    status, line_items, due_date, paid_at, notes, created_at, updated_at
+                ) VALUES ($1, $2, 'MANAGEMENT_FEE', 'OWNER', $3, 'PROPERTY_MANAGEMENT', $4, 15.0, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $13)
+                """,
+                fee_invoice_id, inv_no, preview.owner_customer_id,
+                preview.management_fee_amount, preview.management_fee_vat_amount, preview.management_fee_total_with_vat,
+                amt_paid, inv_status, line_items, preview.period_end,
+                now if inv_status == "PAID" else None,
+                f"فاتورة ضريبية آلية لأتعاب إدارة الأملاك المرتبطة بتوزيع العائد {dist_id}", now,
+            )
+
+        await conn.execute("""
+            INSERT INTO owner_yield_distributions (
+                distribution_id, organization_id, management_contract_id, owner_customer_id,
+                period_start, period_end, gross_rent_collected, management_fee_rate,
+                management_fee_amount, management_fee_vat_amount, maintenance_expenses_deducted,
+                other_deductions, carried_forward_deficit, closing_deficit_balance,
+                net_yield_amount, fee_invoice_id, status, bank_name, iban, notes, created_at, updated_at
+            ) VALUES ($1, 'organization-1', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'DRAFT', $16, $17, $18, $19, $19)
+        """,
+            dist_id, preview.management_contract_id, preview.owner_customer_id,
+            preview.period_start, preview.period_end, preview.gross_rent_collected,
+            preview.management_fee_rate, preview.management_fee_amount, preview.management_fee_vat_amount,
+            preview.maintenance_expenses_deducted, preview.other_deductions,
+            preview.carried_forward_deficit, preview.closing_deficit_balance,
+            preview.net_yield_amount, fee_invoice_id, cust_bank_name, cust_bank_iban, payload.notes, now
+        )
+
+        # Lock settled rent collections and owner maintenance work orders against duplicate inclusion
+        if preview.settled_rent_collection_ids:
+            await conn.execute(
+                "UPDATE rent_collections SET settlement_distribution_id = $1 WHERE rent_collection_id = ANY($2::varchar[]) AND settlement_distribution_id IS NULL",
+                dist_id, preview.settled_rent_collection_ids,
+            )
+        if preview.settled_work_order_ids:
+            await conn.execute(
+                "UPDATE maintenance_work_orders SET settlement_distribution_id = $1 WHERE work_order_id = ANY($2::varchar[]) AND settlement_distribution_id IS NULL",
+                dist_id, preview.settled_work_order_ids,
+            )
 
     out = OwnerYieldDistributionOut(
         distribution_id=dist_id,
@@ -1917,9 +2276,14 @@ async def create_owner_distribution(
         gross_rent_collected=preview.gross_rent_collected,
         management_fee_rate=preview.management_fee_rate,
         management_fee_amount=preview.management_fee_amount,
+        management_fee_vat_amount=preview.management_fee_vat_amount,
+        management_fee_total_with_vat=preview.management_fee_total_with_vat,
         maintenance_expenses_deducted=preview.maintenance_expenses_deducted,
         other_deductions=preview.other_deductions,
+        carried_forward_deficit=preview.carried_forward_deficit,
+        closing_deficit_balance=preview.closing_deficit_balance,
         net_yield_amount=preview.net_yield_amount,
+        fee_invoice_id=fee_invoice_id,
         status="DRAFT",
         payment_reference=None,
         bank_name=cust_bank_name,
@@ -1995,7 +2359,7 @@ async def get_owner_distribution_statement_html(
     """
     dist = await conn.fetchrow("""
         SELECT d.*, mc.contract_number, mc.fee_type,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS owner_name,
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS owner_name,
                c.mobile AS owner_mobile, c.email AS owner_email, c.national_id_hash AS owner_id_number,
                c.bank_name AS customer_bank_name, c.bank_iban AS customer_bank_iban
         FROM owner_yield_distributions d

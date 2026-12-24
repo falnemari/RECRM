@@ -45,7 +45,7 @@ class ZatcaFatooraAdapter(IntegrationAdapter):
             """
             SELECT inv.invoice_id, inv.invoice_number, inv.invoice_type, inv.subtotal,
                    inv.vat_rate, inv.vat_amount, inv.total_amount, inv.status, inv.created_at,
-                   COALESCE(c.first_name || ' ' || COALESCE(c.last_name, ''), c.company_name, 'Customer') AS buyer_name
+                   COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Customer') AS buyer_name
             FROM invoices inv
             LEFT JOIN customers c ON inv.payer_customer_id = c.customer_id
             WHERE inv.invoice_id = $1
@@ -126,7 +126,7 @@ class EjarPlatformAdapter(IntegrationAdapter):
             """
             SELECT t.tenancy_id, t.contract_number, t.ejar_contract_number, t.ejar_status,
                    t.contract_type, t.start_date, t.end_date, t.rent_amount, t.payment_frequency,
-                   u.unit_number, COALESCE(c.first_name || ' ' || COALESCE(c.last_name, ''), c.company_name) AS tenant_name
+                   u.unit_number, CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS tenant_name
             FROM tenancies t
             LEFT JOIN units u ON t.unit_id = u.unit_id
             LEFT JOIN customers c ON t.tenant_customer_id = c.customer_id
@@ -176,7 +176,8 @@ class RegaWathqAdapter(IntegrationAdapter):
     ) -> Dict[str, Any]:
         lst = await conn.fetchrow(
             """
-            SELECT l.listing_id, l.unit_id, l.listing_source, l.external_listing_id, l.status, u.unit_number
+            SELECT l.listing_id, l.target_scope, l.unit_id, l.building_id, l.project_id,
+                   l.listing_source, l.external_listing_id, l.status, u.unit_number
             FROM listings l
             LEFT JOIN units u ON l.unit_id = u.unit_id
             WHERE l.listing_id = $1
@@ -189,7 +190,30 @@ class RegaWathqAdapter(IntegrationAdapter):
         eff_fal = fal_license or self.OFFICE_FAL_LICENSE
         digest_num = int(hashlib.sha256(listing_id.encode()).hexdigest()[:7], 16) % 9000000 + 1000000
         ad_permit_no = f"7200{digest_num}"
-        eff_deed = deed_number or f"3100{digest_num}9"
+        real_deed = deed_number
+        if not real_deed:
+            real_deed = await conn.fetchval(
+                """
+                SELECT ad.deed_number
+                FROM asset_deeds ad
+                WHERE ad.status = 'ACTIVE' AND (
+                    (ad.unit_id IS NOT NULL AND ad.unit_id = $1)
+                    OR (ad.building_id IS NOT NULL AND ad.building_id = $2)
+                    OR (ad.project_id IS NOT NULL AND ad.project_id = $3)
+                )
+                ORDER BY ad.is_primary DESC,
+                         CASE WHEN ad.unit_id IS NOT NULL THEN 0 WHEN ad.building_id IS NOT NULL THEN 1 ELSE 2 END ASC,
+                         ad.created_at DESC
+                LIMIT 1
+                """,
+                lst["unit_id"], lst["building_id"], lst["project_id"],
+            )
+            if not real_deed and lst["building_id"]:
+                real_deed = await conn.fetchval(
+                    "SELECT title_deed_number FROM buildings WHERE building_id = $1",
+                    lst["building_id"],
+                )
+        eff_deed = real_deed or f"3100{digest_num}9"
 
         ext_ref = lst["external_listing_id"] or f"REGA-{ad_permit_no}"
         await conn.execute(

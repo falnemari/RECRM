@@ -892,20 +892,24 @@
                             </select>
                         </div>
 
-                        <div class="form-grid-2" id="add-row-individual-name">
-                            <div class="form-group">
-                                <label data-i18n="form_first_name">First Name *</label>
-                                <input type="text" id="f-first-name" required placeholder="e.g. Mohammed" data-i18n-placeholder="placeholder_first_name">
-                            </div>
-                            <div class="form-group">
-                                <label data-i18n="form_last_name">Last Name *</label>
-                                <input type="text" id="f-last-name" required placeholder="e.g. Al-Otaibi" data-i18n-placeholder="placeholder_last_name">
-                            </div>
-                        </div>
-
                         <div class="form-group" id="add-row-company-name" style="display: none;">
                             <label data-i18n="form_company">Company Legal Name *</label>
                             <input type="text" id="f-company-name" placeholder="e.g. Riyadh Real Estate Development Co." data-i18n-placeholder="placeholder_company">
+                        </div>
+
+                        <div id="add-auth-rep-hint" style="display: none; font-size: 0.78em; font-weight: 700; color: #0369a1; background: #f0f9ff; border: 1px dashed #bae6fd; border-radius: 6px; padding: 6px 10px; margin-bottom: 8px;" data-i18n="hint_auth_rep">
+                            👤 بيانات الشخص المفوض / الممثل النظامي للشركة (اختياري)
+                        </div>
+
+                        <div class="form-grid-2" id="add-row-individual-name">
+                            <div class="form-group">
+                                <label id="lbl-add-first-name" data-i18n="form_first_name">First Name *</label>
+                                <input type="text" id="f-first-name" required placeholder="e.g. Mohammed" data-i18n-placeholder="placeholder_first_name">
+                            </div>
+                            <div class="form-group">
+                                <label id="lbl-add-last-name" data-i18n="form_last_name">Last Name *</label>
+                                <input type="text" id="f-last-name" required placeholder="e.g. Al-Otaibi" data-i18n-placeholder="placeholder_last_name">
+                            </div>
                         </div>
                     </div>
 
@@ -994,20 +998,24 @@
                             </select>
                         </div>
 
-                        <div class="form-grid-2" id="edit-row-individual-name">
-                            <div class="form-group">
-                                <label data-i18n="form_first_name">First Name *</label>
-                                <input type="text" id="edit-first-name" required placeholder="e.g. Mohammed" data-i18n-placeholder="placeholder_first_name">
-                            </div>
-                            <div class="form-group">
-                                <label data-i18n="form_last_name">Last Name *</label>
-                                <input type="text" id="edit-last-name" required placeholder="e.g. Al-Otaibi" data-i18n-placeholder="placeholder_last_name">
-                            </div>
-                        </div>
-
                         <div class="form-group" id="edit-row-company-name" style="display: none;">
                             <label data-i18n="form_company">Company Legal Name *</label>
                             <input type="text" id="edit-company-name" placeholder="e.g. Riyadh Real Estate Development Co." data-i18n-placeholder="placeholder_company">
+                        </div>
+
+                        <div id="edit-auth-rep-hint" style="display: none; font-size: 0.78em; font-weight: 700; color: #0369a1; background: #f0f9ff; border: 1px dashed #bae6fd; border-radius: 6px; padding: 6px 10px; margin-bottom: 8px;" data-i18n="hint_auth_rep">
+                            👤 بيانات الشخص المفوض / الممثل النظامي للشركة (اختياري)
+                        </div>
+
+                        <div class="form-grid-2" id="edit-row-individual-name">
+                            <div class="form-group">
+                                <label id="lbl-edit-first-name" data-i18n="form_first_name">First Name *</label>
+                                <input type="text" id="edit-first-name" required placeholder="e.g. Mohammed" data-i18n-placeholder="placeholder_first_name">
+                            </div>
+                            <div class="form-group">
+                                <label id="lbl-edit-last-name" data-i18n="form_last_name">Last Name *</label>
+                                <input type="text" id="edit-last-name" required placeholder="e.g. Al-Otaibi" data-i18n-placeholder="placeholder_last_name">
+                            </div>
                         </div>
                     </div>
 
@@ -1136,6 +1144,8 @@
                 modal_add_title: "Create New Customer Profile", modal_edit_title: "Edit Customer Profile",
                 lbl_customer_id: "Customer ID:", btn_copy: "Copy ID", btn_edit: "Edit", btn_view_360: "View 360", btn_close: "Close",
                 form_type: "Customer Type", form_first_name: "First Name *", form_last_name: "Last Name *", form_company: "Company Legal Name *",
+                form_rep_first_name: "Authorized Rep First Name (Optional)", form_rep_last_name: "Authorized Rep Last Name (Optional)",
+                hint_auth_rep: "👤 Authorized Representative / Signatory Details (Optional for Companies)",
                 form_mobile: "Mobile Phone *", form_email: "Email Address", form_national_id: "National ID / Iqama / CR",
                 form_nationality: "Nationality Code (e.g. SA)", form_language: "Preferred Language", form_status: "Account Status",
                 sec_cust_info: "Customer Information", sec_contact_details: "Contact Details", sec_id_lang: "Identity & Preferences",
@@ -1173,6 +1183,8 @@
                 modal_add_title: "إنشاء ملف عميل جديد", modal_edit_title: "تعديل بيانات العميل",
                 lbl_customer_id: "معرّف العميل:", btn_copy: "نسخ المعرّف", btn_edit: "تعديل", btn_view_360: "عرض 360", btn_close: "إغلاق",
                 form_type: "نوع العميل", form_first_name: "الاسم الأول *", form_last_name: "اسم العائلة *", form_company: "اسم الشركة القانوني *",
+                form_rep_first_name: "الاسم الأول للمفوض (اختياري)", form_rep_last_name: "اسم العائلة للمفوض (اختياري)",
+                hint_auth_rep: "👤 بيانات الشخص المفوض / الممثل النظامي للشركة (اختياري)",
                 form_mobile: "رقم الجوال *", form_email: "البريد الإلكتروني", form_national_id: "الهوية الوطنية / الإقامة / السجل",
                 form_nationality: "رمز الجنسية (مثال: SA)", form_language: "اللغة المفضلة", form_status: "حالة الحساب",
                 sec_cust_info: "بيانات العميل الأساسية", sec_contact_details: "معلومات الاتصال والتواصل", sec_id_lang: "الهوية والحالة وخيارات النظام",
@@ -1220,6 +1232,8 @@
                 lbl.textContent = i18nData[currentLang].lang_label;
             }
             localStorage.setItem('recrm_lang', currentLang);
+            if (document.getElementById('f-type')) toggleCompanyFields('add');
+            if (document.getElementById('edit-type')) toggleCompanyFields('edit');
         }
 
         function toggleLanguage() {
@@ -1322,7 +1336,9 @@
                 tbody.innerHTML = customers.map(c => {
                     const isComp = c.customer_type === 'COMPANY';
                     const badgeClass = isComp ? 'badge-company' : 'badge-individual';
-                    const displayName = isComp ? (c.company_name || 'Company') : (c.full_name || 'Individual');
+                    const displayName = isComp ? (c.company_name || c.full_name || 'Company') : (c.full_name || 'Individual');
+                    const rawRep = c.authorized_person_name || (isComp ? `${c.first_name || ''} ${c.last_name || ''}`.trim() : '');
+                    const authRepName = (isComp && rawRep && rawRep.toLowerCase() !== 'new customer') ? rawRep : '';
                     const statusClass = c.status === 'ACTIVE' ? 'badge-active' : 'badge-inactive';
                     const avatarLetter = isComp ? '🏢' : (displayName.charAt(0).toUpperCase() || '👤');
                     
@@ -1336,6 +1352,7 @@
                                     <div class="cust-avatar ${isComp ? 'company' : ''}">${avatarLetter}</div>
                                     <div>
                                         <div style="font-weight: 700; color: #0f172a;">${displayName}</div>
+                                        ${authRepName ? `<div style="font-size: 0.77em; color: #0369a1; font-weight: 600;">👤 ${currentLang === 'ar' ? 'المفوض:' : 'Authorized Rep:'} ${authRepName}</div>` : ''}
                                         ${c.national_id ? `<div style="font-size: 0.76em; color: #64748b;">ID: ${c.national_id}</div>` : ''}
                                         ${c.bank_iban ? `<div style="font-size: 0.74em; color: #1e40af; font-family: monospace; margin-top: 2px;">🏦 ${c.bank_name ? c.bank_name + ' • ' : ''}${c.bank_iban}</div>` : ''}
                                     </div>
@@ -1390,22 +1407,31 @@
             const typeSelect = document.getElementById(isAdd ? 'f-type' : 'edit-type');
             const indRow = document.getElementById(isAdd ? 'add-row-individual-name' : 'edit-row-individual-name');
             const compRow = document.getElementById(isAdd ? 'add-row-company-name' : 'edit-row-company-name');
+            const hintEl = document.getElementById(isAdd ? 'add-auth-rep-hint' : 'edit-auth-rep-hint');
+            const lblFirst = document.getElementById(isAdd ? 'lbl-add-first-name' : 'lbl-edit-first-name');
+            const lblLast = document.getElementById(isAdd ? 'lbl-add-last-name' : 'lbl-edit-last-name');
             const fFirstName = document.getElementById(isAdd ? 'f-first-name' : 'edit-first-name');
             const fLastName = document.getElementById(isAdd ? 'f-last-name' : 'edit-last-name');
             const fCompName = document.getElementById(isAdd ? 'f-company-name' : 'edit-company-name');
+            const dict = i18nData[currentLang] || i18nData.ar;
 
+            indRow.style.display = 'grid';
             if (typeSelect.value === 'COMPANY') {
-                indRow.style.display = 'none';
                 compRow.style.display = 'block';
+                if (hintEl) hintEl.style.display = 'block';
                 fFirstName.required = false;
                 fLastName.required = false;
                 fCompName.required = true;
+                if (lblFirst) lblFirst.textContent = dict.form_rep_first_name;
+                if (lblLast) lblLast.textContent = dict.form_rep_last_name;
             } else {
-                indRow.style.display = 'grid';
                 compRow.style.display = 'none';
+                if (hintEl) hintEl.style.display = 'none';
                 fFirstName.required = true;
                 fLastName.required = true;
                 fCompName.required = false;
+                if (lblFirst) lblFirst.textContent = dict.form_first_name;
+                if (lblLast) lblLast.textContent = dict.form_last_name;
             }
         }
 
@@ -1422,10 +1448,12 @@
         async function submitNewCustomer(e) {
             e.preventDefault();
             const type = document.getElementById('f-type').value;
+            const rawFirst = document.getElementById('f-first-name').value.trim();
+            const rawLast = document.getElementById('f-last-name').value.trim();
             const payload = {
                 customer_type: type,
-                first_name: type === 'INDIVIDUAL' ? document.getElementById('f-first-name').value.trim() : null,
-                last_name: type === 'INDIVIDUAL' ? document.getElementById('f-last-name').value.trim() : null,
+                first_name: rawFirst || null,
+                last_name: rawLast || null,
                 company_name: type === 'COMPANY' ? document.getElementById('f-company-name').value.trim() : null,
                 mobile: document.getElementById('f-mobile').value.trim(),
                 email: document.getElementById('f-email').value.trim() || null,
@@ -1479,8 +1507,11 @@
             document.getElementById('edit-cust-id').value = customer.customer_id;
             document.getElementById('edit-id-display').textContent = customer.customer_id;
             document.getElementById('edit-type').value = customer.customer_type || 'INDIVIDUAL';
-            document.getElementById('edit-first-name').value = customer.first_name || '';
-            document.getElementById('edit-last-name').value = customer.last_name || '';
+            const isLegacyPlaceholder = (customer.customer_type === 'COMPANY'
+                && (customer.first_name || '').trim().toLowerCase() === 'new'
+                && (customer.last_name || '').trim().toLowerCase() === 'customer');
+            document.getElementById('edit-first-name').value = isLegacyPlaceholder ? '' : (customer.first_name || '');
+            document.getElementById('edit-last-name').value = isLegacyPlaceholder ? '' : (customer.last_name || '');
             document.getElementById('edit-company-name').value = customer.company_name || '';
             document.getElementById('edit-mobile').value = customer.mobile || '';
             document.getElementById('edit-email').value = customer.email || '';
@@ -1505,10 +1536,12 @@
             const customerId = document.getElementById('edit-cust-id').value;
             const type = document.getElementById('edit-type').value;
 
+            const rawEditFirst = document.getElementById('edit-first-name').value.trim();
+            const rawEditLast = document.getElementById('edit-last-name').value.trim();
             const payload = {
                 customer_type: type,
-                first_name: type === 'INDIVIDUAL' ? document.getElementById('edit-first-name').value.trim() : null,
-                last_name: type === 'INDIVIDUAL' ? document.getElementById('edit-last-name').value.trim() : null,
+                first_name: rawEditFirst || null,
+                last_name: rawEditLast || null,
                 company_name: type === 'COMPANY' ? document.getElementById('edit-company-name').value.trim() : null,
                 mobile: document.getElementById('edit-mobile').value.trim(),
                 email: document.getElementById('edit-email').value.trim() || null,
@@ -1579,8 +1612,10 @@
                 const tickets = d.tickets || [];
                 const auditHistory = d.audit_history || [];
 
-                const displayName = p.customer_type === 'COMPANY' ? (p.company_name || 'Corporate') : (p.full_name || 'Individual');
                 const isCompany = p.customer_type === 'COMPANY';
+                const displayName = isCompany ? (p.company_name || p.full_name || 'Corporate') : (p.full_name || 'Individual');
+                const raw360Rep = p.authorized_person_name || (isCompany ? `${p.first_name || ''} ${p.last_name || ''}`.trim() : '');
+                const auth360Rep = (isCompany && raw360Rep && raw360Rep.toLowerCase() !== 'new customer') ? raw360Rep : '';
 
                 document.getElementById('c360-title').textContent = `${isAr ? 'ملف العميل الشامل 360°: ' : 'Customer 360: '}${displayName}`;
                 document.getElementById('c360-id-subtitle').innerHTML = `
@@ -1605,6 +1640,7 @@
                                     </span>
                                 </div>
                                 <div style="margin-top: 6px; font-size: 0.85em; color: #475569; display: flex; gap: 14px; flex-wrap: wrap;">
+                                    ${auth360Rep ? `<span style="color:#0369a1; font-weight:700;">👤 ${isAr ? 'المفوض:' : 'Authorized Rep:'} <strong>${auth360Rep}</strong></span>` : ''}
                                     <span>📞 <strong>${p.mobile || '--'}</strong></span>
                                     <span>✉️ <strong>${p.email || '--'}</strong></span>
                                     <span>🪪 <strong>${p.national_id || '--'}</strong></span>

@@ -448,10 +448,10 @@ class TestWorkflowStage1(unittest.IsolatedAsyncioTestCase):
         tr = self.conn.transaction()
         await tr.start()
         try:
-            # If city_id is None, must fallback to Riyadh Main Branch (branch-3)
+            # If city_id is None, fallback branch is Main Branch (branch-3) and default assignee is General Manager (user-51)
             branch_id, manager_id = await WorkflowEngine.find_branch_and_manager_for_city(self.conn, city_id=None)
             self.assertEqual(branch_id, "branch-3")
-            self.assertEqual(manager_id, "user-1", "Main Branch Manager is user-1 (Tariq Al-Otaibi)")
+            self.assertEqual(manager_id, "user-51", "Default assignee when no preferred city is specified is General Manager (user-51)")
         finally:
             await tr.rollback()
 

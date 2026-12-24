@@ -108,7 +108,7 @@
             border-bottom: 3px solid var(--secondary);
         }
 
-        .content { padding: 28px; max-width: 1400px; margin: 0 auto; }
+        .content { padding: 20px 24px; max-width: min(98vw, 1760px); margin: 0 auto; box-sizing: border-box; }
 
         /* KPI Cards */
         .kpi-grid {
@@ -231,6 +231,15 @@
         [dir="rtl"] th, [dir="rtl"] td { text-align: right; }
         th { background: #f8fafc; color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; font-weight: 600; white-space: nowrap; letter-spacing: 0.5px; }
         tr:hover { background: #f8fafc; }
+        #tab-campaigns .table-wrap, #tab-pnl .table-wrap { width: 100%; max-width: 100%; }
+        #tab-campaigns th, #tab-campaigns td, #tab-pnl th, #tab-pnl td {
+            white-space: normal;
+            overflow-wrap: anywhere;
+            padding: 8px 8px;
+            line-height: 1.35;
+        }
+        #tab-campaigns th, #tab-pnl th { white-space: normal; letter-spacing: 0.2px; }
+        #tab-campaigns .id-badge, #tab-campaigns .badge, #tab-pnl .id-badge, #tab-pnl .badge { white-space: nowrap; }
 
         .id-badge {
             font-family: ui-monospace, SFMono-Regular, monospace;
@@ -447,6 +456,16 @@
                 <div class="kpi-val" id="kpi-roas" style="color: #2563eb;">--%</div>
                 <div class="kpi-sub" data-i18n="kpi_roas_sub">Return on Ad Spend</div>
             </div>
+            <div class="kpi-card" style="border-top: 3px solid #0d9488;">
+                <div class="kpi-title" data-i18n="kpi_net_pnl_title">صافي ربح / خسارة المكتب (Net P&L)</div>
+                <div class="kpi-val" id="kpi-net-pnl" style="color: #0d9488;">-- SAR</div>
+                <div class="kpi-sub" id="kpi-net-pnl-sub">السعي + إدارة الأملاك - الإنفاق والعمولات</div>
+            </div>
+            <div class="kpi-card" style="border-top: 3px solid #7c3aed;">
+                <div class="kpi-title" data-i18n="kpi_ap_ar_title">مستحقات وفواتير الدعاية</div>
+                <div class="kpi-val" id="kpi-net-roi" style="color: #7c3aed;">--%</div>
+                <div class="kpi-sub" id="kpi-ap-ar-sub">موردين (AP): 0 | ملاك (AR): 0</div>
+            </div>
         </div>
 
         <!-- Channels Overview -->
@@ -457,6 +476,7 @@
         <!-- Tabs -->
         <div class="tabs">
             <button class="tab-btn active" onclick="switchTab('campaigns')" data-i18n="tab_campaigns">Marketing Campaigns</button>
+            <button class="tab-btn" onclick="switchTab('pnl')" data-i18n="tab_pnl">💰 الربحية والفوترة (Agency P&L)</button>
             <button class="tab-btn" onclick="switchTab('leads')" data-i18n="tab_leads">Attributed Leads & Clients</button>
             <button class="tab-btn" onclick="switchTab('events')" data-i18n="tab_events">Lead Events Stream</button>
         </div>
@@ -490,22 +510,59 @@
                 <table>
                     <thead>
                         <tr>
-                            <th style="width: 100px;">Campaign ID</th>
-                            <th data-i18n="th_name">Campaign Name</th>
+                            <th style="width: 95px;">Campaign ID</th>
+                            <th data-i18n="th_name">Campaign & Asset</th>
                             <th data-i18n="th_channel">Channel</th>
-                            <th data-i18n="th_dates">Schedule Dates</th>
-                            <th data-i18n="th_budget">Budget (SAR)</th>
-                            <th data-i18n="th_leads">Leads</th>
-                            <th data-i18n="th_qualified">Qualified</th>
-                            <th data-i18n="th_cpl">Cost / Lead</th>
-                            <th data-i18n="th_won_val">Won Revenue</th>
+                            <th data-i18n="th_dates">Schedule</th>
+                            <th data-i18n="th_budget">Budget & Funding</th>
+                            <th data-i18n="th_leads">Leads / Qual.</th>
+                            <th data-i18n="th_cpl">CPL / CTR</th>
+                            <th data-i18n="th_won_val">Deals & Net P&L</th>
                             <th data-i18n="th_roas">ROAS %</th>
                             <th data-i18n="th_status">Status</th>
-                            <th data-i18n="th_actions">Actions</th>
+                            <th data-i18n="th_actions">Actions & Official Docs</th>
                         </tr>
                     </thead>
                     <tbody id="campaigns-tbody">
-                        <tr><td colspan="12" style="text-align: center; padding: 24px;">Loading campaigns...</td></tr>
+                        <tr><td colspan="11" style="text-align: center; padding: 24px;">Loading campaigns...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- TAB P&L: TRUE AGENCY MARKETING P&L & BILLING -->
+        <div id="tab-pnl" class="tab-content">
+            <div class="controls-bar" style="justify-content: space-between;">
+                <div style="font-size: 0.88em; color: #334155; line-height: 1.5;">
+                    <strong>⚖️ معادلة صافي ربح / خسارة المكتب من التسويق (True Agency Marketing P&L):</strong>
+                    (سعي الوساطة المحقق + أتعاب إدارة الأملاك المنسوبة + إيراد عقود دعاية الملاك) − (الإنفاق الإعلاني الفعلي/المرصود + عمولات الوسطاء الداخلية).
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <a class="btn btn-outline btn-sm" href="finance.html?tab=invoices" style="border-color: #1e3a8a; color: #1e3a8a;">🏦 فواتير ومستحقات المالية</a>
+                    <button class="btn btn-outline btn-sm" style="border-color: #16a34a; color: #15803d;" onclick="exportMarketingReport('xlsx')">📥 تصدير Excel (.xlsx)</button>
+                    <button class="btn btn-outline btn-sm" onclick="exportMarketingReport('csv')">📄 تصدير CSV</button>
+                </div>
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>الحملة والقناة</th>
+                            <th>مصدر التمويل والمورد</th>
+                            <th>الظهور / النقرات (CTR & CPC)</th>
+                            <th>الميزانية / المصروف الفعلي</th>
+                            <th>الطلبات / المؤهلون (CPQL)</th>
+                            <th>إيراد سعي الوساطة</th>
+                            <th>إيراد إدارة الأملاك</th>
+                            <th>إيراد عقد دعاية المالك</th>
+                            <th>عمولات الوسطاء</th>
+                            <th>صافي ربح / خسارة المكتب</th>
+                            <th>الفوترة والمهام</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pnl-tbody">
+                        <tr><td colspan="11" style="text-align: center; padding: 24px;">جاري احتساب مصفوفة الربحية والمصروفات...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -562,23 +619,24 @@
         </div>
     </div>
 
-    <!-- MODAL: NEW CAMPAIGN -->
+    <!-- MODAL: CREATE / EDIT CAMPAIGN & AD PERFORMANCE -->
     <div class="modal-overlay" id="modal-campaign">
-        <div class="modal">
-            <div class="modal-header">
-                <h3 style="margin: 0;" data-i18n="modal_new_camp_title">Launch New Marketing Campaign</h3>
+        <div class="modal" style="max-width: 780px;">
+            <div class="modal-header" style="background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);">
+                <h3 style="margin: 0;" id="modal-camp-title" data-i18n="modal_new_camp_title">Launch New Marketing Campaign</h3>
                 <button class="btn btn-outline btn-sm" onclick="closeModal('modal-campaign')">&times;</button>
             </div>
-            <form onsubmit="handleCreateCampaign(event)">
+            <form onsubmit="handleSaveCampaign(event)">
+                <input type="hidden" id="fc-campaign-id">
                 <div class="modal-body">
-                    <div class="form-group">
-                        <label data-i18n="lbl_camp_name">Campaign Name *</label>
-                        <input type="text" id="fc-name" required placeholder="e.g. North Riyadh Luxury Villas Q4">
-                    </div>
                     <div class="form-row">
                         <div class="form-group">
+                            <label data-i18n="lbl_camp_name">Campaign Name *</label>
+                            <input type="text" id="fc-name" required placeholder="مثال: حملة تأجير عيادات ومكاتب البرج التجاري">
+                        </div>
+                        <div class="form-group">
                             <label data-i18n="lbl_channel">Marketing Channel *</label>
-                            <select id="fc-channel" required>
+                            <select id="fc-channel" required onchange="onCampaignChannelChange()">
                                 <option value="AQAR" data-i18n="opt_chan_aqar">Aqar Portal (AQAR)</option>
                                 <option value="BAYUT" data-i18n="opt_chan_bayut">Bayut & Dubizzle (BAYUT)</option>
                                 <option value="SAHEM" data-i18n="opt_chan_sahem">Sahem Platform (SAHEM)</option>
@@ -590,11 +648,91 @@
                                 <option value="SOCIAL" data-i18n="opt_chan_other_social">Other Social Networks (SOCIAL)</option>
                             </select>
                         </div>
-                        <div class="form-group">
-                            <label data-i18n="lbl_budget">Allocated Budget (SAR) *</label>
-                            <input type="number" id="fc-budget" step="100" min="0" required placeholder="50000">
+                    </div>
+
+                    <!-- Asset, Owner & FAL Compliance Binding -->
+                    <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 14px;">
+                        <div style="font-weight: 700; font-size: 0.85em; color: #1e3a8a; margin-bottom: 10px;">🏢 ربط الأصل العقاري والمالك وترخيص الإعلان (لتوثيق العقود والتصاريح آلياً)</div>
+                        <div class="form-row">
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label>المشروع العقاري (Project)</label>
+                                <select id="fc-project" onchange="onCampaignProjectChange()">
+                                    <option value="">-- بدون مشروع محدد --</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label>المبنى / البرج (Building)</label>
+                                <select id="fc-building" onchange="onCampaignBuildingChange()">
+                                    <option value="">-- بدون مبنى محدد --</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label>مالك العقار / طالب الإعلان (Owner)</label>
+                                <select id="fc-owner">
+                                    <option value="">-- اختر المالك (يُستنتج تلقائياً من المبنى/العقد) --</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label>عقد إدارة الأملاك المرتبط (PMC)</label>
+                                <select id="fc-pmc" onchange="onCampaignPmcChange()">
+                                    <option value="">-- بدون عقد إدارة أملاك --</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label>🪪 رقم ترخيص الإعلان العقاري — منصة الهيئة العامة للعقار (فال)</label>
+                            <input type="text" id="fc-rega-license" placeholder="مثال: 7200394810">
                         </div>
                     </div>
+
+                    <!-- Financial Funding, Vendor & Budget -->
+                    <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 12px; margin-bottom: 14px;">
+                        <div style="font-weight: 700; font-size: 0.85em; color: #166534; margin-bottom: 10px;">💰 الحوكمة المالية ومصدر التمويل والمورد الإعلاني</div>
+                        <div class="form-row">
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label>مصدر تمويل الحملة *</label>
+                                <select id="fc-funding" onchange="onFundingSourceChange()">
+                                    <option value="AGENCY">تمويل من ميزانية المكتب (AGENCY)</option>
+                                    <option value="OWNER">ممولة بالكامل على حساب المالك (OWNER - فاتورة ضريبية)</option>
+                                    <option value="SHARED">تمويل مشترك بين المكتب والمالك (SHARED)</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label>نسبة مساهمة المالك (%)</label>
+                                <input type="number" id="fc-owner-pct" step="any" min="0" max="100" value="0">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label data-i18n="lbl_budget">الميزانية المعتمدة قبل الضريبة (ريال) *</label>
+                                <input type="number" id="fc-budget" step="any" min="0" required placeholder="5000">
+                            </div>
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label>المورد / المنصة الإعلانية المستحقة للسداد (AP Vendor)</label>
+                                <select id="fc-vendor">
+                                    <option value="">-- اختر المورد الإعلاني --</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label>المصروف الفعلي المسدد حتى الآن (Actual Spend SAR)</label>
+                                <input type="number" id="fc-actual-spend" step="any" min="0" value="0">
+                            </div>
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label data-i18n="lbl_status">Campaign Status</label>
+                                <select id="fc-status">
+                                    <option value="ACTIVE" data-i18n="opt_camp_active">ACTIVE (Live)</option>
+                                    <option value="PAUSED" data-i18n="opt_camp_paused">PAUSED (Draft)</option>
+                                    <option value="COMPLETED" data-i18n="opt_camp_completed">COMPLETED</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Dates & Digital Performance Metrics -->
                     <div class="form-row">
                         <div class="form-group">
                             <label data-i18n="lbl_start_date">Start Date</label>
@@ -605,20 +743,51 @@
                             <input type="date" id="fc-end">
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label data-i18n="lbl_status">Campaign Status</label>
-                        <select id="fc-status">
-                            <option value="ACTIVE" data-i18n="opt_camp_active">ACTIVE (Live)</option>
-                            <option value="PAUSED" data-i18n="opt_camp_paused">PAUSED (Draft)</option>
-                            <option value="COMPLETED" data-i18n="opt_camp_completed">COMPLETED</option>
-                        </select>
+                    <div class="form-row" id="fc-metrics-row">
+                        <div class="form-group">
+                            <label>👁️ مرات الظهور والمشاهدات (Impressions)</label>
+                            <input type="number" id="fc-impressions" step="1" min="0" value="0">
+                        </div>
+                        <div class="form-group">
+                            <label>🖱️ النقرات الفريدة على الإعلان (Clicks)</label>
+                            <input type="number" id="fc-clicks" step="1" min="0" value="0">
+                        </div>
+                    </div>
+                    <div id="fc-workflow-check-wrap" style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 10px 12px; display: flex; align-items: center; gap: 8px;">
+                        <input type="checkbox" id="fc-start-workflow" checked style="width: 18px; height: 18px;">
+                        <label for="fc-start-workflow" style="margin: 0; font-size: 0.88em; font-weight: 700; color: #1e3a8a; cursor: pointer;">
+                            ⚙️ تفعيل مسار المهام التوجيهي المتسلسل للحملة (6 مهام متتابعة من تحديد النطاق وحتى التسوية المالية)
+                        </label>
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline" onclick="closeModal('modal-campaign')" data-i18n="btn_cancel">Cancel</button>
-                    <button type="submit" class="btn btn-primary" data-i18n="btn_save_camp">Create Campaign</button>
+                    <button type="submit" class="btn btn-primary" id="btn-submit-camp" data-i18n="btn_save_camp">Save Campaign</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- MODAL: GUIDED CAMPAIGN WORKFLOW, BILLING & OFFICIAL DOCUMENTS -->
+    <div class="modal-overlay" id="modal-campaign-workflow">
+        <div class="modal" style="max-width: 860px;">
+            <div class="modal-header" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: white;">
+                <div>
+                    <h3 style="margin: 0; color: white;" id="wf-modal-title">⚙️ مسار المهام التوجيهي والفوترة المالية للحملة</h3>
+                    <div style="font-size: 0.8em; color: #cbd5e1; margin-top: 3px;" id="wf-modal-sub">--</div>
+                </div>
+                <button class="btn btn-outline btn-sm" style="color: white; border-color: rgba(255,255,255,0.4);" onclick="closeModal('modal-campaign-workflow')">&times;</button>
+            </div>
+            <div class="modal-body" id="wf-modal-body" style="max-height: 76vh; overflow-y: auto;">
+                جاري التحميل...
+            </div>
+            <div class="modal-footer" style="justify-content: space-between;">
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <a id="wf-link-tasks" href="tasks.html" class="btn btn-outline btn-sm">📋 فتح في شاشة المهام</a>
+                    <a id="wf-link-finance" href="finance.html?tab=invoices" class="btn btn-outline btn-sm">🏦 فتح في شاشة المالية والعقود</a>
+                </div>
+                <button type="button" class="btn btn-outline" onclick="closeModal('modal-campaign-workflow')">إغلاق</button>
+            </div>
         </div>
     </div>
 
@@ -723,7 +892,8 @@
                 opt_chan_tiktok: "TikTok Ads (TIKTOK)", opt_chan_google: "Google Search Ads (GOOGLE)",
                 opt_chan_meta: "Instagram & Meta (META)", opt_chan_whatsapp: "WhatsApp Business (WHATSAPP)",
                 opt_chan_other_social: "Other Social Networks (SOCIAL)",
-                tab_campaigns: "Marketing Campaigns", tab_leads: "Attributed Leads & Clients", tab_events: "Lead Events Stream",
+                tab_campaigns: "Marketing Campaigns", tab_pnl: "💰 Agency P&L & Billing", tab_leads: "Attributed Leads & Clients", tab_events: "Lead Events Stream",
+                kpi_net_pnl_title: "Net Agency Marketing P&L", kpi_ap_ar_title: "Net Agency ROI & Billing",
                 opt_all_channels: "All Channels", opt_all_status: "All Statuses", opt_all_events: "All Event Types",
                 opt_active: "ACTIVE", opt_completed: "COMPLETED", opt_paused: "PAUSED",
                 opt_camp_active: "ACTIVE (Live)", opt_camp_paused: "PAUSED (Draft)", opt_camp_completed: "COMPLETED",
@@ -771,7 +941,8 @@
                 opt_chan_tiktok: "إعلانات تيك توك (TIKTOK)", opt_chan_google: "إعلانات قوقل للبحث (GOOGLE)",
                 opt_chan_meta: "انستغرام وميتا (META)", opt_chan_whatsapp: "حملات واتساب المباشرة (WHATSAPP)",
                 opt_chan_other_social: "شبكات اجتماعية أخرى (SOCIAL)",
-                tab_campaigns: "الحملات الإعلانية", tab_leads: "العملاء المستقطبون", tab_events: "سجل التفاعلات والأحداث",
+                tab_campaigns: "الحملات الإعلانية", tab_pnl: "💰 الربحية والفوترة (P&L)", tab_leads: "العملاء المستقطبون", tab_events: "سجل التفاعلات والأحداث",
+                kpi_net_pnl_title: "صافي ربح / خسارة المكتب (P&L)", kpi_ap_ar_title: "عائد المكتب الصافي والفوترة",
                 opt_all_channels: "جميع القنوات الإعلانية", opt_all_status: "جميع الحالات", opt_all_events: "جميع أنواع الأحداث",
                 opt_active: "سارية (ACTIVE)", opt_completed: "مكتملة (COMPLETED)", opt_paused: "متوقفة مؤقتاً (PAUSED)",
                 opt_camp_active: "سارية فوراً (ACTIVE)", opt_camp_paused: "مسودة / متوقفة (PAUSED)", opt_camp_completed: "مكتملة (COMPLETED)",
@@ -799,6 +970,118 @@
 
         let currentLang = localStorage.getItem('recrm_lang') || 'ar';
         let cachedCampaigns = [];
+        let mktCatalogsLoaded = false;
+        let mktProjects = [], mktBuildings = [], mktCustomers = [], mktPmcs = [], mktVendors = [];
+
+        async function ensureMarketingCatalogs() {
+            if (mktCatalogsLoaded) return;
+            try {
+                const [pRes, bRes, cRes, mcRes, vRes] = await Promise.all([
+                    fetch(`${API_BASE}/api/v1/projects?page=1&page_size=200`).then(r => r.ok ? r.json() : {data:[]}),
+                    fetch(`${API_BASE}/api/v1/buildings?page=1&page_size=300`).then(r => r.ok ? r.json() : {data:[]}),
+                    fetch(`${API_BASE}/api/v1/customers?page=1&page_size=300`).then(r => r.ok ? r.json() : {data:[]}),
+                    fetch(`${API_BASE}/api/v1/management-contracts?page=1&page_size=200`).then(r => r.ok ? r.json() : {data:[]}),
+                    fetch(`${API_BASE}/api/v1/marketing/vendors`).then(r => r.ok ? r.json() : {data:[]})
+                ]);
+                mktProjects = pRes.data || [];
+                mktBuildings = bRes.data || [];
+                mktCustomers = cRes.data || [];
+                mktPmcs = mcRes.data || [];
+                mktVendors = vRes.data || [];
+                mktCatalogsLoaded = true;
+            } catch (e) {
+                console.warn('Failed to preload marketing catalogs', e);
+            }
+            populateCampaignCatalogDropdowns();
+        }
+
+        function formatCustLabel(c) {
+            if (!c) return '';
+            const full = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
+            if (c.customer_type === 'COMPANY' && c.company_name) return `${c.company_name}${full ? ' (' + full + ')' : ''}`;
+            return full || c.company_name || c.customer_id;
+        }
+
+        function populateCampaignCatalogDropdowns() {
+            const pSel = document.getElementById('fc-project');
+            if (pSel) {
+                pSel.innerHTML = `<option value="">-- بدون مشروع محدد --</option>` +
+                    mktProjects.map(p => `<option value="${p.project_id}">${p.name_ar || p.name_en || p.project_id} (${p.project_id})</option>`).join('');
+            }
+            const bSel = document.getElementById('fc-building');
+            if (bSel) {
+                bSel.innerHTML = `<option value="">-- بدون مبنى محدد --</option>` +
+                    mktBuildings.map(b => `<option value="${b.building_id}">${b.name} (${b.building_id})</option>`).join('');
+            }
+            const oSel = document.getElementById('fc-owner');
+            if (oSel) {
+                oSel.innerHTML = `<option value="">-- اختر المالك --</option>` +
+                    mktCustomers.map(c => `<option value="${c.customer_id}">${formatCustLabel(c)} (${c.customer_id})</option>`).join('');
+            }
+            const mcSel = document.getElementById('fc-pmc');
+            if (mcSel) {
+                mcSel.innerHTML = `<option value="">-- بدون عقد إدارة أملاك --</option>` +
+                    mktPmcs.map(mc => `<option value="${mc.management_contract_id}">${mc.contract_number} — ${mc.owner_name || mc.customer_id || ''}</option>`).join('');
+            }
+            const vSel = document.getElementById('fc-vendor');
+            if (vSel) {
+                vSel.innerHTML = `<option value="">-- اختر المورد الإعلاني --</option>` +
+                    mktVendors.map(v => `<option value="${v.vendor_id}">${v.vendor_name}</option>`).join('');
+            }
+        }
+
+        function onCampaignProjectChange() {
+            const pid = document.getElementById('fc-project').value;
+            const p = mktProjects.find(x => x.project_id === pid);
+            if (p && (p.owner_customer_id || p.developer_customer_id) && !document.getElementById('fc-owner').value) {
+                document.getElementById('fc-owner').value = p.owner_customer_id || p.developer_customer_id;
+            }
+        }
+
+        function onCampaignBuildingChange() {
+            const bid = document.getElementById('fc-building').value;
+            const b = mktBuildings.find(x => x.building_id === bid);
+            if (b) {
+                if (b.project_id) document.getElementById('fc-project').value = b.project_id;
+                if (b.owner_customer_id) document.getElementById('fc-owner').value = b.owner_customer_id;
+            }
+        }
+
+        function onCampaignPmcChange() {
+            const mcid = document.getElementById('fc-pmc').value;
+            const mc = mktPmcs.find(x => x.management_contract_id === mcid);
+            if (mc && mc.customer_id) {
+                document.getElementById('fc-owner').value = mc.customer_id;
+            }
+        }
+
+        function onFundingSourceChange() {
+            const fs = document.getElementById('fc-funding').value;
+            const pctEl = document.getElementById('fc-owner-pct');
+            if (fs === 'OWNER') {
+                pctEl.value = 100;
+                pctEl.readOnly = true;
+            } else if (fs === 'AGENCY') {
+                pctEl.value = 0;
+                pctEl.readOnly = true;
+            } else {
+                if (Number(pctEl.value) === 0 || Number(pctEl.value) === 100) pctEl.value = 50;
+                pctEl.readOnly = false;
+            }
+        }
+
+        function onCampaignChannelChange() {
+            const ch = (document.getElementById('fc-channel').value || '').toUpperCase();
+            const map = {
+                'AQAR': 'ven-mkt-aqar', 'BAYUT': 'ven-mkt-bayut', 'SAHEM': 'ven-mkt-sahem',
+                'META_INSTAGRAM': 'ven-mkt-meta', 'WHATSAPP_CAMPAIGN': 'ven-mkt-whatsapp',
+                'GOOGLE_SEARCH': 'ven-mkt-google', 'SNAPCHAT_ADS': 'ven-mkt-snapchat', 'TIKTOK_ADS': 'ven-mkt-tiktok'
+            };
+            const vSel = document.getElementById('fc-vendor');
+            if (vSel && map[ch] && !document.getElementById('fc-campaign-id').value) {
+                vSel.value = map[ch];
+            }
+        }
 
         function setGlobalArabicFont(fontVal) {
             localStorage.setItem('recrm_ar_font', fontVal);
@@ -854,6 +1137,8 @@
                 fetchAttributedLeads();
             } else if (tabId === 'events') {
                 fetchLeadEvents();
+            } else if (tabId === 'pnl') {
+                renderPnlTable(cachedCampaigns);
             }
             fetchMarketingSummary();
         }
@@ -869,6 +1154,12 @@
                 document.getElementById('kpi-active-camp').textContent = d.active_campaigns;
                 document.getElementById('kpi-total-camp').textContent = `${d.total_campaigns} Total Campaigns`;
                 document.getElementById('kpi-budget').textContent = `${Number(d.total_budget).toLocaleString()} SAR`;
+                const budgetSub = document.querySelector('[data-i18n="kpi_budget_sub"]');
+                if (budgetSub) {
+                    budgetSub.textContent = currentLang === 'ar'
+                        ? `المصروف المسدد فعلياً: ${Number(d.total_actual_spend || 0).toLocaleString()} ريال`
+                        : `Actual Paid Spend: ${Number(d.total_actual_spend || 0).toLocaleString()} SAR`;
+                }
                 document.getElementById('kpi-leads').textContent = d.total_leads_captured;
                 document.getElementById('kpi-conv').textContent = `${d.overall_conversion_rate}%`;
                 document.getElementById('kpi-qual-count').textContent = `${d.qualified_leads_count} Qualified Leads`;
@@ -876,24 +1167,50 @@
                 document.getElementById('kpi-won-val').textContent = `${wonVal} SAR`;
                 document.getElementById('kpi-roas').textContent = `${d.overall_roas || 0}%`;
 
+                const netPnl = Number(d.net_agency_profit || 0);
+                const pnlEl = document.getElementById('kpi-net-pnl');
+                if (pnlEl) {
+                    pnlEl.textContent = `${netPnl >= 0 ? '+' : ''}${netPnl.toLocaleString()} SAR`;
+                    pnlEl.style.color = netPnl >= 0 ? '#15803d' : '#dc2626';
+                }
+                const pnlSubEl = document.getElementById('kpi-net-pnl-sub');
+                if (pnlSubEl) {
+                    pnlSubEl.textContent = currentLang === 'ar'
+                        ? `إيرادات المكتب: ${Number(d.total_agency_revenue || 0).toLocaleString()} | عمولات: ${Number(d.total_broker_commissions || 0).toLocaleString()}`
+                        : `Agency Rev: ${Number(d.total_agency_revenue || 0).toLocaleString()} | Comm: ${Number(d.total_broker_commissions || 0).toLocaleString()}`;
+                }
+                const roiEl = document.getElementById('kpi-net-roi');
+                if (roiEl) {
+                    const nRoi = Number(d.net_agency_roi_pct || 0);
+                    roiEl.textContent = `${nRoi >= 0 ? '+' : ''}${nRoi}%`;
+                    roiEl.style.color = nRoi >= 0 ? '#7c3aed' : '#dc2626';
+                }
+                const apArEl = document.getElementById('kpi-ap-ar-sub');
+                if (apArEl) {
+                    apArEl.textContent = currentLang === 'ar'
+                        ? `سداد موردين (AP): ${Number(d.pending_vendor_payables || 0).toLocaleString()} | تحصيل ملاك (AR): ${Number(d.pending_owner_receivables || 0).toLocaleString()}`
+                        : `Vendor AP: ${Number(d.pending_vendor_payables || 0).toLocaleString()} | Owner AR: ${Number(d.pending_owner_receivables || 0).toLocaleString()}`;
+                }
+
                 // Render Channel Breakdown
                 const channelIcons = {
-                    'SOCIAL': '📱',
-                    'SEARCH': '🔍',
-                    'PORTAL': '🏢',
-                    'EMAIL': '✉️',
-                    'OTHER': '📢'
+                    'AQAR': '🏢', 'BAYUT': '🏘️', 'SAHEM': '🏗️',
+                    'WHATSAPP_CAMPAIGN': '💬', 'META_INSTAGRAM': '📱',
+                    'GOOGLE_SEARCH': '🔍', 'SNAPCHAT_ADS': '👻', 'TIKTOK_ADS': '🎵'
                 };
-                const channelsHtml = d.channel_breakdown.map(c => `
+                const channelsHtml = d.channel_breakdown.map(c => {
+                    const chNet = Number(c.agency_net_profit || 0);
+                    return `
                     <div class="channel-card">
                         <div class="channel-icon">${channelIcons[c.channel] || '📊'}</div>
                         <div style="flex-grow: 1;">
-                            <div style="font-weight: 700; font-size: 0.95em;">${c.channel}</div>
-                            <div style="font-size: 0.8em; color: var(--text-muted);">${c.total_leads} Leads (${c.qualified_leads} Qual.)</div>
-                            <div style="font-size: 0.8em; font-weight: 600; color: var(--primary);">${Number(c.total_budget).toLocaleString()} SAR</div>
+                            <div style="font-weight: 700; font-size: 0.92em;">${c.channel}</div>
+                            <div style="font-size: 0.78em; color: var(--text-muted);">${c.total_leads} طلب (${c.qualified_leads} مؤهل)</div>
+                            <div style="font-size: 0.78em; font-weight: 600; color: var(--primary);">الميزانية: ${Number(c.total_budget).toLocaleString()} SAR</div>
+                            <div style="font-size: 0.76em; font-weight: 700; color: ${chNet >= 0 ? '#15803d' : '#dc2626'};">صافي المكتب: ${chNet >= 0 ? '+' : ''}${chNet.toLocaleString()} SAR</div>
                         </div>
                     </div>
-                `).join('');
+                `}).join('');
                 document.getElementById('channels-container').innerHTML = channelsHtml;
 
             } catch (err) {
@@ -928,37 +1245,80 @@
                 populateCampaignSelects(cachedCampaigns);
 
                 const tbody = document.getElementById('campaigns-tbody');
+                renderPnlTable(cachedCampaigns);
                 if (cachedCampaigns.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="12" style="text-align: center; padding: 24px;">No campaigns found.</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="11" style="text-align: center; padding: 24px;">No campaigns found.</td></tr>';
                     return;
                 }
+
+                const fundingLabels = {
+                    'AGENCY': { ar: 'تمويل المكتب', en: 'Agency', bg: '#eff6ff', col: '#1d4ed8' },
+                    'OWNER': { ar: 'تمويل المالك', en: 'Owner', bg: '#fef3c7', col: '#92400e' },
+                    'SHARED': { ar: 'تمويل مشترك', en: 'Shared', bg: '#f3e8ff', col: '#6b21a8' }
+                };
 
                 tbody.innerHTML = cachedCampaigns.map(c => {
                     const statusClass = c.status === 'ACTIVE' ? 'badge-active' : (c.status === 'COMPLETED' ? 'badge-completed' : 'badge-paused');
                     const channelClass = `badge-${(c.channel || 'social').toLowerCase()}`;
-                    const dates = c.start_date ? `${c.start_date} ${c.end_date ? '→ ' + c.end_date : ''}` : '--';
+                    const dates = c.start_date ? `${c.start_date}${c.end_date ? '<br><small style="color:var(--text-muted);">→ ' + c.end_date + '</small>' : ''}` : '--';
                     const cpl = c.cost_per_lead ? `${Number(c.cost_per_lead).toLocaleString()} SAR` : '--';
                     const wonVal = c.won_deals_value ? `${Number(c.won_deals_value).toLocaleString()} SAR` : '0 SAR';
                     const roasBadge = (c.roas && c.roas > 0)
                         ? `<span class="badge" style="background: #eff6ff; color: #1d4ed8; font-weight: 800;">${c.roas}%</span>`
                         : `<span style="color: var(--text-muted);">--</span>`;
-                    
+                    const fl = fundingLabels[c.funding_source || 'AGENCY'] || fundingLabels.AGENCY;
+                    const netP = Number(c.net_agency_profit || 0);
+                    const assetBits = [c.building_name, c.owner_name, c.management_contract_number].filter(Boolean);
+                    const assetSub = assetBits.length ? `<div style="font-size:0.75em; color:#475569; margin-top:3px;">🏢 ${assetBits.join(' • ')}</div>` : '';
+                    const wfSub = c.current_task_title
+                        ? `<div style="font-size:0.73em; color:#0369a1; margin-top:3px; font-weight:600;">⏳ ${c.current_task_title}</div>`
+                        : '';
+                    const perfSub = (c.impressions_count || c.clicks_count)
+                        ? `<div style="font-size:0.74em; color:#64748b; margin-top:2px;">👁️ ${Number(c.impressions_count || 0).toLocaleString()} | 🖱️ ${Number(c.clicks_count || 0).toLocaleString()} (${c.ctr_pct || 0}%)</div>`
+                        : '';
+
                     return `
                         <tr>
                             <td><span class="id-badge">${c.campaign_id}</span></td>
-                            <td><strong>${c.name}</strong></td>
+                            <td>
+                                <strong>${c.name}</strong>
+                                ${assetSub}
+                                ${wfSub}
+                            </td>
                             <td><span class="badge ${channelClass}">${c.channel || 'OTHER'}</span></td>
-                            <td>${dates}</td>
-                            <td><strong>${Number(c.budget || 0).toLocaleString()} SAR</strong></td>
-                            <td><span class="badge" style="background: #e2e8f0;">${c.leads_count}</span></td>
-                            <td><span class="badge" style="background: #dcfce7; color: #166534;">${c.qualified_leads_count}</span></td>
-                            <td><strong>${cpl}</strong></td>
-                            <td><strong style="color: #059669;">${wonVal}</strong></td>
+                            <td style="font-size:0.8em;">${dates}</td>
+                            <td>
+                                <strong>${Number(c.budget || 0).toLocaleString()} SAR</strong>
+                                <div style="margin-top:2px;"><span class="badge" style="background:${fl.bg}; color:${fl.col}; font-size:0.7em;">${currentLang === 'ar' ? fl.ar : fl.en}</span></div>
+                                ${Number(c.actual_spend || 0) > 0 ? `<div style="font-size:0.73em; color:#15803d; font-weight:700; margin-top:2px;">مسدد: ${Number(c.actual_spend).toLocaleString()}</div>` : ''}
+                            </td>
+                            <td>
+                                <span class="badge" style="background: #e2e8f0;">${c.leads_count}</span>
+                                <span class="badge" style="background: #dcfce7; color: #166534;">✓ ${c.qualified_leads_count}</span>
+                            </td>
+                            <td>
+                                <strong>${cpl}</strong>
+                                ${perfSub}
+                            </td>
+                            <td>
+                                <div style="font-size:0.78em; color:#64748b;">صفقات: <strong style="color:#059669;">${wonVal}</strong></div>
+                                <div style="font-size:0.82em; font-weight:800; color:${netP >= 0 ? '#15803d' : '#dc2626'}; margin-top:2px;">
+                                    صافي: ${netP >= 0 ? '+' : ''}${netP.toLocaleString()} SAR
+                                </div>
+                            </td>
                             <td>${roasBadge}</td>
                             <td><span class="badge ${statusClass}">${c.status}</span></td>
-                            <td style="white-space: nowrap;">
-                                <button class="btn btn-outline btn-sm" onclick="filterLeadsForCampaign('${c.campaign_id}')" title="${currentLang === 'ar' ? 'عرض العملاء المرتبطين' : 'View Attributed Leads'}">${currentLang === 'ar' ? 'العملاء ←' : 'Leads →'}</button>
-                                <button class="btn btn-outline btn-sm" style="border-color: #3b82f6; color: #1d4ed8;" onclick="copySmartUTMLink('${c.campaign_id}')" title="Copy smart UTM tracking link">🔗 UTM</button>
+                            <td>
+                                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                                    <button class="btn btn-outline btn-sm" style="border-color:#0f172a; color:#0f172a;" onclick="openEditCampaignModal('${c.campaign_id}')" title="تعديل بيانات الحملة والتمويل والمشاهدات والنقرات">✏️ ${currentLang === 'ar' ? 'تعديل' : 'Edit'}</button>
+                                    <button class="btn btn-outline btn-sm" style="border-color:#7c3aed; color:#6d28d9; background:#faf5ff;" onclick="openCampaignWorkflowModal('${c.campaign_id}')" title="مسار المهام التوجيهي المتسلسل وإصدار الفواتير">⚙️ ${currentLang === 'ar' ? `المهام والفوترة${c.open_tasks_count ? ' (' + c.open_tasks_count + ')' : ''}` : 'Workflow & Billing'}</button>
+                                    <a class="btn btn-outline btn-sm" href="listings.html?campaign_id=${encodeURIComponent(c.campaign_id)}" style="border-color: #0d9488; color: #0f766e;" title="${currentLang === 'ar' ? 'عرض إعلانات الحملة' : 'View Campaign Listings'}">📢 ${currentLang === 'ar' ? `الإعلانات (${c.listings_count || 0})` : `Listings (${c.listings_count || 0})`}</a>
+                                    <button class="btn btn-outline btn-sm" onclick="filterLeadsForCampaign('${c.campaign_id}')" title="${currentLang === 'ar' ? 'عرض العملاء المرتبطين' : 'View Attributed Leads'}">${currentLang === 'ar' ? 'العملاء' : 'Leads'}</button>
+                                    <button class="btn btn-outline btn-sm" style="border-color: #3b82f6; color: #1d4ed8;" onclick="copySmartUTMLink('${c.campaign_id}')" title="Copy smart UTM tracking link">🔗 UTM</button>
+                                    <button class="btn btn-outline btn-sm" style="border-color: #16a34a; color: #15803d;" onclick="generateCampaignContractDoc('${c.campaign_id}', 'ADVERTISING_MEDIA_CONTRACT', false)" title="إصدار ومعاينة عقد خدمات الدعاية والإعلان (بدون تكرار)">📄 ${currentLang === 'ar' ? 'عقد دعاية' : 'Ad Contract'}</button>
+                                    <button class="btn btn-outline btn-sm" style="border-color: #0284c7; color: #0369a1;" onclick="generateCampaignContractDoc('${c.campaign_id}', 'REGA_AD_AUTHORIZATION', false)" title="إصدار ومعاينة تفويض وتصريح نشر إعلان عقاري (فال)">🪪 ${currentLang === 'ar' ? 'تصريح فال' : 'FAL Permit'}</button>
+                                    <button class="btn btn-outline btn-sm" style="border-color: #d97706; color: #b45309;" onclick="generateCampaignContractDoc('${c.campaign_id}', 'CAMPAIGN_EXECUTION_ORDER', false)" title="إصدار ومعاينة أمر تشغيل واعتماد ميزانية الحملة">📋 ${currentLang === 'ar' ? 'أمر تشغيل' : 'Exec Order'}</button>
+                                </div>
                             </td>
                         </tr>
                     `;
@@ -966,7 +1326,84 @@
 
             } catch (err) {
                 console.error(err);
-                document.getElementById('campaigns-tbody').innerHTML = '<tr><td colspan="12" style="color: red; text-align: center; padding: 24px;">Failed to load campaigns from API.</td></tr>';
+                document.getElementById('campaigns-tbody').innerHTML = '<tr><td colspan="11" style="color: red; text-align: center; padding: 24px;">Failed to load campaigns from API.</td></tr>';
+            }
+        }
+
+        function renderPnlTable(campaigns) {
+            const tbody = document.getElementById('pnl-tbody');
+            if (!tbody) return;
+            if (!campaigns || campaigns.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding:20px;">لا توجد بيانات حملات لعرضها.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = campaigns.map(c => {
+                const netP = Number(c.net_agency_profit || 0);
+                const cpcTxt = c.cpc != null ? `${Number(c.cpc).toLocaleString()} SAR` : '--';
+                const cpqlTxt = c.cpql != null ? `${Number(c.cpql).toLocaleString()} SAR` : '--';
+                return `
+                    <tr>
+                        <td>
+                            <span class="id-badge">${c.campaign_id}</span>
+                            <div style="font-weight:700; margin-top:2px;">${c.name}</div>
+                            <small style="color:var(--text-muted);">${c.channel || ''} ${c.building_name ? '• ' + c.building_name : ''}</small>
+                        </td>
+                        <td>
+                            <strong>${c.funding_source || 'AGENCY'}</strong>
+                            ${c.funding_source === 'SHARED' ? ` (${c.owner_share_percent}%)` : ''}
+                            <div style="font-size:0.76em; color:var(--text-muted);">${c.vendor_name || '--'}</div>
+                        </td>
+                        <td>
+                            <div>👁️ ${Number(c.impressions_count || 0).toLocaleString()} | 🖱️ ${Number(c.clicks_count || 0).toLocaleString()}</div>
+                            <div style="font-size:0.76em; color:#0369a1; font-weight:700;">CTR: ${c.ctr_pct || 0}% | CPC: ${cpcTxt}</div>
+                        </td>
+                        <td>
+                            <div>مرصود: <strong>${Number(c.budget || 0).toLocaleString()}</strong></div>
+                            <div style="font-size:0.78em; color:#15803d;">فعلي مسدد: <strong>${Number(c.actual_spend || 0).toLocaleString()}</strong></div>
+                        </td>
+                        <td>
+                            <div>${c.leads_count} طلب / <strong>${c.qualified_leads_count} مؤهل</strong></div>
+                            <div style="font-size:0.76em; color:#6d28d9;">CPQL: ${cpqlTxt}</div>
+                        </td>
+                        <td style="color:#0f766e; font-weight:700;">${Number(c.agency_brokerage_revenue || 0).toLocaleString()} SAR</td>
+                        <td style="color:#0369a1; font-weight:700;">${Number(c.agency_pmc_revenue || 0).toLocaleString()} SAR</td>
+                        <td style="color:#92400e; font-weight:700;">${Number(c.owner_ad_revenue || 0).toLocaleString()} SAR</td>
+                        <td style="color:#b91c1c;">${Number(c.broker_commissions_cost || 0).toLocaleString()} SAR</td>
+                        <td>
+                            <div style="font-weight:800; font-size:0.95em; color:${netP >= 0 ? '#15803d' : '#dc2626'};">
+                                ${netP >= 0 ? '+' : ''}${netP.toLocaleString()} SAR
+                            </div>
+                            <div style="font-size:0.75em; color:var(--text-muted);">ROI: ${c.net_agency_roi_pct || 0}%</div>
+                        </td>
+                        <td>
+                            <button class="btn btn-outline btn-sm" style="border-color:#7c3aed; color:#6d28d9;" onclick="openCampaignWorkflowModal('${c.campaign_id}')">🧾 الفوترة والمهام</button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function exportMarketingReport(fmt) {
+            window.open(`${API_BASE}/api/v1/reports/marketing?format=${encodeURIComponent(fmt)}`, '_blank');
+        }
+
+        async function generateCampaignContractDoc(campaignId, docTypeCode = 'ADVERTISING_MEDIA_CONTRACT', forceNewVersion = false) {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/documents/generate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        document_type_code: docTypeCode,
+                        custom_payload: { campaign_id: campaignId, force_new_version: !!forceNewVersion }
+                    })
+                });
+                if (!res.ok) throw new Error('تعذر إصدار المستند الرسمي للحملة');
+                const json = await res.json();
+                if (json && json.data && json.data.document_id) {
+                    window.open(`${API_BASE}/api/v1/documents/${json.data.document_id}/html`, '_blank');
+                }
+            } catch (err) {
+                alert(err.message);
             }
         }
 
@@ -975,11 +1412,11 @@
                 const res = await fetch(`${API_BASE}/api/v1/campaigns/${campaignId}/generate-tracking-url`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ base_url: window.location.origin + '/listings.html' })
+                    body: JSON.stringify({ base_url: window.location.origin + '/ui/listings.html' })
                 });
                 if (!res.ok) throw new Error('Failed to generate tracking link');
                 const json = await res.json();
-                const trackingUrl = json.data.tracking_url;
+                const trackingUrl = (json.data && (json.data.full_url || json.data.tracking_url)) || '';
                 if (navigator.clipboard && navigator.clipboard.writeText) {
                     await navigator.clipboard.writeText(trackingUrl);
                     alert(currentLang === 'ar' 
@@ -1115,9 +1552,329 @@
         }
 
         // Modals management
-        function openNewCampaignModal() {
+        async function openNewCampaignModal() {
+            await ensureMarketingCatalogs();
+            document.getElementById('fc-campaign-id').value = '';
+            document.getElementById('modal-camp-title').textContent = currentLang === 'ar' ? 'إطلاق حملة تسويقية جديدة' : 'Launch New Marketing Campaign';
+            document.getElementById('btn-submit-camp').textContent = currentLang === 'ar' ? 'إنشاء الحملة' : 'Create Campaign';
+            document.getElementById('fc-name').value = '';
+            document.getElementById('fc-channel').value = 'AQAR';
+            document.getElementById('fc-project').value = '';
+            document.getElementById('fc-building').value = '';
+            document.getElementById('fc-owner').value = '';
+            document.getElementById('fc-pmc').value = '';
+            document.getElementById('fc-rega-license').value = '';
+            document.getElementById('fc-funding').value = 'AGENCY';
+            document.getElementById('fc-owner-pct').value = '0';
+            document.getElementById('fc-owner-pct').readOnly = true;
+            document.getElementById('fc-budget').value = '';
+            document.getElementById('fc-actual-spend').value = '0';
+            document.getElementById('fc-status').value = 'ACTIVE';
+            document.getElementById('fc-start').value = '';
+            document.getElementById('fc-end').value = '';
+            document.getElementById('fc-impressions').value = '0';
+            document.getElementById('fc-clicks').value = '0';
+            document.getElementById('fc-workflow-check-wrap').style.display = 'flex';
+            document.getElementById('fc-start-workflow').checked = true;
+            onCampaignChannelChange();
             document.getElementById('modal-campaign').style.display = 'flex';
         }
+
+        async function openEditCampaignModal(campaignId) {
+            await ensureMarketingCatalogs();
+            const c = cachedCampaigns.find(x => x.campaign_id === campaignId);
+            if (!c) return;
+            document.getElementById('fc-campaign-id').value = c.campaign_id;
+            document.getElementById('modal-camp-title').textContent = currentLang === 'ar'
+                ? `✏️ تعديل الحملة ومؤشرات الأداء (${c.campaign_id})`
+                : `✏️ Edit Campaign & Performance (${c.campaign_id})`;
+            document.getElementById('btn-submit-camp').textContent = currentLang === 'ar' ? 'حفظ التعديلات' : 'Save Changes';
+            document.getElementById('fc-name').value = c.name || '';
+            document.getElementById('fc-channel').value = c.channel || 'AQAR';
+            document.getElementById('fc-project').value = c.project_id || '';
+            document.getElementById('fc-building').value = c.building_id || '';
+            document.getElementById('fc-owner').value = c.owner_customer_id || '';
+            document.getElementById('fc-pmc').value = c.management_contract_id || '';
+            document.getElementById('fc-rega-license').value = c.rega_ad_license_number || '';
+            document.getElementById('fc-funding').value = c.funding_source || 'AGENCY';
+            document.getElementById('fc-owner-pct').value = c.owner_share_percent != null ? c.owner_share_percent : 0;
+            onFundingSourceChange();
+            if (c.funding_source === 'SHARED' && c.owner_share_percent != null) {
+                document.getElementById('fc-owner-pct').value = c.owner_share_percent;
+            }
+            document.getElementById('fc-budget').value = c.budget != null ? c.budget : 0;
+            document.getElementById('fc-vendor').value = c.vendor_id || '';
+            document.getElementById('fc-actual-spend').value = c.actual_spend != null ? c.actual_spend : 0;
+            document.getElementById('fc-status').value = c.status || 'ACTIVE';
+            document.getElementById('fc-start').value = c.start_date || '';
+            document.getElementById('fc-end').value = c.end_date || '';
+            document.getElementById('fc-impressions').value = c.impressions_count || 0;
+            document.getElementById('fc-clicks').value = c.clicks_count || 0;
+            document.getElementById('fc-workflow-check-wrap').style.display = 'none';
+            document.getElementById('modal-campaign').style.display = 'flex';
+        }
+
+        let activeWfCampaignId = null;
+        async function openCampaignWorkflowModal(campaignId) {
+            await ensureMarketingCatalogs();
+            activeWfCampaignId = campaignId;
+            document.getElementById('wf-link-tasks').href = `tasks.html?campaign_id=${encodeURIComponent(campaignId)}`;
+            document.getElementById('wf-link-finance').href = `finance.html?tab=invoices&campaign_id=${encodeURIComponent(campaignId)}`;
+            document.getElementById('wf-modal-body').innerHTML = '<div style="padding:20px; text-align:center;">جاري جلب مسار المهام والفواتير والمستندات...</div>';
+            document.getElementById('modal-campaign-workflow').style.display = 'flex';
+            await refreshCampaignWorkflowModal();
+        }
+
+        async function refreshCampaignWorkflowModal() {
+            if (!activeWfCampaignId) return;
+            const res = await fetch(`${API_BASE}/api/v1/campaigns/${encodeURIComponent(activeWfCampaignId)}/financials`);
+            if (!res.ok) {
+                document.getElementById('wf-modal-body').innerHTML = '<div style="color:red; padding:20px;">تعذر تحميل بيانات الحملة.</div>';
+                return;
+            }
+            const { campaign: c, invoices, tasks, documents } = (await res.json()).data;
+            document.getElementById('wf-modal-title').textContent = `⚙️ مسار المهام والفوترة المالية — ${c.name} (${c.campaign_id})`;
+            document.getElementById('wf-modal-sub').textContent = `القناة: ${c.channel} | التمويل: ${c.funding_source} | الميزانية: ${Number(c.budget).toLocaleString()} ريال | المصروف المسدد: ${Number(c.actual_spend).toLocaleString()} ريال | صافي ربح/خسارة المكتب: ${Number(c.net_agency_profit).toLocaleString()} ريال`;
+
+            const openTask = tasks.find(t => ['OPEN', 'PENDING', 'IN_PROGRESS'].includes(t.status));
+            let wfSectionHtml = '';
+            if (tasks.length === 0) {
+                wfSectionHtml = `
+                    <div style="background:#eff6ff; border:1px dashed #93c5fd; border-radius:8px; padding:14px; text-align:center; margin-bottom:16px;">
+                        <div style="font-weight:700; color:#1e3a8a; margin-bottom:8px;">لم يتم بدء مسار المهام التوجيهي المتسلسل لهذه الحملة بعد</div>
+                        <button class="btn btn-primary btn-sm" onclick="startCampaignWorkflow('${c.campaign_id}')">🚀 بدء مسار المهام التوجيهي (6 مراحل متتابعة)</button>
+                    </div>
+                `;
+            } else {
+                const stepsList = tasks.map(t => {
+                    const done = t.status === 'COMPLETED';
+                    const active = ['OPEN', 'PENDING', 'IN_PROGRESS'].includes(t.status);
+                    return `
+                        <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border:1px solid ${active ? '#3b82f6' : '#e2e8f0'}; background:${done ? '#f0fdf4' : (active ? '#eff6ff' : '#f8fafc')}; border-radius:6px; margin-bottom:6px;">
+                            <div>
+                                <span style="font-weight:700; color:${done ? '#15803d' : (active ? '#1d4ed8' : '#475569')};">${done ? '✅' : (active ? '⏳' : '•')} ${t.title}</span>
+                                <span class="id-badge" style="margin-inline-start:6px;">${t.task_id}</span>
+                                <div style="font-size:0.78em; color:#64748b;">الدور المسؤول: ${t.owner_role || '--'} ${t.assigned_user_name ? '• المكلف: ' + t.assigned_user_name : ''}</div>
+                            </div>
+                            <span class="badge ${done ? 'badge-active' : 'badge-paused'}">${t.status}</span>
+                        </div>
+                    `;
+                }).join('');
+
+                let execFormHtml = '';
+                if (openTask) {
+                    const outs = openTask.outcome_transitions || {};
+                    const outKeys = Object.keys(outs);
+                    const outcomeOptions = outKeys.map((k, idx) => `
+                        <label style="display:flex; align-items:flex-start; gap:8px; padding:8px; border:1px solid #cbd5e1; border-radius:6px; background:white; margin-bottom:6px; cursor:pointer;">
+                            <input type="radio" name="wf_step_outcome" value="${k}" ${idx === 0 ? 'checked' : ''} style="margin-top:3px;">
+                            <div>
+                                <div style="font-weight:700; font-size:0.88em; color:#0f172a;">${outs[k].label_ar || k}</div>
+                                <div style="font-size:0.78em; color:#64748b;">${outs[k].description_ar || ''}</div>
+                            </div>
+                        </label>
+                    `).join('');
+
+                    let extraInputs = '';
+                    const tmpl = openTask.template_id;
+                    if (tmpl === 'TASK_MKT_DEFINE_SCOPE') {
+                        extraInputs = `
+                            <div class="form-row">
+                                <div class="form-group"><label>المبنى المستهدف</label>
+                                    <select id="wf-in-building"><option value="">-- اختر المبنى --</option>${mktBuildings.map(b => `<option value="${b.building_id}" ${c.building_id === b.building_id ? 'selected' : ''}>${b.name}</option>`).join('')}</select>
+                                </div>
+                                <div class="form-group"><label>مالك العقار</label>
+                                    <select id="wf-in-owner"><option value="">-- اختر المالك --</option>${mktCustomers.map(cu => `<option value="${cu.customer_id}" ${c.owner_customer_id === cu.customer_id ? 'selected' : ''}>${formatCustLabel(cu)}</option>`).join('')}</select>
+                                </div>
+                            </div>
+                        `;
+                    } else if (tmpl === 'TASK_MKT_OWNER_AD_AUTH') {
+                        extraInputs = `
+                            <div class="form-group">
+                                <label>🪪 رقم ترخيص الإعلان العقاري (فال) *</label>
+                                <input type="text" id="wf-in-fal" value="${c.rega_ad_license_number || ''}" placeholder="مثال: 7200394810">
+                            </div>
+                        `;
+                    } else if (tmpl === 'TASK_MKT_BUDGET_APPROVAL') {
+                        extraInputs = `
+                            <div class="form-row">
+                                <div class="form-group"><label>مصدر التمويل</label>
+                                    <select id="wf-in-funding">
+                                        <option value="AGENCY" ${c.funding_source === 'AGENCY' ? 'selected' : ''}>تمويل المكتب (AGENCY)</option>
+                                        <option value="OWNER" ${c.funding_source === 'OWNER' ? 'selected' : ''}>تمويل المالك (OWNER)</option>
+                                        <option value="SHARED" ${c.funding_source === 'SHARED' ? 'selected' : ''}>مشترك (SHARED)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group"><label>نسبة مساهمة المالك (%)</label>
+                                    <input type="number" id="wf-in-owner-pct" step="any" min="0" max="100" value="${c.owner_share_percent || 0}">
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group"><label>الميزانية المعتمدة (SAR)</label>
+                                    <input type="number" id="wf-in-budget" step="any" min="0" value="${c.budget || 0}">
+                                </div>
+                                <div class="form-group"><label>المورد / المنصة الإعلانية</label>
+                                    <select id="wf-in-vendor"><option value="">-- اختر المورد --</option>${mktVendors.map(v => `<option value="${v.vendor_id}" ${c.vendor_id === v.vendor_id ? 'selected' : ''}>${v.vendor_name}</option>`).join('')}</select>
+                                </div>
+                            </div>
+                        `;
+                    } else if (tmpl === 'TASK_MKT_MID_REVIEW' || tmpl === 'TASK_MKT_CLOSE_SETTLE') {
+                        extraInputs = `
+                            <div class="form-row">
+                                <div class="form-group"><label>👁️ إجمالي المشاهدات (Impressions)</label>
+                                    <input type="number" id="wf-in-impressions" step="1" min="0" value="${c.impressions_count || 0}">
+                                </div>
+                                <div class="form-group"><label>🖱️ إجمالي النقرات (Clicks)</label>
+                                    <input type="number" id="wf-in-clicks" step="1" min="0" value="${c.clicks_count || 0}">
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    execFormHtml = `
+                        <div style="background:#f8fafc; border:1.5px solid #3b82f6; border-radius:8px; padding:14px; margin-top:10px;">
+                            <div style="font-weight:800; color:#1e3a8a; margin-bottom:6px;">▶️ تنفيذ المهمة الحالية: ${openTask.title}</div>
+                            <div style="font-size:0.82em; color:#475569; margin-bottom:10px;">${openTask.completion_criteria_ar || ''}</div>
+                            ${extraInputs}
+                            <div style="margin-bottom:10px;">${outcomeOptions}</div>
+                            <div class="form-group" style="margin-bottom:10px;">
+                                <input type="text" id="wf-in-notes" placeholder="ملاحظات التنفيذ والتوثيق...">
+                            </div>
+                            <button class="btn btn-primary btn-sm" onclick="completeCampaignWorkflowStep('${openTask.task_id}', '${openTask.template_id}')">✅ اعتماد وإنجاز المهمة والانتقال للخطوة التالية</button>
+                        </div>
+                    `;
+                }
+                wfSectionHtml = `<div style="margin-bottom:18px;"><h4 style="margin:0 0 8px 0; color:#0f172a;">1️⃣ خطوات مسار العمل التوجيهي للحملة</h4>${stepsList}${execFormHtml}</div>`;
+            }
+
+            const invRowsHtml = invoices.length === 0
+                ? `<div style="font-size:0.85em; color:#64748b;">لا توجد فواتير صادرة لهذه الحملة بعد. اضغط على زر التوليد لإدراجها ضمن المالية والعقود.</div>`
+                : invoices.map(inv => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:6px; background:white;">
+                        <div>
+                            <span class="id-badge">${inv.invoice_number}</span>
+                            <span class="badge" style="background:${inv.direction === 'AP' ? '#f3e8ff' : '#fef3c7'}; color:${inv.direction === 'AP' ? '#6b21a8' : '#92400e'};">${inv.direction === 'AP' ? '📤 مستحق سداد لمورد (AP)' : '📥 فاتورة تحصيل من المالك (AR)'}</span>
+                            <div style="font-size:0.8em; color:#334155; margin-top:3px;">الطرف: <strong>${inv.direction === 'AP' ? (inv.vendor_name || '--') : (inv.customer_name || '--')}</strong> | الإجمالي شامل الضريبة: <strong>${Number(inv.total_amount).toLocaleString()} SAR</strong></div>
+                        </div>
+                        <div style="display:flex; gap:6px; align-items:center;">
+                            <span class="badge ${inv.status === 'PAID' ? 'badge-active' : 'badge-paused'}">${inv.status}</span>
+                            <a class="btn btn-outline btn-sm" href="${API_BASE}/api/v1/invoices/${inv.invoice_id}/html" target="_blank">👁️ معاينة</a>
+                        </div>
+                    </div>
+                `).join('');
+
+            const docsHtml = documents.length === 0
+                ? `<div style="font-size:0.85em; color:#64748b;">لم تُصدر وثائق رسمية للحملة بعد.</div>`
+                : documents.map(d => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:7px 12px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:6px; background:white;">
+                        <div>
+                            <strong>${d.document_type_name}</strong> <span class="id-badge">${d.document_id} (v${d.version_no})</span>
+                        </div>
+                        <div style="display:flex; gap:6px;">
+                            <a class="btn btn-outline btn-sm" href="${API_BASE}/api/v1/documents/${d.document_id}/html" target="_blank">👁️ عرض الوثيقة</a>
+                            <button class="btn btn-outline btn-sm" onclick="regenerateDocVersion('${c.campaign_id}', '${d.document_type_code}')">🔄 إصدار نسخة محدثة (v${Number(d.version_no || 1) + 1})</button>
+                        </div>
+                    </div>
+                `).join('');
+
+            document.getElementById('wf-modal-body').innerHTML = `
+                ${wfSectionHtml}
+                <div style="margin-bottom:18px; padding-top:12px; border-top:1px solid #e2e8f0;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <h4 style="margin:0; color:#0f172a;">2️⃣ الفواتير والمطالبات المالية في شاشة المالية والعقود (AR & AP)</h4>
+                        <button class="btn btn-outline btn-sm" style="border-color:#16a34a; color:#15803d;" onclick="generateCampaignInvoices('${c.campaign_id}')">🧾 توليد / تحديث فواتير الحملة</button>
+                    </div>
+                    ${invRowsHtml}
+                </div>
+                <div style="padding-top:12px; border-top:1px solid #e2e8f0;">
+                    <h4 style="margin:0 0 8px 0; color:#0f172a;">3️⃣ العقود والتصاريح الرسمية المعتمدة للحملة (حوكمة منع التكرار)</h4>
+                    ${docsHtml}
+                </div>
+            `;
+        }
+
+        async function startCampaignWorkflow(campaignId) {
+            const res = await fetch(`${API_BASE}/api/v1/campaigns/${encodeURIComponent(campaignId)}/start-workflow`, {
+                method: 'POST',
+                headers: { 'X-User-ID': localStorage.getItem('recrm_user_id') || 'user-51' }
+            });
+            if (!res.ok) { alert('تعذر بدء مسار المهام'); return; }
+            await refreshCampaignWorkflowModal();
+            fetchCampaigns();
+        }
+
+        async function completeCampaignWorkflowStep(taskId, templateId) {
+            const outEl = document.querySelector('input[name="wf_step_outcome"]:checked');
+            const outcome = outEl ? outEl.value : 'COMPLETED';
+            const notes = document.getElementById('wf-in-notes')?.value || '';
+            const payload = { outcome, notes, campaign_id: activeWfCampaignId };
+
+            if (templateId === 'TASK_MKT_DEFINE_SCOPE') {
+                const b = document.getElementById('wf-in-building')?.value;
+                const o = document.getElementById('wf-in-owner')?.value;
+                if (b) payload.building_id = b;
+                if (o) payload.owner_customer_id = o;
+            } else if (templateId === 'TASK_MKT_OWNER_AD_AUTH') {
+                const fal = document.getElementById('wf-in-fal')?.value;
+                if (fal) payload.rega_ad_license_number = fal;
+            } else if (templateId === 'TASK_MKT_BUDGET_APPROVAL') {
+                const fs = document.getElementById('wf-in-funding')?.value;
+                const pct = document.getElementById('wf-in-owner-pct')?.value;
+                const bdg = document.getElementById('wf-in-budget')?.value;
+                const ven = document.getElementById('wf-in-vendor')?.value;
+                if (fs) payload.funding_source = fs;
+                if (pct !== undefined && pct !== '') payload.owner_share_percent = parseFloat(pct);
+                if (bdg !== undefined && bdg !== '') payload.budget = parseFloat(bdg);
+                if (ven) payload.vendor_id = ven;
+            } else if (templateId === 'TASK_MKT_MID_REVIEW' || templateId === 'TASK_MKT_CLOSE_SETTLE') {
+                const imp = document.getElementById('wf-in-impressions')?.value;
+                const clk = document.getElementById('wf-in-clicks')?.value;
+                if (imp !== undefined && imp !== '') payload.impressions_count = parseInt(imp, 10);
+                if (clk !== undefined && clk !== '') payload.clicks_count = parseInt(clk, 10);
+            }
+
+            const res = await fetch(`${API_BASE}/api/v1/tasks/${encodeURIComponent(taskId)}/complete`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-User-ID': localStorage.getItem('recrm_user_id') || 'user-51'
+                },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                alert(err.detail || 'تعذر إنجاز المهمة');
+                return;
+            }
+            await refreshCampaignWorkflowModal();
+            fetchMarketingSummary();
+            fetchCampaigns();
+        }
+
+        async function generateCampaignInvoices(campaignId) {
+            const res = await fetch(`${API_BASE}/api/v1/campaigns/${encodeURIComponent(campaignId)}/generate-invoices`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-User-ID': localStorage.getItem('recrm_user_id') || 'user-51'
+                },
+                body: JSON.stringify({ force_regenerate: false })
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                alert(err.detail || 'تعذر إصدار الفواتير');
+                return;
+            }
+            await refreshCampaignWorkflowModal();
+            fetchMarketingSummary();
+            fetchCampaigns();
+        }
+
+        async function regenerateDocVersion(campaignId, docTypeCode) {
+            await generateCampaignContractDoc(campaignId, docTypeCode, true);
+            await refreshCampaignWorkflowModal();
+        }
+
         function openAttachLeadModal() {
             loadLeadsDropdown('fa-lead');
             document.getElementById('modal-attach-lead').style.display = 'flex';
@@ -1145,24 +1902,43 @@
         }
 
         // Form handlers
-        async function handleCreateCampaign(e) {
+        async function handleSaveCampaign(e) {
             e.preventDefault();
+            const editId = document.getElementById('fc-campaign-id').value;
             const body = {
                 name: document.getElementById('fc-name').value,
                 channel: document.getElementById('fc-channel').value,
+                project_id: document.getElementById('fc-project').value || null,
+                building_id: document.getElementById('fc-building').value || null,
+                owner_customer_id: document.getElementById('fc-owner').value || null,
+                management_contract_id: document.getElementById('fc-pmc').value || null,
+                rega_ad_license_number: document.getElementById('fc-rega-license').value.trim() || null,
+                funding_source: document.getElementById('fc-funding').value,
+                owner_share_percent: parseFloat(document.getElementById('fc-owner-pct').value) || 0,
                 budget: parseFloat(document.getElementById('fc-budget').value) || 0,
+                vendor_id: document.getElementById('fc-vendor').value || null,
+                actual_spend: parseFloat(document.getElementById('fc-actual-spend').value) || 0,
                 start_date: document.getElementById('fc-start').value || null,
                 end_date: document.getElementById('fc-end').value || null,
-                status: document.getElementById('fc-status').value
+                status: document.getElementById('fc-status').value,
+                impressions_count: parseInt(document.getElementById('fc-impressions').value || '0', 10),
+                clicks_count: parseInt(document.getElementById('fc-clicks').value || '0', 10)
             };
+            if (!editId) {
+                body.start_guided_workflow = document.getElementById('fc-start-workflow').checked;
+            }
 
             try {
-                const res = await fetch(`${API_BASE}/api/v1/campaigns`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                const url = editId ? `${API_BASE}/api/v1/campaigns/${encodeURIComponent(editId)}` : `${API_BASE}/api/v1/campaigns`;
+                const res = await fetch(url, {
+                    method: editId ? 'PATCH' : 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-User-ID': localStorage.getItem('recrm_user_id') || 'user-51'
+                    },
                     body: JSON.stringify(body)
                 });
-                if (!res.ok) throw new Error('Failed to create campaign');
+                if (!res.ok) throw new Error('Failed to save campaign');
                 closeModal('modal-campaign');
                 fetchMarketingSummary();
                 fetchCampaigns();

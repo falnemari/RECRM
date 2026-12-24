@@ -113,6 +113,7 @@ async def list_tasks(
     customer_id: Optional[str] = None,
     lead_id: Optional[str] = None,
     opportunity_id: Optional[str] = None,
+    campaign_id: Optional[str] = None,
     template_id: Optional[str] = None,
     is_overdue: Optional[bool] = None,
     search: Optional[str] = None,
@@ -167,6 +168,11 @@ async def list_tasks(
         params.append(opportunity_id)
         p_idx += 1
 
+    if campaign_id:
+        conditions.append(f"t.campaign_id = ${p_idx}")
+        params.append(campaign_id)
+        p_idx += 1
+
     if template_id:
         conditions.append(f"t.template_id = ${p_idx}")
         params.append(template_id)
@@ -178,7 +184,7 @@ async def list_tasks(
     if search:
         s = f"%{search.strip()}%"
         conditions.append(
-            f"(t.title ILIKE ${p_idx} OR t.task_id ILIKE ${p_idx} OR t.lead_id ILIKE ${p_idx} OR t.opportunity_id ILIKE ${p_idx} OR t.template_id ILIKE ${p_idx} OR c.first_name ILIKE ${p_idx} OR c.last_name ILIKE ${p_idx} OR c.company_name ILIKE ${p_idx} OR u.full_name ILIKE ${p_idx})"
+            f"(t.title ILIKE ${p_idx} OR t.task_id ILIKE ${p_idx} OR t.lead_id ILIKE ${p_idx} OR t.opportunity_id ILIKE ${p_idx} OR t.campaign_id ILIKE ${p_idx} OR t.template_id ILIKE ${p_idx} OR c.first_name ILIKE ${p_idx} OR c.last_name ILIKE ${p_idx} OR c.company_name ILIKE ${p_idx} OR u.full_name ILIKE ${p_idx})"
         )
         params.append(s)
         p_idx += 1
@@ -221,9 +227,11 @@ async def list_tasks(
             t.assigned_user_id,
             u.full_name AS assigned_user_name,
             t.customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             COALESCE(t.lead_id, pt_task.lead_id) AS lead_id,
             COALESCE(t.opportunity_id, pt_task.opportunity_id) AS opportunity_id,
+            COALESCE(t.campaign_id, pt_task.campaign_id) AS campaign_id,
+            camp.name AS campaign_name,
             COALESCE(l.inquiry_type, lo.inquiry_type, plo.inquiry_type) AS inquiry_type,
             COALESCE(l.preferred_property_type_id, lo.preferred_property_type_id, plo.preferred_property_type_id) AS preferred_property_type_id,
             pt.name_en AS preferred_property_type_name,
@@ -243,6 +251,7 @@ async def list_tasks(
         LEFT JOIN users u ON t.assigned_user_id = u.user_id
         LEFT JOIN customers c ON t.customer_id = c.customer_id
         LEFT JOIN tasks pt_task ON t.parent_task_id = pt_task.task_id
+        LEFT JOIN campaigns camp ON COALESCE(t.campaign_id, pt_task.campaign_id) = camp.campaign_id
         LEFT JOIN leads l ON COALESCE(t.lead_id, pt_task.lead_id) = l.lead_id
         LEFT JOIN opportunities o ON COALESCE(t.opportunity_id, pt_task.opportunity_id) = o.opportunity_id
         LEFT JOIN leads lo ON o.lead_id = lo.lead_id
@@ -306,9 +315,10 @@ async def create_task(payload: TaskCreateIn, conn: asyncpg.Connection = Depends(
 
     cust_name = None
     if eff_cust:
-        c = await conn.fetchrow("SELECT first_name, last_name, company_name FROM customers WHERE customer_id = $1", eff_cust)
+        c = await conn.fetchrow("SELECT customer_type, first_name, last_name, company_name FROM customers WHERE customer_id = $1", eff_cust)
         if c:
-            cust_name = (f"{c['first_name'] or ''} {c['last_name'] or ''}").strip() or c["company_name"]
+            from app.schemas.common import format_customer_display_name
+            cust_name = format_customer_display_name(dict(c))
 
     eff_parent_id = payload.parent_task_id
     if payload.replace_previous_task and payload.parent_task_id:
@@ -324,12 +334,12 @@ async def create_task(payload: TaskCreateIn, conn: asyncpg.Connection = Depends(
         await conn.execute(
             """
             INSERT INTO tasks (
-                task_id, assigned_user_id, customer_id, lead_id, opportunity_id,
+                task_id, assigned_user_id, customer_id, lead_id, opportunity_id, campaign_id,
                 title, due_at, priority, status, template_id, parent_task_id
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             """,
             task_id, payload.assigned_user_id, eff_cust,
-            eff_lead, eff_opp, payload.title,
+            eff_lead, eff_opp, payload.campaign_id, payload.title,
             payload.due_at, pri, st, payload.template_id, eff_parent_id
         )
     except asyncpg.exceptions.UniqueViolationError:
@@ -355,6 +365,7 @@ async def create_task(payload: TaskCreateIn, conn: asyncpg.Connection = Depends(
         customer_name=cust_name,
         lead_id=eff_lead,
         opportunity_id=eff_opp,
+        campaign_id=payload.campaign_id,
         parent_task_id=eff_parent_id,
         is_overdue=is_od
     )
@@ -381,9 +392,11 @@ async def get_task(
             t.assigned_user_id,
             u.full_name AS assigned_user_name,
             t.customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             t.lead_id,
             t.opportunity_id,
+            t.campaign_id,
+            camp.name AS campaign_name,
             COALESCE(l.inquiry_type, lo.inquiry_type) AS inquiry_type,
             COALESCE(l.preferred_property_type_id, lo.preferred_property_type_id) AS preferred_property_type_id,
             pt.name_en AS preferred_property_type_name,
@@ -396,6 +409,7 @@ async def get_task(
         FROM tasks t
         LEFT JOIN users u ON t.assigned_user_id = u.user_id
         LEFT JOIN customers c ON t.customer_id = c.customer_id
+        LEFT JOIN campaigns camp ON t.campaign_id = camp.campaign_id
         LEFT JOIN leads l ON t.lead_id = l.lead_id
         LEFT JOIN opportunities o ON t.opportunity_id = o.opportunity_id
         LEFT JOIN leads lo ON o.lead_id = lo.lead_id
@@ -440,10 +454,11 @@ async def get_task_completion_details(
             t.assigned_user_id,
             u.full_name AS assigned_user_name,
             t.customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             c.mobile AS customer_mobile,
             t.lead_id,
             t.opportunity_id,
+            t.campaign_id,
             t.parent_task_id,
             t.completion_payload
         FROM tasks t
@@ -615,7 +630,7 @@ async def get_task_completion_details(
         v_row = await conn.fetchrow(
             """
             SELECT v.*, u.unit_number, u.asking_price, u.rent_price,
-                   COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+                   CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                    COALESCE(
                        (SELECT CAST(offered_price AS FLOAT) FROM opportunity_units WHERE opportunity_id = v.opportunity_id AND unit_id = v.unit_id AND offered_price IS NOT NULL LIMIT 1),
                        (SELECT CAST(offered_price AS FLOAT) FROM opportunity_units WHERE opportunity_id = v.opportunity_id AND offered_price IS NOT NULL ORDER BY is_primary DESC LIMIT 1),
@@ -883,8 +898,23 @@ async def complete_task(
             "pre_approval_status": payload.pre_approval_status,
             "pre_approval_channel": payload.pre_approval_channel,
             "utility_terms": payload.utility_terms,
-            "special_conditions": payload.special_conditions
+            "special_conditions": payload.special_conditions,
+            "installments_schedule": payload.installments_schedule,
+            "deposit_extension_days": payload.deposit_extension_days,
+            "proposed_commission_rate": payload.proposed_commission_rate,
+            "proposed_commission_amount": payload.proposed_commission_amount,
+            "payment_method": payload.payment_method,
+            "payment_reference": payload.payment_reference,
+            "amount_received": payload.amount_received,
+            "reservation_id": payload.reservation_id,
+            "contract_id": payload.contract_id,
+            "contract_value": payload.contract_value,
+            "contract_clauses": payload.contract_clauses,
         }
+        # Merge any extra/dynamic fields submitted by task execution modals so nothing is silently dropped
+        for k, v in payload.model_dump(exclude_unset=True).items():
+            if k not in ("outcome", "notes", "viewing_data") and v is not None and viewing_data.get(k) is None:
+                viewing_data[k] = v
         if payload.viewing_data and isinstance(payload.viewing_data, dict):
             for k, v in payload.viewing_data.items():
                 if v is not None:
@@ -1095,7 +1125,7 @@ async def list_activities(
             a.user_id,
             u.full_name AS user_name,
             a.customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             a.lead_id,
             a.opportunity_id,
             COALESCE(l.inquiry_type, lo.inquiry_type) AS inquiry_type,
@@ -1148,9 +1178,10 @@ async def create_activity(payload: ActivityCreateIn, conn: asyncpg.Connection = 
 
     cust_name = None
     if payload.customer_id:
-        c = await conn.fetchrow("SELECT first_name, last_name, company_name FROM customers WHERE customer_id = $1", payload.customer_id)
+        c = await conn.fetchrow("SELECT customer_type, first_name, last_name, company_name FROM customers WHERE customer_id = $1", payload.customer_id)
         if c:
-            cust_name = (f"{c['first_name'] or ''} {c['last_name'] or ''}").strip() or c["company_name"]
+            from app.schemas.common import format_customer_display_name
+            cust_name = format_customer_display_name(dict(c))
 
     now = datetime.now(timezone.utc)
     status_val = (payload.status or "COMPLETED").upper()
@@ -1311,7 +1342,7 @@ async def list_communications(
             cm.subject,
             cm.body,
             cm.customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             cm.lead_id,
             opp.opportunity_id,
             l.inquiry_type,
@@ -1357,9 +1388,10 @@ async def create_communication(payload: CommunicationCreateIn, conn: asyncpg.Con
 
     cust_name = None
     if payload.customer_id:
-        c = await conn.fetchrow("SELECT first_name, last_name, company_name FROM customers WHERE customer_id = $1", payload.customer_id)
+        c = await conn.fetchrow("SELECT customer_type, first_name, last_name, company_name FROM customers WHERE customer_id = $1", payload.customer_id)
         if c:
-            cust_name = (f"{c['first_name'] or ''} {c['last_name'] or ''}").strip() or c["company_name"]
+            from app.schemas.common import format_customer_display_name
+            cust_name = format_customer_display_name(dict(c))
 
     await conn.execute(
         """

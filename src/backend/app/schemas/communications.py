@@ -27,6 +27,8 @@ class TaskOut(BaseModel):
     customer_name: Optional[str] = None
     lead_id: Optional[str] = None
     opportunity_id: Optional[str] = None
+    campaign_id: Optional[str] = None
+    campaign_name: Optional[str] = None
     inquiry_type: Optional[str] = None
     preferred_property_type_id: Optional[str] = None
     preferred_property_type_name: Optional[str] = None
@@ -81,6 +83,18 @@ class TaskCompleteIn(BaseModel):
     concession_types: Optional[list[str]] = None
     concessions_details: Optional[str] = None
     approval_justification: Optional[str] = None
+    installments_schedule: Optional[List[Dict[str, Any]]] = None
+    deposit_extension_days: Optional[int] = None
+    proposed_commission_rate: Optional[float] = None
+    proposed_commission_amount: Optional[float] = None
+    # Reservation deposit & Contract drafting fields
+    payment_method: Optional[str] = None
+    payment_reference: Optional[str] = None
+    amount_received: Optional[float] = None
+    reservation_id: Optional[str] = None
+    contract_id: Optional[str] = None
+    contract_value: Optional[float] = None
+    contract_clauses: Optional[str] = None
     # Rental agreement / tenancy fields
     rent_amount: Optional[float] = None
     start_date: Optional[Union[date, datetime, str]] = None
@@ -142,6 +156,18 @@ class TaskCompleteIn(BaseModel):
     recommendation: Optional[str] = None
     suggested_price_adjustment_sar: Optional[float] = None
     final_verdict_summary: Optional[str] = None
+    # Marketing Campaign Guided Workflow fields
+    campaign_id: Optional[str] = None
+    owner_customer_id: Optional[str] = None
+    management_contract_id: Optional[str] = None
+    vendor_id: Optional[str] = None
+    funding_source: Optional[str] = None
+    owner_share_percent: Optional[float] = None
+    budget: Optional[float] = None
+    actual_spend: Optional[float] = None
+    rega_ad_license_number: Optional[str] = None
+    impressions_count: Optional[int] = None
+    clicks_count: Optional[int] = None
 
 class TaskReopenIn(BaseModel):
     reason: Optional[str] = None
@@ -162,6 +188,7 @@ class TaskCreateIn(BaseModel):
     customer_id: Optional[str] = None
     lead_id: Optional[str] = None
     opportunity_id: Optional[str] = None
+    campaign_id: Optional[str] = None
     parent_task_id: Optional[str] = None
     replace_previous_task: Optional[bool] = False
 
@@ -187,6 +214,7 @@ class ActivityOut(BaseModel):
     customer_name: Optional[str] = None
     lead_id: Optional[str] = None
     opportunity_id: Optional[str] = None
+    campaign_id: Optional[str] = None
     inquiry_type: Optional[str] = None
     preferred_property_type_id: Optional[str] = None
     preferred_property_type_name: Optional[str] = None
@@ -205,6 +233,7 @@ class ActivityCreateIn(BaseModel):
     customer_id: Optional[str] = None
     lead_id: Optional[str] = None
     opportunity_id: Optional[str] = None
+    campaign_id: Optional[str] = None
     scheduled_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     status: Optional[str] = "COMPLETED"

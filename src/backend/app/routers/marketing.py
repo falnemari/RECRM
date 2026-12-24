@@ -1,15 +1,16 @@
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from uuid import UUID, uuid4
 from datetime import datetime, timezone
 import json
 import urllib.parse
-from fastapi import APIRouter, Depends, Query, HTTPException, status, Request
+from fastapi import APIRouter, Depends, Query, HTTPException, Header, status, Request
 import asyncpg
 from app.database import get_db, get_next_id
-from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope
+from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, format_customer_display_name
 from app.schemas.marketing import (
     MarketingSummaryOut, ChannelMetric,
     CampaignOut, CampaignCreateIn, CampaignUpdateIn,
+    CampaignBillingGenerateIn,
     CampaignLeadOut, CampaignLeadAttachIn,
     LeadEventOut, LeadEventCreateIn,
     CampaignTrackingUrlGenerateIn, CampaignTrackingUrlOut
@@ -17,16 +18,305 @@ from app.schemas.marketing import (
 
 router = APIRouter(tags=["Marketing & Campaigns"])
 
+
+async def compute_campaigns_pnl_rows(
+    conn: asyncpg.Connection,
+    channel: Optional[str] = None,
+    status_filter: Optional[str] = None,
+    search: Optional[str] = None,
+    campaign_id: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> List[CampaignOut]:
+    """
+    Canonical Campaign & True Agency Marketing P&L Query Engine:
+    Aggregates per-campaign attribution, CTR/CPC/CPQL, workflow state, and Agency Net Profit/Loss
+    across Brokerage (Sale/Rent/Investment), Property Management (PMC), and Owner Ad Contracts.
+    """
+    conditions: List[str] = []
+    params: List[Any] = []
+
+    if campaign_id:
+        params.append(campaign_id)
+        conditions.append(f"c.campaign_id = ${len(params)}")
+    if channel:
+        params.append(channel.upper())
+        conditions.append(f"UPPER(c.channel) = ${len(params)}")
+    if status_filter:
+        params.append(status_filter.upper())
+        conditions.append(f"UPPER(c.status) = ${len(params)}")
+    if search:
+        params.append(f"%{search.strip()}%")
+        conditions.append(f"(c.name ILIKE ${len(params)} OR c.campaign_id ILIKE ${len(params)})")
+
+    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+
+    query = f"""
+        SELECT
+            c.campaign_id,
+            c.organization_id,
+            c.name,
+            c.channel,
+            c.utm_source,
+            c.utm_medium,
+            c.utm_campaign,
+            c.target_property_id,
+            c.target_city_id,
+            c.owner_customer_id,
+            CASE WHEN own.customer_type = 'COMPANY' AND COALESCE(TRIM(own.company_name), '') <> ''
+                 THEN own.company_name
+                 ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(own.first_name, ''), ' ', COALESCE(own.last_name, ''))), ''), own.company_name)
+            END AS owner_name,
+            c.management_contract_id,
+            mc.contract_number AS management_contract_number,
+            c.project_id,
+            COALESCE(prj.name_ar, prj.name_en) AS project_name,
+            c.building_id,
+            bld.name AS building_name,
+            c.vendor_id,
+            ven.vendor_name,
+            COALESCE(c.funding_source, 'AGENCY') AS funding_source,
+            COALESCE(c.owner_share_percent, 0) AS owner_share_percent,
+            COALESCE(c.actual_spend, 0) AS actual_spend,
+            c.rega_ad_license_number,
+            c.start_date,
+            c.end_date,
+            COALESCE(c.budget, 0) AS budget,
+            c.status,
+            COALESCE(c.impressions_count, 0) AS impressions_count,
+            COALESCE(c.clicks_count, 0) AS clicks_count,
+            (SELECT count(DISTINCT cl.lead_id) FROM campaign_leads cl WHERE cl.campaign_id = c.campaign_id)::int AS leads_count,
+            (SELECT count(DISTINCT cl.lead_id) FROM campaign_leads cl JOIN leads l ON cl.lead_id = l.lead_id WHERE cl.campaign_id = c.campaign_id AND l.status = 'QUALIFIED')::int AS qualified_leads_count,
+            (SELECT count(DISTINCT cl.lead_id) FROM campaign_leads cl JOIN leads l ON cl.lead_id = l.lead_id WHERE cl.campaign_id = c.campaign_id AND l.status IN ('LOST', 'DISQUALIFIED'))::int AS lost_leads_count,
+            (SELECT count(DISTINCT o.opportunity_id) FROM campaign_leads cl JOIN opportunities o ON o.lead_id = cl.lead_id WHERE cl.campaign_id = c.campaign_id AND o.stage = 'CLOSED_WON')::int AS won_deals_count,
+            (SELECT COALESCE(SUM(o.expected_value), 0) FROM (
+                SELECT DISTINCT o2.opportunity_id, COALESCE(o2.expected_value, 0) AS expected_value
+                FROM campaign_leads cl2
+                JOIN opportunities o2 ON o2.lead_id = cl2.lead_id
+                WHERE cl2.campaign_id = c.campaign_id AND o2.stage = 'CLOSED_WON'
+            ) o)::float AS won_deals_value,
+            (SELECT count(*) FROM listings lst WHERE lst.campaign_id = c.campaign_id)::int AS listings_count,
+            (SELECT count(*) FROM tasks t WHERE t.campaign_id = c.campaign_id AND t.status IN ('OPEN', 'PENDING', 'IN_PROGRESS'))::int AS open_tasks_count,
+            (SELECT t.task_id FROM tasks t WHERE t.campaign_id = c.campaign_id AND t.status IN ('OPEN', 'PENDING', 'IN_PROGRESS') ORDER BY t.created_at ASC LIMIT 1) AS current_task_id,
+            (SELECT t.title FROM tasks t WHERE t.campaign_id = c.campaign_id AND t.status IN ('OPEN', 'PENDING', 'IN_PROGRESS') ORDER BY t.created_at ASC LIMIT 1) AS current_task_title,
+            -- 1. Agency Brokerage Revenue (Pre-VAT taxable brokerage/service fees on attributed deals, with 2.5% statutory fallback for un-invoiced CLOSED_WON deals)
+            (
+                COALESCE((
+                    SELECT ROUND(SUM(
+                        CASE WHEN inv.vat_amount > 0 THEN (inv.vat_amount / 0.15)
+                             WHEN inv.payer_type = 'CUSTOMER' THEN inv.subtotal
+                             ELSE 0 END
+                    ), 2)
+                    FROM invoices inv
+                    WHERE inv.status != 'CANCELLED'
+                      AND COALESCE(inv.direction, 'AR') = 'AR'
+                      AND COALESCE(inv.transaction_type, 'SALE') != 'MARKETING'
+                      AND (
+                          inv.lead_id IN (SELECT cl3.lead_id FROM campaign_leads cl3 WHERE cl3.campaign_id = c.campaign_id)
+                          OR inv.opportunity_id IN (
+                              SELECT o3.opportunity_id FROM opportunities o3
+                              JOIN campaign_leads cl4 ON o3.lead_id = cl4.lead_id
+                              WHERE cl4.campaign_id = c.campaign_id
+                          )
+                      )
+                ), 0)
+                +
+                COALESCE((
+                    SELECT ROUND(SUM(COALESCE(o4.expected_value, 0) * 0.025), 2)
+                    FROM opportunities o4
+                    WHERE o4.stage = 'CLOSED_WON'
+                      AND o4.lead_id IN (SELECT cl5.lead_id FROM campaign_leads cl5 WHERE cl5.campaign_id = c.campaign_id)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM invoices inv2
+                          WHERE inv2.status != 'CANCELLED'
+                            AND COALESCE(inv2.direction, 'AR') = 'AR'
+                            AND (inv2.opportunity_id = o4.opportunity_id OR inv2.lead_id = o4.lead_id)
+                      )
+                ), 0)
+            )::float AS agency_brokerage_revenue,
+            -- 2. Agency Property Management (PMC) Fee Revenue on attributed tenancies
+            COALESCE((
+                SELECT ROUND(SUM(
+                    CASE
+                        WHEN mc_t.fee_type = 'PERCENTAGE' THEN COALESCE(ten.rent_amount, 0) * (COALESCE(mc_t.fee_rate, 0) / 100.0)
+                        WHEN mc_t.fee_type IS NOT NULL THEN COALESCE(mc_t.fee_rate, 0) / GREATEST(
+                            (SELECT count(*) FROM units u_cnt
+                             WHERE (c.building_id IS NOT NULL AND u_cnt.building_id = c.building_id)
+                                OR (c.building_id IS NULL AND c.project_id IS NOT NULL AND u_cnt.project_id = c.project_id)
+                            ), 1
+                        )
+                        ELSE 0
+                    END
+                ), 2)
+                FROM tenancies ten
+                LEFT JOIN units tu ON ten.unit_id = tu.unit_id
+                LEFT JOIN management_contracts mc_t ON mc_t.status = 'ACTIVE' AND (
+                    mc_t.management_contract_id = c.management_contract_id
+                    OR EXISTS (SELECT 1 FROM managed_units mu WHERE mu.management_contract_id = mc_t.management_contract_id AND mu.unit_id = ten.unit_id)
+                    OR EXISTS (SELECT 1 FROM managed_buildings mb WHERE mb.management_contract_id = mc_t.management_contract_id AND mb.building_id = tu.building_id)
+                    OR EXISTS (SELECT 1 FROM managed_projects mp WHERE mp.management_contract_id = mc_t.management_contract_id AND mp.project_id = tu.project_id)
+                )
+                WHERE ten.status = 'ACTIVE'
+                  AND (
+                      ten.lead_id IN (SELECT cl6.lead_id FROM campaign_leads cl6 WHERE cl6.campaign_id = c.campaign_id)
+                      OR ten.opportunity_id IN (
+                          SELECT o6.opportunity_id FROM opportunities o6
+                          JOIN campaign_leads cl7 ON o6.lead_id = cl7.lead_id
+                          WHERE cl7.campaign_id = c.campaign_id
+                      )
+                  )
+            ), 0)::float AS agency_pmc_revenue,
+            -- 3. Owner-funded Ad Contract Revenue (Pre-VAT AR marketing invoices)
+            COALESCE((
+                SELECT ROUND(SUM(inv_ar.subtotal), 2)
+                FROM invoices inv_ar
+                WHERE inv_ar.campaign_id = c.campaign_id
+                  AND COALESCE(inv_ar.direction, 'AR') = 'AR'
+                  AND inv_ar.status != 'CANCELLED'
+            ), 0)::float AS owner_ad_revenue,
+            -- 4. Internal Broker Commissions Cost on attributed deals
+            COALESCE((
+                SELECT ROUND(SUM(cm.amount), 2)
+                FROM commissions cm
+                LEFT JOIN contracts con ON (cm.contract_id = con.contract_id OR cm.contract_id = con.contract_number)
+                LEFT JOIN reservations res ON con.reservation_id = res.reservation_id
+                LEFT JOIN tenancies ten2 ON (cm.contract_id = ten2.tenancy_id OR cm.contract_id = ten2.contract_number OR con.contract_number = ten2.contract_number)
+                WHERE cm.status != 'CANCELLED'
+                  AND (
+                      con.lead_id IN (SELECT cl8.lead_id FROM campaign_leads cl8 WHERE cl8.campaign_id = c.campaign_id)
+                      OR ten2.lead_id IN (SELECT cl9.lead_id FROM campaign_leads cl9 WHERE cl9.campaign_id = c.campaign_id)
+                      OR COALESCE(con.opportunity_id, res.opportunity_id, ten2.opportunity_id) IN (
+                          SELECT o8.opportunity_id FROM opportunities o8
+                          JOIN campaign_leads cl10 ON o8.lead_id = cl10.lead_id
+                          WHERE cl10.campaign_id = c.campaign_id
+                      )
+                  )
+            ), 0)::float AS broker_commissions_cost
+        FROM campaigns c
+        LEFT JOIN customers own ON c.owner_customer_id = own.customer_id
+        LEFT JOIN management_contracts mc ON c.management_contract_id = mc.management_contract_id
+        LEFT JOIN projects prj ON c.project_id = prj.project_id
+        LEFT JOIN buildings bld ON c.building_id = bld.building_id
+        LEFT JOIN vendors ven ON c.vendor_id = ven.vendor_id
+        {where_clause}
+        ORDER BY c.status = 'ACTIVE' DESC, c.start_date DESC NULLS LAST, c.campaign_id DESC
+        LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}
+    """
+    rows = await conn.fetch(query, *params, limit, offset)
+
+    items: List[CampaignOut] = []
+    for r in rows:
+        budget = round(float(r["budget"] or 0.0), 2)
+        actual_spend = round(float(r["actual_spend"] or 0.0), 2)
+        effective_ad_cost = actual_spend if actual_spend > 0 else budget
+
+        impressions = int(r["impressions_count"] or 0)
+        clicks = int(r["clicks_count"] or 0)
+        leads_cnt = int(r["leads_count"] or 0)
+        qual_cnt = int(r["qualified_leads_count"] or 0)
+        lost_cnt = int(r["lost_leads_count"] or 0)
+        won_cnt = int(r["won_deals_count"] or 0)
+        won_val = round(float(r["won_deals_value"] or 0.0), 2)
+
+        ctr_pct = round((clicks / impressions * 100.0), 2) if impressions > 0 else 0.0
+        cpc = round((effective_ad_cost / clicks), 2) if clicks > 0 and effective_ad_cost > 0 else None
+        cpl = round((effective_ad_cost / leads_cnt), 2) if leads_cnt > 0 else None
+        cpql = round((effective_ad_cost / qual_cnt), 2) if qual_cnt > 0 else None
+        conv_rate = round((qual_cnt / leads_cnt * 100.0), 2) if leads_cnt > 0 else 0.0
+        roas = round((won_val / effective_ad_cost * 100.0), 2) if effective_ad_cost > 0 else 0.0
+
+        brok_rev = round(float(r["agency_brokerage_revenue"] or 0.0), 2)
+        pmc_rev = round(float(r["agency_pmc_revenue"] or 0.0), 2)
+        own_ad_rev = round(float(r["owner_ad_revenue"] or 0.0), 2)
+        tot_ag_rev = round(brok_rev + pmc_rev + own_ad_rev, 2)
+        comm_cost = round(float(r["broker_commissions_cost"] or 0.0), 2)
+        net_profit = round(tot_ag_rev - effective_ad_cost - comm_cost, 2)
+        net_roi = round((net_profit / effective_ad_cost * 100.0), 2) if effective_ad_cost > 0 else 0.0
+
+        src = r["utm_source"] or (r["channel"] or "portal").lower()
+        med = r["utm_medium"] or "cpc"
+        cmp = r["utm_campaign"] or r["campaign_id"]
+        trk = f"https://recrm.sa/landing?utm_source={src}&utm_medium={med}&utm_campaign={cmp}"
+
+        items.append(CampaignOut(
+            campaign_id=r["campaign_id"],
+            organization_id=r["organization_id"],
+            name=r["name"],
+            channel=r["channel"],
+            utm_source=r["utm_source"],
+            utm_medium=r["utm_medium"],
+            utm_campaign=r["utm_campaign"],
+            target_property_id=r["target_property_id"],
+            target_city_id=r["target_city_id"],
+            owner_customer_id=r["owner_customer_id"],
+            owner_name=r["owner_name"],
+            management_contract_id=r["management_contract_id"],
+            management_contract_number=r["management_contract_number"],
+            project_id=r["project_id"],
+            project_name=r["project_name"],
+            building_id=r["building_id"],
+            building_name=r["building_name"],
+            vendor_id=r["vendor_id"],
+            vendor_name=r["vendor_name"],
+            funding_source=r["funding_source"] or "AGENCY",
+            owner_share_percent=float(r["owner_share_percent"] or 0.0),
+            actual_spend=actual_spend,
+            rega_ad_license_number=r["rega_ad_license_number"],
+            start_date=r["start_date"],
+            end_date=r["end_date"],
+            budget=budget,
+            status=r["status"],
+            impressions_count=impressions,
+            clicks_count=clicks,
+            ctr_pct=ctr_pct,
+            cpc=cpc,
+            cpql=cpql,
+            leads_count=leads_cnt,
+            qualified_leads_count=qual_cnt,
+            lost_leads_count=lost_cnt,
+            won_deals_count=won_cnt,
+            won_deals_value=won_val,
+            listings_count=int(r["listings_count"] or 0),
+            open_tasks_count=int(r["open_tasks_count"] or 0),
+            current_task_id=r["current_task_id"],
+            current_task_title=r["current_task_title"],
+            agency_brokerage_revenue=brok_rev,
+            agency_pmc_revenue=pmc_rev,
+            owner_ad_revenue=own_ad_rev,
+            total_agency_revenue=tot_ag_rev,
+            effective_ad_cost=effective_ad_cost,
+            broker_commissions_cost=comm_cost,
+            net_agency_profit=net_profit,
+            net_agency_roi_pct=net_roi,
+            roas=roas,
+            conversion_rate=conv_rate,
+            cost_per_lead=cpl,
+            tracking_url=trk,
+        ))
+    return items
+
+
 # ---------------------------------------------------------
-# Marketing Summary & Attribution KPIs
+# Marketing Summary, Vendors & True Agency P&L KPIs
 # ---------------------------------------------------------
+@router.get("/marketing/vendors", response_model=ResponseEnvelope[List[Dict[str, Any]]])
+async def list_marketing_vendors(conn: asyncpg.Connection = Depends(get_db)):
+    rows = await conn.fetch(
+        "SELECT vendor_id, vendor_name, phone, email, tax_number, status FROM vendors WHERE status = 'ACTIVE' ORDER BY vendor_id LIKE 'ven-mkt-%' DESC, vendor_name ASC"
+    )
+    return ResponseEnvelope(data=[dict(r) for r in rows])
+
+
 @router.get("/marketing/summary", response_model=ResponseEnvelope[MarketingSummaryOut])
 async def get_marketing_summary(conn: asyncpg.Connection = Depends(get_db)):
-    total_campaigns = await conn.fetchval("SELECT count(*) FROM campaigns") or 0
-    active_campaigns = await conn.fetchval("SELECT count(*) FROM campaigns WHERE status = 'ACTIVE'") or 0
-    total_budget = await conn.fetchval("SELECT coalesce(sum(budget), 0) FROM campaigns") or 0.0
+    all_camps = await compute_campaigns_pnl_rows(conn, limit=5000, offset=0)
+    total_campaigns = len(all_camps)
+    active_campaigns = sum(1 for c in all_camps if c.status == "ACTIVE")
+    total_budget = round(sum(float(c.budget or 0.0) for c in all_camps), 2)
+    total_actual_spend = round(sum(float(c.actual_spend or 0.0) for c in all_camps), 2)
+    total_eff_cost = round(sum(float(c.effective_ad_cost or 0.0) for c in all_camps), 2)
+
     total_leads_captured = await conn.fetchval("SELECT count(DISTINCT lead_id) FROM campaign_leads") or 0
-    
     qualified_leads = await conn.fetchval("""
         SELECT count(DISTINCT cl.lead_id) 
         FROM campaign_leads cl
@@ -40,61 +330,92 @@ async def get_marketing_summary(conn: asyncpg.Connection = Depends(get_db)):
         SELECT 
             count(DISTINCT o.opportunity_id) as won_count,
             COALESCE(SUM(o.expected_value), 0) as won_val
-        FROM campaign_leads cl
-        JOIN leads l ON cl.lead_id = l.lead_id
-        JOIN opportunities o ON l.lead_id = o.lead_id
-        WHERE o.stage = 'CLOSED_WON'
+        FROM (
+            SELECT DISTINCT o2.opportunity_id, o2.expected_value
+            FROM campaign_leads cl
+            JOIN opportunities o2 ON cl.lead_id = o2.lead_id
+            WHERE o2.stage = 'CLOSED_WON'
+        ) o
     """)
     total_won_val = float(won_stats["won_val"] or 0.0) if won_stats else 0.0
-    overall_roas = round((total_won_val / float(total_budget) * 100.0), 2) if total_budget > 0 else 0.0
+    overall_roas = round((total_won_val / float(total_eff_cost) * 100.0), 2) if total_eff_cost > 0 else 0.0
 
-    # Channel metrics breakdown using CTE to prevent budget multiplication
-    channel_rows = await conn.fetch("""
-        WITH camp_agg AS (
-            SELECT 
-                c.campaign_id,
-                coalesce(c.channel, 'OTHER') AS channel,
-                coalesce(c.budget, 0) AS budget,
-                count(DISTINCT cl.lead_id) AS leads_cnt,
-                count(DISTINCT CASE WHEN l.status = 'QUALIFIED' THEN cl.lead_id END) AS qual_cnt
-            FROM campaigns c
-            LEFT JOIN campaign_leads cl ON c.campaign_id = cl.campaign_id
-            LEFT JOIN leads l ON cl.lead_id = l.lead_id
-            GROUP BY c.campaign_id, c.channel, c.budget
-        )
-        SELECT 
-            channel,
-            count(*) AS campaigns_count,
-            coalesce(sum(budget), 0) AS total_budget,
-            coalesce(sum(leads_cnt), 0) AS total_leads,
-            coalesce(sum(qual_cnt), 0) AS qualified_leads
-        FROM camp_agg
-        GROUP BY channel
-        ORDER BY total_leads DESC, total_budget DESC
-    """)
+    total_ag_rev = round(sum(c.total_agency_revenue for c in all_camps), 2)
+    total_comm = round(sum(c.broker_commissions_cost for c in all_camps), 2)
+    net_profit = round(sum(c.net_agency_profit for c in all_camps), 2)
+    net_roi = round((net_profit / total_eff_cost * 100.0), 2) if total_eff_cost > 0 else 0.0
 
-    breakdown = [
-        ChannelMetric(
-            channel=r["channel"],
-            campaigns_count=r["campaigns_count"],
-            total_budget=float(r["total_budget"]),
-            total_leads=r["total_leads"],
-            qualified_leads=r["qualified_leads"]
-        )
-        for r in channel_rows
-    ]
+    pending_ap = float(await conn.fetchval(
+        "SELECT COALESCE(SUM(total_amount - amount_paid), 0) FROM invoices WHERE campaign_id IS NOT NULL AND direction = 'AP' AND status = 'PENDING'"
+    ) or 0.0)
+    pending_ar = float(await conn.fetchval(
+        "SELECT COALESCE(SUM(total_amount - amount_paid), 0) FROM invoices WHERE campaign_id IS NOT NULL AND COALESCE(direction, 'AR') = 'AR' AND status = 'PENDING'"
+    ) or 0.0)
+
+    chan_map: Dict[str, Dict[str, Any]] = {}
+    for c in all_camps:
+        ch = c.channel or "OTHER"
+        agg = chan_map.setdefault(ch, {
+            "channel": ch,
+            "campaigns_count": 0,
+            "total_budget": 0.0,
+            "actual_spend": 0.0,
+            "eff_cost": 0.0,
+            "total_leads": 0,
+            "qualified_leads": 0,
+            "agency_net_profit": 0.0,
+        })
+        agg["campaigns_count"] += 1
+        agg["total_budget"] += float(c.budget or 0.0)
+        agg["actual_spend"] += float(c.actual_spend or 0.0)
+        agg["eff_cost"] += float(c.effective_ad_cost or 0.0)
+        agg["total_leads"] += int(c.leads_count or 0)
+        agg["qualified_leads"] += int(c.qualified_leads_count or 0)
+        agg["agency_net_profit"] += float(c.net_agency_profit or 0.0)
+
+    breakdown = []
+    for agg in sorted(chan_map.values(), key=lambda x: (x["total_leads"], x["total_budget"]), reverse=True):
+        ec = agg["eff_cost"]
+        np = round(agg["agency_net_profit"], 2)
+        breakdown.append(ChannelMetric(
+            channel=agg["channel"],
+            campaigns_count=agg["campaigns_count"],
+            total_budget=round(agg["total_budget"], 2),
+            actual_spend=round(agg["actual_spend"], 2),
+            total_leads=agg["total_leads"],
+            qualified_leads=agg["qualified_leads"],
+            agency_net_profit=np,
+            net_agency_roi_pct=round((np / ec * 100.0), 2) if ec > 0 else 0.0,
+        ))
 
     return ResponseEnvelope(data=MarketingSummaryOut(
         total_campaigns=total_campaigns,
         active_campaigns=active_campaigns,
-        total_budget=float(total_budget),
+        total_budget=total_budget,
+        total_actual_spend=total_actual_spend,
         total_leads_captured=total_leads_captured,
         qualified_leads_count=qualified_leads,
         overall_conversion_rate=conversion_rate,
         total_won_deals_value=total_won_val,
         overall_roas=overall_roas,
-        channel_breakdown=breakdown
+        total_agency_revenue=total_ag_rev,
+        total_broker_commissions=total_comm,
+        net_agency_profit=net_profit,
+        net_agency_roi_pct=net_roi,
+        pending_vendor_payables=round(pending_ap, 2),
+        pending_owner_receivables=round(pending_ar, 2),
+        channel_breakdown=breakdown,
     ))
+
+
+@router.get("/marketing/pnl", response_model=ResponseEnvelope[Dict[str, Any]])
+async def get_marketing_agency_pnl(conn: asyncpg.Connection = Depends(get_db)):
+    summary_env = await get_marketing_summary(conn)
+    campaigns = await compute_campaigns_pnl_rows(conn, limit=500, offset=0)
+    return ResponseEnvelope(data={
+        "summary": summary_env.data,
+        "campaigns": campaigns,
+    })
 
 
 # ---------------------------------------------------------
@@ -116,96 +437,18 @@ async def list_campaigns(
     if channel:
         params.append(channel.upper())
         conditions.append(f"UPPER(c.channel) = ${len(params)}")
-
     if status_filter:
         params.append(status_filter.upper())
         conditions.append(f"UPPER(c.status) = ${len(params)}")
-
     if search:
         params.append(f"%{search.strip()}%")
         conditions.append(f"(c.name ILIKE ${len(params)} OR c.campaign_id ILIKE ${len(params)})")
 
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-
-    count_query = f"SELECT count(*) FROM campaigns c {where_clause}"
-    total = await conn.fetchval(count_query, *params) or 0
-
-    query = f"""
-        SELECT 
-            c.campaign_id,
-            c.organization_id,
-            c.name,
-            c.channel,
-            c.utm_source,
-            c.utm_medium,
-            c.utm_campaign,
-            c.target_property_id,
-            c.target_city_id,
-            c.start_date,
-            c.end_date,
-            coalesce(c.budget, 0) AS budget,
-            c.status,
-            coalesce(c.impressions_count, 0) AS impressions_count,
-            coalesce(c.clicks_count, 0) AS clicks_count,
-            COUNT(DISTINCT cl.lead_id) AS leads_count,
-            COUNT(DISTINCT CASE WHEN l.status = 'QUALIFIED' THEN cl.lead_id END) AS qualified_leads_count,
-            COUNT(DISTINCT CASE WHEN l.status = 'LOST' THEN cl.lead_id END) AS lost_leads_count,
-            COUNT(DISTINCT CASE WHEN o.stage = 'CLOSED_WON' THEN o.opportunity_id END) AS won_deals_count,
-            COALESCE(SUM(CASE WHEN o.stage = 'CLOSED_WON' THEN o.expected_value ELSE 0 END), 0) AS won_deals_value
-        FROM campaigns c
-        LEFT JOIN campaign_leads cl ON c.campaign_id = cl.campaign_id
-        LEFT JOIN leads l ON cl.lead_id = l.lead_id
-        LEFT JOIN opportunities o ON l.lead_id = o.lead_id
-        {where_clause}
-        GROUP BY c.campaign_id, c.organization_id, c.name, c.channel, c.utm_source, c.utm_medium, c.utm_campaign, c.target_property_id, c.target_city_id, c.start_date, c.end_date, c.budget, c.status, c.impressions_count, c.clicks_count
-        ORDER BY c.status = 'ACTIVE' DESC, c.start_date DESC NULLS LAST, c.name ASC
-        LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}
-    """
-    rows = await conn.fetch(query, *params, page_size, offset)
-
-    items = []
-    for r in rows:
-        budget = float(r["budget"]) if r["budget"] is not None else 0.0
-        leads_cnt = r["leads_count"]
-        qual_cnt = r["qualified_leads_count"]
-        lost_cnt = r["lost_leads_count"]
-        won_cnt = r["won_deals_count"]
-        won_val = float(r["won_deals_value"] or 0.0)
-        conv_rate = round((qual_cnt / leads_cnt * 100.0), 2) if leads_cnt > 0 else 0.0
-        cpl = round((budget / leads_cnt), 2) if leads_cnt > 0 else None
-        roas = round((won_val / budget * 100.0), 2) if budget > 0 else 0.0
-
-        src = r["utm_source"] or (r["channel"] or "portal").lower()
-        med = r["utm_medium"] or "cpc"
-        cmp = r["utm_campaign"] or r["campaign_id"]
-        trk = f"https://recrm.sa/landing?utm_source={src}&utm_medium={med}&utm_campaign={cmp}"
-
-        items.append(CampaignOut(
-            campaign_id=r["campaign_id"],
-            organization_id=r["organization_id"],
-            name=r["name"],
-            channel=r["channel"],
-            utm_source=r["utm_source"],
-            utm_medium=r["utm_medium"],
-            utm_campaign=r["utm_campaign"],
-            target_property_id=r["target_property_id"],
-            target_city_id=r["target_city_id"],
-            start_date=r["start_date"],
-            end_date=r["end_date"],
-            budget=budget,
-            status=r["status"],
-            impressions_count=r["impressions_count"],
-            clicks_count=r["clicks_count"],
-            leads_count=leads_cnt,
-            qualified_leads_count=qual_cnt,
-            lost_leads_count=lost_cnt,
-            won_deals_count=won_cnt,
-            won_deals_value=won_val,
-            roas=roas,
-            conversion_rate=conv_rate,
-            cost_per_lead=cpl,
-            tracking_url=trk
-        ))
+    total = await conn.fetchval(f"SELECT count(*) FROM campaigns c {where_clause}", *params) or 0
+    items = await compute_campaigns_pnl_rows(
+        conn, channel=channel, status_filter=status_filter, search=search, limit=page_size, offset=offset
+    )
 
     return CollectionEnvelope(
         data=items,
@@ -216,6 +459,7 @@ async def list_campaigns(
 @router.post("/campaigns", response_model=ResponseEnvelope[CampaignOut], status_code=status.HTTP_201_CREATED)
 async def create_campaign(
     payload: CampaignCreateIn,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     conn: asyncpg.Connection = Depends(get_db)
 ):
     org_id = await conn.fetchval("SELECT organization_id FROM organizations ORDER BY created_at ASC LIMIT 1")
@@ -225,127 +469,88 @@ async def create_campaign(
     campaign_id = await get_next_id(conn, "campaigns", "campaign")
     channel = payload.channel.upper() if payload.channel else "AQAR"
     campaign_status = payload.status.upper() if payload.status else "ACTIVE"
+    funding = (payload.funding_source or "AGENCY").upper()
+    if funding not in ("AGENCY", "OWNER", "SHARED"):
+        funding = "AGENCY"
+    owner_pct = float(payload.owner_share_percent or (100.0 if funding == "OWNER" else 0.0))
+    if funding == "OWNER":
+        owner_pct = 100.0
+    elif funding == "AGENCY":
+        owner_pct = 0.0
 
     src = payload.utm_source or channel.lower()
     med = payload.utm_medium or "cpc"
     cmp = payload.name.lower().replace(" ", "_")
 
+    # Auto-resolve owner/project from building or PMC if omitted
+    own_id = payload.owner_customer_id
+    prj_id = payload.project_id
+    bld_id = payload.building_id
+    pmc_id = payload.management_contract_id
+    if bld_id and (not prj_id or not own_id):
+        b_row = await conn.fetchrow("SELECT project_id, owner_customer_id FROM buildings WHERE building_id = $1", bld_id)
+        if b_row:
+            prj_id = prj_id or b_row["project_id"]
+            own_id = own_id or b_row["owner_customer_id"]
+    if prj_id and not own_id:
+        own_id = await conn.fetchval("SELECT COALESCE(owner_customer_id, developer_customer_id) FROM projects WHERE project_id = $1", prj_id)
+    if pmc_id and not own_id:
+        own_id = await conn.fetchval("SELECT customer_id FROM management_contracts WHERE management_contract_id = $1", pmc_id)
+
+    vendor_id = payload.vendor_id
+    if not vendor_id:
+        ch_map = {
+            "AQAR": "ven-mkt-aqar",
+            "BAYUT": "ven-mkt-bayut",
+            "SAHEM": "ven-mkt-sahem",
+            "META_INSTAGRAM": "ven-mkt-meta",
+            "WHATSAPP_CAMPAIGN": "ven-mkt-whatsapp",
+            "GOOGLE_SEARCH": "ven-mkt-google",
+            "SNAPCHAT_ADS": "ven-mkt-snapchat",
+            "TIKTOK_ADS": "ven-mkt-tiktok",
+        }
+        cand_v = ch_map.get(channel)
+        if cand_v and await conn.fetchval("SELECT 1 FROM vendors WHERE vendor_id = $1", cand_v):
+            vendor_id = cand_v
+
     await conn.execute("""
         INSERT INTO campaigns (
             campaign_id, organization_id, name, channel, start_date, end_date, budget, status,
-            utm_source, utm_medium, utm_campaign, target_property_id, target_city_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-    """, campaign_id, org_id, payload.name, channel, payload.start_date, payload.end_date, payload.budget, campaign_status,
-        src, med, cmp, payload.target_property_id, payload.target_city_id)
-
-    trk = f"https://recrm.sa/landing?utm_source={src}&utm_medium={med}&utm_campaign={cmp}"
-
-    out = CampaignOut(
-        campaign_id=campaign_id,
-        organization_id=org_id,
-        name=payload.name,
-        channel=channel,
-        utm_source=src,
-        utm_medium=med,
-        utm_campaign=cmp,
-        target_property_id=payload.target_property_id,
-        target_city_id=payload.target_city_id,
-        start_date=payload.start_date,
-        end_date=payload.end_date,
-        budget=payload.budget or 0.0,
-        status=campaign_status,
-        impressions_count=0,
-        clicks_count=0,
-        leads_count=0,
-        qualified_leads_count=0,
-        lost_leads_count=0,
-        won_deals_count=0,
-        won_deals_value=0.0,
-        roas=0.0,
-        conversion_rate=0.0,
-        cost_per_lead=None,
-        tracking_url=trk
+            utm_source, utm_medium, utm_campaign, target_property_id, target_city_id,
+            owner_customer_id, management_contract_id, project_id, building_id, vendor_id,
+            funding_source, owner_share_percent, actual_spend, rega_ad_license_number
+        ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8,
+            $9, $10, $11, $12, $13,
+            $14, $15, $16, $17, $18,
+            $19, $20, $21, $22
+        )
+    """,
+        campaign_id, org_id, payload.name, channel, payload.start_date, payload.end_date, payload.budget or 0.0, campaign_status,
+        src, med, cmp, payload.target_property_id, payload.target_city_id,
+        own_id, pmc_id, prj_id, bld_id, vendor_id,
+        funding, owner_pct, payload.actual_spend or 0.0, payload.rega_ad_license_number,
     )
-    return ResponseEnvelope(data=out)
+
+    if payload.start_guided_workflow:
+        from app.services.workflow_engine import WorkflowEngine
+        await WorkflowEngine.spawn_task_from_template(
+            conn=conn,
+            template_id="TASK_MKT_DEFINE_SCOPE",
+            customer_id=own_id,
+            assigned_user_id=x_user_id,
+            campaign_id=campaign_id,
+        )
+
+    return await get_campaign(campaign_id, conn)
 
 
 @router.get("/campaigns/{campaign_id}", response_model=ResponseEnvelope[CampaignOut])
 async def get_campaign(campaign_id: str, conn: asyncpg.Connection = Depends(get_db)):
-    row = await conn.fetchrow("""
-        SELECT 
-            c.campaign_id,
-            c.organization_id,
-            c.name,
-            c.channel,
-            c.utm_source,
-            c.utm_medium,
-            c.utm_campaign,
-            c.target_property_id,
-            c.target_city_id,
-            c.start_date,
-            c.end_date,
-            coalesce(c.budget, 0) AS budget,
-            c.status,
-            coalesce(c.impressions_count, 0) AS impressions_count,
-            coalesce(c.clicks_count, 0) AS clicks_count,
-            COUNT(DISTINCT cl.lead_id) AS leads_count,
-            COUNT(DISTINCT CASE WHEN l.status = 'QUALIFIED' THEN cl.lead_id END) AS qualified_leads_count,
-            COUNT(DISTINCT CASE WHEN l.status = 'LOST' THEN cl.lead_id END) AS lost_leads_count,
-            COUNT(DISTINCT CASE WHEN o.stage = 'CLOSED_WON' THEN o.opportunity_id END) AS won_deals_count,
-            COALESCE(SUM(CASE WHEN o.stage = 'CLOSED_WON' THEN o.expected_value ELSE 0 END), 0) AS won_deals_value
-        FROM campaigns c
-        LEFT JOIN campaign_leads cl ON c.campaign_id = cl.campaign_id
-        LEFT JOIN leads l ON cl.lead_id = l.lead_id
-        LEFT JOIN opportunities o ON l.lead_id = o.lead_id
-        WHERE c.campaign_id = $1
-        GROUP BY c.campaign_id
-    """, campaign_id)
-
-    if not row:
+    items = await compute_campaigns_pnl_rows(conn, campaign_id=campaign_id, limit=1, offset=0)
+    if not items:
         raise HTTPException(status_code=404, detail=f"Campaign {campaign_id} not found.")
-
-    budget = float(row["budget"]) if row["budget"] is not None else 0.0
-    leads_cnt = row["leads_count"]
-    qual_cnt = row["qualified_leads_count"]
-    lost_cnt = row["lost_leads_count"]
-    won_cnt = row["won_deals_count"]
-    won_val = float(row["won_deals_value"] or 0.0)
-    conv_rate = round((qual_cnt / leads_cnt * 100.0), 2) if leads_cnt > 0 else 0.0
-    cpl = round((budget / leads_cnt), 2) if leads_cnt > 0 else None
-    roas = round((won_val / budget * 100.0), 2) if budget > 0 else 0.0
-
-    src = row["utm_source"] or (row["channel"] or "portal").lower()
-    med = row["utm_medium"] or "cpc"
-    cmp = row["utm_campaign"] or row["campaign_id"]
-    trk = f"https://recrm.sa/landing?utm_source={src}&utm_medium={med}&utm_campaign={cmp}"
-
-    out = CampaignOut(
-        campaign_id=row["campaign_id"],
-        organization_id=row["organization_id"],
-        name=row["name"],
-        channel=row["channel"],
-        utm_source=row["utm_source"],
-        utm_medium=row["utm_medium"],
-        utm_campaign=row["utm_campaign"],
-        target_property_id=row["target_property_id"],
-        target_city_id=row["target_city_id"],
-        start_date=row["start_date"],
-        end_date=row["end_date"],
-        budget=budget,
-        status=row["status"],
-        impressions_count=row["impressions_count"],
-        clicks_count=row["clicks_count"],
-        leads_count=leads_cnt,
-        qualified_leads_count=qual_cnt,
-        lost_leads_count=lost_cnt,
-        won_deals_count=won_cnt,
-        won_deals_value=won_val,
-        roas=roas,
-        conversion_rate=conv_rate,
-        cost_per_lead=cpl,
-        tracking_url=trk
-    )
-    return ResponseEnvelope(data=out)
+    return ResponseEnvelope(data=items[0])
 
 
 @router.post("/campaigns/{campaign_id}/generate-tracking-url", response_model=ResponseEnvelope[CampaignTrackingUrlOut])
@@ -451,11 +656,166 @@ async def update_campaign(
         params.append(payload.clicks_count)
         update_fields.append(f"clicks_count = ${len(params)}")
 
+    for str_col in ("owner_customer_id", "management_contract_id", "project_id", "building_id", "vendor_id", "rega_ad_license_number"):
+        val = getattr(payload, str_col, None)
+        if val is not None:
+            clean_v = val.strip() if isinstance(val, str) and val.strip() != "" else None
+            params.append(clean_v)
+            update_fields.append(f"{str_col} = ${len(params)}")
+
+    if payload.funding_source is not None:
+        fs = payload.funding_source.strip().upper()
+        if fs in ("AGENCY", "OWNER", "SHARED"):
+            params.append(fs)
+            update_fields.append(f"funding_source = ${len(params)}")
+            if fs == "OWNER" and payload.owner_share_percent is None:
+                params.append(100.0)
+                update_fields.append(f"owner_share_percent = ${len(params)}")
+            elif fs == "AGENCY" and payload.owner_share_percent is None:
+                params.append(0.0)
+                update_fields.append(f"owner_share_percent = ${len(params)}")
+
+    if payload.owner_share_percent is not None:
+        params.append(float(payload.owner_share_percent))
+        update_fields.append(f"owner_share_percent = ${len(params)}")
+
+    if payload.actual_spend is not None:
+        params.append(float(payload.actual_spend))
+        update_fields.append(f"actual_spend = ${len(params)}")
+
     if update_fields:
         query = f"UPDATE campaigns SET {', '.join(update_fields)} WHERE campaign_id = $1"
         await conn.execute(query, *params)
 
     return await get_campaign(campaign_id, conn)
+
+
+@router.post("/campaigns/{campaign_id}/start-workflow", response_model=ResponseEnvelope[Dict[str, Any]])
+async def start_campaign_guided_workflow(
+    campaign_id: str,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    """Spawns or returns the current active guided workflow task for a marketing campaign."""
+    camp = await conn.fetchrow("SELECT * FROM campaigns WHERE campaign_id = $1", campaign_id)
+    if not camp:
+        raise HTTPException(status_code=404, detail=f"Campaign {campaign_id} not found.")
+
+    open_task = await conn.fetchrow(
+        """
+        SELECT * FROM tasks
+        WHERE campaign_id = $1 AND status IN ('OPEN', 'PENDING', 'IN_PROGRESS')
+        ORDER BY created_at ASC LIMIT 1
+        """,
+        campaign_id,
+    )
+    if open_task:
+        return ResponseEnvelope(data={"campaign_id": campaign_id, "already_active": True, "task": dict(open_task)})
+
+    from app.services.workflow_engine import WorkflowEngine
+    async with conn.transaction():
+        task_dict, is_new = await WorkflowEngine.spawn_task_from_template(
+            conn=conn,
+            template_id="TASK_MKT_DEFINE_SCOPE",
+            customer_id=camp.get("owner_customer_id"),
+            assigned_user_id=x_user_id,
+            campaign_id=campaign_id,
+        )
+    return ResponseEnvelope(data={"campaign_id": campaign_id, "already_active": not is_new, "task": task_dict})
+
+
+@router.post("/campaigns/{campaign_id}/generate-invoices", response_model=ResponseEnvelope[Dict[str, Any]])
+async def generate_campaign_invoices_endpoint(
+    campaign_id: str,
+    payload: Optional[CampaignBillingGenerateIn] = None,
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    """Idempotently generates/updates AR Owner Marketing Invoice and AP Vendor Payable Voucher for a campaign."""
+    from app.services.workflow_engine import WorkflowEngine
+    try:
+        async with conn.transaction():
+            res = await WorkflowEngine.generate_campaign_billing_invoices(
+                conn=conn,
+                campaign_id=campaign_id,
+                user_id=x_user_id,
+                notes=payload.notes if payload else None,
+                force_regenerate=bool(payload.force_regenerate) if payload else False,
+            )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return ResponseEnvelope(data=res)
+
+
+@router.get("/campaigns/{campaign_id}/financials", response_model=ResponseEnvelope[Dict[str, Any]])
+async def get_campaign_financials_and_workflow(
+    campaign_id: str,
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    """Returns campaign P&L, linked AR/AP invoices, official documents, and guided workflow tasks."""
+    camp_env = await get_campaign(campaign_id, conn)
+    inv_rows = await conn.fetch(
+        """
+        SELECT inv.invoice_id, inv.invoice_number, inv.invoice_type, COALESCE(inv.direction, 'AR') AS direction,
+               inv.payer_type, inv.payer_customer_id, inv.vendor_id, v.vendor_name,
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> ''
+                    THEN c.company_name
+                    ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name)
+               END AS customer_name,
+               CAST(COALESCE(inv.subtotal, 0) AS FLOAT) AS subtotal,
+               CAST(COALESCE(inv.vat_amount, 0) AS FLOAT) AS vat_amount,
+               CAST(COALESCE(inv.total_amount, 0) AS FLOAT) AS total_amount,
+               CAST(COALESCE(inv.amount_paid, 0) AS FLOAT) AS amount_paid,
+               inv.status, inv.due_date, inv.paid_at, inv.payment_reference, inv.notes
+        FROM invoices inv
+        LEFT JOIN vendors v ON inv.vendor_id = v.vendor_id
+        LEFT JOIN customers c ON inv.payer_customer_id = c.customer_id
+        WHERE inv.campaign_id = $1 AND inv.status != 'CANCELLED'
+        ORDER BY inv.direction ASC, inv.created_at DESC
+        """,
+        campaign_id,
+    )
+    task_rows = await conn.fetch(
+        """
+        SELECT t.task_id, t.template_id, t.title, t.status, t.priority, t.due_at, t.completed_at,
+               t.assigned_user_id, u.full_name AS assigned_user_name, t.completion_payload,
+               wt.outcome_transitions, wt.completion_criteria_ar, wt.completion_criteria_en, wt.owner_role
+        FROM tasks t
+        LEFT JOIN users u ON t.assigned_user_id = u.user_id
+        LEFT JOIN workflow_templates wt ON t.template_id = wt.template_id
+        WHERE t.campaign_id = $1
+        ORDER BY t.created_at ASC, t.task_id ASC
+        """,
+        campaign_id,
+    )
+    doc_rows = await conn.fetch(
+        """
+        SELECT d.document_id, dt.code AS document_type_code, dt.name AS document_type_name,
+               d.file_name, d.version_no, d.status, d.issued_at, d.created_at
+        FROM documents d
+        JOIN document_types dt ON d.document_type_id = dt.document_type_id
+        WHERE d.metadata->>'campaign_id' = $1 AND d.status = 'ACTIVE'
+        ORDER BY d.created_at DESC
+        """,
+        campaign_id,
+    )
+    tasks_out = []
+    for tr in task_rows:
+        td = dict(tr)
+        for j_col in ("outcome_transitions", "completion_payload"):
+            if isinstance(td.get(j_col), str):
+                try:
+                    td[j_col] = json.loads(td[j_col])
+                except Exception:
+                    pass
+        tasks_out.append(td)
+
+    return ResponseEnvelope(data={
+        "campaign": camp_env.data,
+        "invoices": [dict(r) for r in inv_rows],
+        "tasks": tasks_out,
+        "documents": [dict(r) for r in doc_rows],
+    })
 
 
 # ---------------------------------------------------------
@@ -484,7 +844,7 @@ async def get_campaign_leads(
             cl.lead_id,
             cl.captured_at,
             l.customer_id,
-            COALESCE(NULLIF(TRIM(CONCAT(cust.first_name, ' ', cust.last_name)), ''), cust.company_name, 'Unknown Customer') AS customer_name,
+            COALESCE(CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END, 'Unknown Customer') AS customer_name,
             cust.mobile AS customer_mobile,
             cust.email AS customer_email,
             l.status AS lead_status,
@@ -547,7 +907,7 @@ async def attach_lead_to_campaign_path(
             cl.lead_id,
             cl.captured_at,
             l.customer_id,
-            COALESCE(NULLIF(TRIM(CONCAT(cust.first_name, ' ', cust.last_name)), ''), cust.company_name, 'Unknown Customer') AS customer_name,
+            COALESCE(CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END, 'Unknown Customer') AS customer_name,
             cust.mobile AS customer_mobile,
             cust.email AS customer_email,
             l.status AS lead_status,
@@ -609,7 +969,7 @@ async def list_lead_events(
             le.event_type,
             le.event_at,
             le.metadata_json,
-            COALESCE(NULLIF(TRIM(CONCAT(cust.first_name, ' ', cust.last_name)), ''), cust.company_name, 'Unknown') AS customer_name,
+            COALESCE(CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END, 'Unknown') AS customer_name,
             cust.mobile AS customer_mobile,
             l.status AS lead_status,
             c.name AS campaign_name
@@ -669,7 +1029,7 @@ async def record_lead_event(
             le.event_type,
             le.event_at,
             le.metadata_json,
-            COALESCE(NULLIF(TRIM(CONCAT(cust.first_name, ' ', cust.last_name)), ''), cust.company_name, 'Unknown') AS customer_name,
+            COALESCE(CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END, 'Unknown') AS customer_name,
             cust.mobile AS customer_mobile,
             l.status AS lead_status,
             c.name AS campaign_name
@@ -707,7 +1067,7 @@ async def get_lead_events_timeline(
             le.event_type,
             le.event_at,
             le.metadata_json,
-            COALESCE(NULLIF(TRIM(CONCAT(cust.first_name, ' ', cust.last_name)), ''), cust.company_name, 'Unknown') AS customer_name,
+            COALESCE(CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END, 'Unknown') AS customer_name,
             cust.mobile AS customer_mobile,
             l.status AS lead_status,
             c.name AS campaign_name

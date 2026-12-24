@@ -20,7 +20,24 @@ CUSTOMER_SELECT_QUERY = """
         customer_type,
         first_name,
         last_name,
-        COALESCE(NULLIF(TRIM(CONCAT(first_name, ' ', last_name)), ''), company_name, 'Unknown') AS full_name,
+        CASE
+            WHEN customer_type = 'COMPANY' THEN COALESCE(
+                NULLIF(TRIM(company_name), ''),
+                NULLIF(TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))), ''),
+                'Company'
+            )
+            ELSE COALESCE(
+                NULLIF(TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))), ''),
+                NULLIF(TRIM(company_name), ''),
+                'Unknown'
+            )
+        END AS full_name,
+        CASE
+            WHEN customer_type = 'COMPANY'
+                 AND LOWER(TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, '')))) NOT IN ('', 'new customer')
+            THEN NULLIF(TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))), '')
+            ELSE NULL
+        END AS authorized_person_name,
         company_name,
         nationality_code,
         preferred_language,
@@ -263,6 +280,11 @@ async def get_customer_360(
     pmc_rows = await conn.fetch(
         """
         SELECT mc.management_contract_id, mc.contract_number, mc.fee_type, mc.fee_rate, mc.start_date, mc.end_date, mc.status,
+               COALESCE(mc.management_scope, 'MIXED') AS management_scope,
+               COALESCE(mc.billing_cycle, 'ANNUAL') AS billing_cycle,
+               COALESCE(mc.auto_include_future_units, TRUE) AS auto_include_future_units,
+               (SELECT count(*) FROM managed_projects mp WHERE mp.management_contract_id = mc.management_contract_id)::int AS managed_projects_count,
+               (SELECT count(*) FROM managed_buildings mb WHERE mb.management_contract_id = mc.management_contract_id)::int AS managed_buildings_count,
                (SELECT count(*) FROM managed_units mu WHERE mu.management_contract_id = mc.management_contract_id)::int AS managed_units_count
         FROM management_contracts mc
         WHERE mc.customer_id = $1 ORDER BY mc.start_date DESC
@@ -275,7 +297,12 @@ async def get_customer_360(
         FROM units u
         LEFT JOIN buildings b ON u.building_id = b.building_id
         LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
-        WHERE u.owner_customer_id = $1 OR p.developer_customer_id = $1
+        WHERE u.owner_customer_id = $1
+           OR b.owner_customer_id = $1
+           OR p.owner_customer_id = $1
+           OR p.developer_customer_id = $1
+           OR b.developer_customer_id = $1
+           OR u.developer_customer_id = $1
         """,
         customer_id
     )
@@ -444,24 +471,29 @@ async def update_customer(customer_id: str, payload: CustomerUpdate, conn: async
     params = []
     p_idx = 1
 
+    fields_set = getattr(payload, "model_fields_set", set())
+
     if payload.customer_type is not None:
         updates.append(f"customer_type = ${p_idx}")
         params.append(payload.customer_type.upper())
         p_idx += 1
 
-    if payload.first_name is not None:
+    if "first_name" in fields_set or payload.first_name is not None:
+        clean_fn = payload.first_name.strip() if payload.first_name and payload.first_name.strip() else None
         updates.append(f"first_name = ${p_idx}")
-        params.append(payload.first_name)
+        params.append(clean_fn)
         p_idx += 1
 
-    if payload.last_name is not None:
+    if "last_name" in fields_set or payload.last_name is not None:
+        clean_ln = payload.last_name.strip() if payload.last_name and payload.last_name.strip() else None
         updates.append(f"last_name = ${p_idx}")
-        params.append(payload.last_name)
+        params.append(clean_ln)
         p_idx += 1
 
-    if payload.company_name is not None:
+    if "company_name" in fields_set or payload.company_name is not None:
+        clean_cn = payload.company_name.strip() if payload.company_name and payload.company_name.strip() else None
         updates.append(f"company_name = ${p_idx}")
-        params.append(payload.company_name)
+        params.append(clean_cn)
         p_idx += 1
 
     if payload.nationality_code is not None:

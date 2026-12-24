@@ -36,7 +36,7 @@ async def fetch_lead_units(conn: asyncpg.Connection, lead_id: str) -> List[LeadU
             lu.unit_id,
             un.unit_number,
             un.owner_customer_id,
-            COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+            CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
             owner_c.mobile AS unit_owner_mobile,
             b.name AS building_name,
             p.name_en AS project_name,
@@ -58,11 +58,17 @@ LEAD_SELECT_QUERY = """
         l.lead_id,
         l.organization_id,
         l.customer_id,
-        COALESCE(c.first_name || ' ' || c.last_name, c.company_name, 'Unknown Customer') AS customer_name,
+        COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Unknown Customer') AS customer_name,
         c.mobile AS customer_mobile,
         c.email AS customer_email,
         l.lead_source_id,
         ls.name AS lead_source_name,
+        l.campaign_id,
+        camp.name AS campaign_name,
+        camp.channel AS campaign_channel,
+        l.listing_id,
+        lst.title_ar AS listing_title_ar,
+        lst.title_en AS listing_title_en,
         l.assigned_user_id,
         u.full_name AS assigned_user_name,
         l.branch_id,
@@ -103,6 +109,8 @@ LEAD_SELECT_QUERY = """
     FROM leads l
     LEFT JOIN customers c ON l.customer_id = c.customer_id
     LEFT JOIN lead_sources ls ON l.lead_source_id = ls.lead_source_id
+    LEFT JOIN campaigns camp ON l.campaign_id = camp.campaign_id
+    LEFT JOIN listings lst ON l.listing_id = lst.listing_id
     LEFT JOIN users u ON l.assigned_user_id = u.user_id
     LEFT JOIN cities ci ON l.preferred_city_id = ci.city_id
     LEFT JOIN property_types pt ON l.preferred_property_type_id = pt.property_type_id
@@ -123,6 +131,8 @@ async def list_leads(
     assigned_user_id: Optional[str] = None,
     branch_id: Optional[str] = None,
     customer_id: Optional[str] = None,
+    campaign_id: Optional[str] = None,
+    listing_id: Optional[str] = None,
     search: Optional[str] = None,
     x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     conn: asyncpg.Connection = Depends(get_db)
@@ -180,6 +190,16 @@ async def list_leads(
     if customer_id and customer_id.strip():
         conditions.append(f"CAST(l.customer_id AS TEXT) ILIKE ${p_idx}")
         params.append(f"%{customer_id.strip()}%")
+        p_idx += 1
+
+    if campaign_id and campaign_id.strip():
+        conditions.append(f"l.campaign_id = ${p_idx}")
+        params.append(campaign_id.strip())
+        p_idx += 1
+
+    if listing_id and listing_id.strip():
+        conditions.append(f"l.listing_id = ${p_idx}")
+        params.append(listing_id.strip())
         p_idx += 1
 
     if search and search.strip():
@@ -363,7 +383,9 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
                 matched_label = cust_info.get("matched_by") or "بيانات الاتصال"
                 duplicate_note = f"تم العثور على ملف عميل قائم مطابق عبر {matched_label} ({cust_info.get('full_name')} - {customer_id}) وتم ربط الطلب بملفه بدلاً من تكراره."
 
-        # 2. Determine Branch and Manager Assignment
+        # 2. Determine Branch and Default Manager Assignment
+        # Rule: If assigned_user_id is not explicitly specified, default to the Branch Manager
+        # of preferred_city_id, or the General Manager when preferred_city_id is omitted.
         assigned_user_id = payload.assigned_user_id
         branch_id = None
         branch_manager_id = None
@@ -371,11 +393,11 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
         if assigned_user_id:
             branch_id = await conn.fetchval("SELECT branch_id FROM users WHERE user_id = $1", assigned_user_id)
         else:
-            # Option 2: Route unassigned lead to Branch Manager based on preferred_city
             branch_id, branch_manager_id = await WorkflowEngine.find_branch_and_manager_for_city(
                 conn=conn,
                 city_id=payload.preferred_city_id
             )
+            assigned_user_id = branch_manager_id
 
         # 3. SLA Deadlines
         now_dt = datetime.now(timezone.utc)
@@ -434,33 +456,83 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
                                         detail=f"رقم طابق الشقة ({eff_floor_no}) لا يمكن أن يتجاوز إجمالي عدد طوابق المبنى ({bld['floors_count']})."
                                     )
 
-        # 4. Generate Sequential Lead ID
+        # 4. Generate Sequential Lead ID & validate Marketing Attribution (Campaign / Listing)
+        eff_listing_id = (payload.listing_id or "").strip() or None
+        eff_campaign_id = (payload.campaign_id or "").strip() or None
+        if eff_listing_id:
+            lst_row = await conn.fetchrow(
+                "SELECT listing_id, campaign_id, building_id, project_id, unit_id FROM listings WHERE listing_id = $1",
+                eff_listing_id,
+            )
+            if not lst_row:
+                raise HTTPException(status_code=404, detail=f"Listing {eff_listing_id} not found.")
+            if not eff_campaign_id and lst_row["campaign_id"]:
+                eff_campaign_id = lst_row["campaign_id"]
+            if not eff_project_id and lst_row["project_id"]:
+                eff_project_id = lst_row["project_id"]
+            if not eff_building_id and lst_row["building_id"]:
+                eff_building_id = lst_row["building_id"]
+        if eff_campaign_id:
+            camp_ok = await conn.fetchval("SELECT 1 FROM campaigns WHERE campaign_id = $1", eff_campaign_id)
+            if not camp_ok:
+                raise HTTPException(status_code=404, detail=f"Campaign {eff_campaign_id} not found.")
+
         lead_id = await get_next_id(conn, "leads", "lead")
 
         # 5. Insert Lead in 'NEW' status with all unit specifications
         await conn.execute(
             """
             INSERT INTO leads (
-                lead_id, organization_id, customer_id, lead_source_id, assigned_user_id,
-                branch_id, unit_id, status, priority, inquiry_type, budget_min, budget_max,
+                lead_id, organization_id, customer_id, lead_source_id, campaign_id, listing_id,
+                assigned_user_id, branch_id, unit_id, status, priority, inquiry_type, budget_min, budget_max,
                 bedrooms_min, area_min_sqm, preferred_city_id, preferred_property_type_id,
                 project_id, building_id, floor_no, total_floors, bathrooms_min, parking_spaces,
                 orientation, annual_operating_expenses, annual_vacancy_rate, investment_notes,
                 first_contact_due_at, created_at, updated_at
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, 'NEW', $8::text, $9, $10, $11, $12, $13, $14, $15,
-                $16, $17, $18, $19, $20, $21, $22, $23, $24, $25,
-                $26, NOW(), NOW()
+                $1, $2, $3, $4, $5, $6,
+                $7, $8, $9, 'NEW', $10::text, $11, $12, $13, $14, $15, $16, $17,
+                $18, $19, $20, $21, $22, $23, $24, $25, $26, $27,
+                $28, NOW(), NOW()
             )
             """,
-            lead_id, org_id, customer_id, payload.lead_source_id, assigned_user_id,
-            branch_id, payload.unit_id or None, payload.priority, payload.inquiry_type,
+            lead_id, org_id, customer_id, payload.lead_source_id, eff_campaign_id, eff_listing_id,
+            assigned_user_id, branch_id, payload.unit_id or None, payload.priority, payload.inquiry_type,
             payload.budget_min, payload.budget_max, eff_bedrooms_min, eff_area_min_sqm,
             payload.preferred_city_id, payload.preferred_property_type_id,
             eff_project_id, eff_building_id, eff_floor_no, eff_total_floors, eff_bathrooms_min, eff_parking_spaces,
             eff_orientation, eff_annual_operating_expenses, eff_annual_vacancy_rate, eff_investment_notes,
             first_contact_due_at
         )
+
+        # Record automatic Lead Creation & Attribution events in Marketing stream
+        await WorkflowEngine.record_lead_event(
+            conn,
+            lead_id=lead_id,
+            event_type="CREATED",
+            metadata={
+                "inquiry_type": payload.inquiry_type,
+                "priority": payload.priority,
+                "lead_source_id": payload.lead_source_id,
+                "campaign_id": eff_campaign_id,
+                "listing_id": eff_listing_id,
+            },
+        )
+        if eff_listing_id:
+            await WorkflowEngine.record_lead_event(
+                conn,
+                lead_id=lead_id,
+                event_type="VIEWED_LISTING",
+                metadata={"listing_id": eff_listing_id, "campaign_id": eff_campaign_id, "source": "lead_creation"},
+            )
+        if eff_campaign_id:
+            await WorkflowEngine.sync_lead_campaign_attribution(
+                conn,
+                lead_id=lead_id,
+                campaign_id=eff_campaign_id,
+                listing_id=eff_listing_id,
+                conversion_stage="NEW",
+            )
 
         # 6. Insert Unit Associations
         primary_unit = payload.unit_id or (payload.unit_ids[0] if payload.unit_ids else None)
@@ -561,12 +633,14 @@ async def update_lead(
 ):
 
     current_lead = await conn.fetchrow(
-        "SELECT assigned_user_id, status, preferred_property_type_id, bedrooms_min, area_min_sqm, building_id, floor_no, total_floors, project_id, bathrooms_min, parking_spaces, orientation FROM leads WHERE lead_id = $1",
+        "SELECT assigned_user_id, status, campaign_id, listing_id, preferred_property_type_id, bedrooms_min, area_min_sqm, building_id, floor_no, total_floors, project_id, bathrooms_min, parking_spaces, orientation FROM leads WHERE lead_id = $1",
         lead_id
     )
     if not current_lead:
         raise HTTPException(status_code=404, detail="Lead not found")
     old_assigned_user_id = current_lead["assigned_user_id"]
+    old_campaign_id = current_lead["campaign_id"]
+    old_status = current_lead["status"]
 
     updates = []
     params = []
@@ -582,6 +656,26 @@ async def update_lead(
     if "lead_source_id" in fields_set:
         updates.append(f"lead_source_id = ${p_idx}")
         params.append(payload.lead_source_id)
+        p_idx += 1
+
+    new_campaign_val = old_campaign_id
+    new_listing_val = current_lead["listing_id"]
+    if "listing_id" in fields_set:
+        new_listing_val = (payload.listing_id or "").strip() or None
+        if new_listing_val:
+            if not await conn.fetchval("SELECT 1 FROM listings WHERE listing_id = $1", new_listing_val):
+                raise HTTPException(status_code=404, detail=f"Listing {new_listing_val} not found.")
+        updates.append(f"listing_id = ${p_idx}")
+        params.append(new_listing_val)
+        p_idx += 1
+
+    if "campaign_id" in fields_set:
+        new_campaign_val = (payload.campaign_id or "").strip() or None
+        if new_campaign_val:
+            if not await conn.fetchval("SELECT 1 FROM campaigns WHERE campaign_id = $1", new_campaign_val):
+                raise HTTPException(status_code=404, detail=f"Campaign {new_campaign_val} not found.")
+        updates.append(f"campaign_id = ${p_idx}")
+        params.append(new_campaign_val)
         p_idx += 1
 
     if payload.status is not None:
@@ -789,6 +883,22 @@ async def update_lead(
             )
 
 
+        # Trigger campaign attribution sync if campaign_id changed
+        if "campaign_id" in fields_set:
+            if new_campaign_val:
+                await WorkflowEngine.sync_lead_campaign_attribution(
+                    conn,
+                    lead_id=lead_id,
+                    campaign_id=new_campaign_val,
+                    listing_id=new_listing_val,
+                    conversion_stage=(payload.status.upper() if payload.status else old_status),
+                )
+            elif old_campaign_id:
+                await conn.execute(
+                    "DELETE FROM campaign_leads WHERE lead_id = $1 AND campaign_id = $2",
+                    lead_id, old_campaign_id,
+                )
+
         # Sync with Sales Pipeline opportunities if status changed
         if payload.status is not None:
             st = payload.status.upper()
@@ -815,6 +925,17 @@ async def update_lead(
                 )
             elif st in ("LOST", "DISQUALIFIED"):
                 await conn.execute("UPDATE opportunities SET stage = 'LOST', updated_at = now() WHERE lead_id = $1 AND stage NOT IN ('WON', 'LOST')", lead_id)
+                if st != old_status:
+                    await WorkflowEngine.sync_lead_stage_to_marketing(
+                        conn, lead_id=lead_id, new_stage=st, event_type="STATUS_CHANGED",
+                        metadata={"from_status": old_status, "to_status": st},
+                    )
+            elif st != old_status:
+                await WorkflowEngine.sync_lead_stage_to_marketing(
+                    conn, lead_id=lead_id, new_stage=st,
+                    event_type="CONTACTED" if st == "CONTACTED" else "STATUS_CHANGED",
+                    metadata={"from_status": old_status, "to_status": st},
+                )
 
     query = f"{LEAD_SELECT_QUERY} WHERE l.lead_id = $1"
     row = await conn.fetchrow(query, lead_id)
@@ -859,6 +980,16 @@ async def mark_lead_contacted(
                 outcome=outcome,
                 notes=notes or "تم تسجيل محاولة التواصل مع العميل."
             )
+            if outcome in ("CONNECTED", "CONTACTED", "CONTACTED_QUALIFIED"):
+                await WorkflowEngine.sync_lead_stage_to_marketing(
+                    conn, lead_id=lead_id, new_stage="CONTACTED", event_type="CONTACTED",
+                    metadata={"outcome": outcome, "task_id": open_task["task_id"], "notes": notes},
+                )
+            elif outcome in ("DISQUALIFIED", "NOT_INTERESTED"):
+                await WorkflowEngine.sync_lead_stage_to_marketing(
+                    conn, lead_id=lead_id, new_stage="DISQUALIFIED", event_type="STATUS_CHANGED",
+                    metadata={"to_status": "DISQUALIFIED", "task_id": open_task["task_id"], "notes": notes},
+                )
         else:
             now_dt = datetime.now(timezone.utc)
             if outcome == "CONNECTED":
@@ -887,6 +1018,10 @@ async def mark_lead_contacted(
                     customer_id=lead_row["customer_id"],
                     assigned_user_id=lead_row["assigned_user_id"] or user_id,
                     priority="HIGH"
+                )
+                await WorkflowEngine.sync_lead_stage_to_marketing(
+                    conn, lead_id=lead_id, new_stage="CONTACTED", event_type="CONTACTED",
+                    metadata={"outcome": outcome, "notes": notes},
                 )
             elif outcome in ("NO_ANSWER", "BUSY", "UNREACHABLE"):
                 await WorkflowEngine.record_activity_from_template(
@@ -925,6 +1060,10 @@ async def mark_lead_contacted(
                     outcome="DISQUALIFIED",
                     notes=notes or "العميل غير مهتم بالعرض.",
                     completed_at=now_dt
+                )
+                await WorkflowEngine.sync_lead_stage_to_marketing(
+                    conn, lead_id=lead_id, new_stage="DISQUALIFIED", event_type="STATUS_CHANGED",
+                    metadata={"to_status": "DISQUALIFIED", "notes": notes},
                 )
 
     query = f"{LEAD_SELECT_QUERY} WHERE l.lead_id = $1"
@@ -1172,7 +1311,7 @@ async def get_lead_inventory(
     lead = await conn.fetchrow(
         """
         SELECT l.lead_id, l.status, l.customer_id,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name, 'Unknown Customer') AS customer_name,
+               COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Unknown Customer') AS customer_name,
                c.mobile AS customer_mobile
         FROM leads l
         LEFT JOIN customers c ON l.customer_id = c.customer_id

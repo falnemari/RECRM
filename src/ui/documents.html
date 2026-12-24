@@ -1484,6 +1484,8 @@
             <button class="cat-pill" onclick="setDocCategory('INSPECTION', this)">🔍 تقارير الفحص والتقييم النافي للجهالة</button>
             <button class="cat-pill" onclick="setDocCategory('OFFERS', this)">💼 خطابات التفاوض وعروض الاستحواذ</button>
             <button class="cat-pill" onclick="setDocCategory('CONTRACTS', this)">📑 العقود والاتفاقيات الموثقة</button>
+            <button class="cat-pill" onclick="setDocCategory('MANAGEMENT', this)">🏢 عقود إدارة الأملاك والصيانة</button>
+            <button class="cat-pill" onclick="setDocCategory('MARKETING', this)">📢 عقود وتصاريح الدعاية والإعلان</button>
             <button class="cat-pill" onclick="setDocCategory('FINANCE', this)">💰 الفواتير وإشعارات RETT والمالية</button>
             <button class="cat-pill" onclick="setDocCategory('LEGAL', this)">🏛️ صكوك الملكية والوثائق الثبوتية</button>
         </div>
@@ -1502,32 +1504,65 @@
                         <option value="FAL_LICENSE">رخصة فال العقارية للوساطة والتسويق (1200050420)</option>
                         <option value="MUNICIPAL_LICENSE">رخصة البلدية لممارسة النشاط (480325607096)</option>
                         <option value="CIVIL_DEFENSE_LICENSE">شهادة سلامة وأدوات الوقاية من الحريق (101477667)</option>
+                        <option value="MINISTRY_OF_HEALTH_LICENSE">ترخيص مزاولة نشاط صحي / عيادة طبية — وزارة الصحة</option>
                         <option value="COMMERCIAL_ACTIVITIES">بيان أنشطة السجل التجاري المرخصة</option>
                     </optgroup>
-                    <optgroup label="📋 الوثائق التشغيلية والعقود">
-                        <option value="DUE_DILIGENCE_REPORT">تقرير الفحص الفني والاستثماري (Due Diligence)</option>
-                        <option value="INVEST_COMPARATIVE_REPORT">تقرير المقارنة المالية والعوائد الاستثمارية للوحدات</option>
-                        <option value="COUNTER_OFFER_LETTER">خطاب التفاوض وتعديل السعر (CapEx)</option>
-                        <option value="COMMERCIAL_OFFER">خطاب عرض الاستحواذ / الشراء الرسمي</option>
-                        <option value="BASELINE_FINANCIAL_SHEET">ورقة خط الأساس المالي والاستثماري</option>
-                        <option value="TAQEEM_VALUATION">تقرير التقييم العقاري المعتمد (مقيم)</option>
-                        <option value="TAX_ZAKAT_CLEARANCE">إشعار ضريبة التصرفات العقارية (RETT)</option>
-                        <option value="TITLE_DEED">صك ملكية عقارية إلكتروني</option>
-                        <option value="TITLE_DEED_AUDIT">تقرير التدقيق القانوني للصك والسجل العقاري</option>
-                        <option value="DEFECTS_DISCLOSURE">إقرار البائع بالإفصاح عن عيوب العقار</option>
-                        <option value="SOIL_ENVIRONMENTAL_REPORT">تقرير جسات التربة والسلامة الإنشائية SBC</option>
-                        <option value="MORTGAGE_PREAPPROVAL">خطاب التأهيل والترشيح للتمويل البنكي</option>
-                        <option value="SALE_CONTRACT">عقد بيع نهائي موثق</option>
-                        <option value="LEASE">عقد إيجار موحد موثق (إيجار)</option>
-                        <option value="RESERVATION">سند واتفاقية حجز الوحدة وسداد العربون</option>
-                        <option value="MANAGEMENT_CONTRACT">اتفاقية إدارة أملاك</option>
-                        <option value="INVOICE">فاتورة ضريبية رسمية (سداد / سعي وساطة)</option>
-                        <option value="PAYMENT_RECEIPT">سند قبض مالي معتمد</option>
-                        <option value="COMMISSION_SETTLEMENT">سند صرف واعتماد عمولة الوسيط فال</option>
-                        <option value="HANDOVER_PROTOCOL">محضر الفحص والاستلام والتسليم النهائي</option>
-                        <option value="NATIONAL_ID">الهوية الوطنية / السجل التجاري</option>
-                        <option value="PASSPORT">جواز السفر</option>
-                        <option value="PROPERTY_PHOTO">مخطط / صورة عقار معتمد</option>
+                    <optgroup label="🏠 عقود ووثائق البيع والوساطة العقارية">
+                        <option value="BROKERAGE_MARKETING_CONTRACT">عقد وساطة وتسويق عقاري معتمد (رخصة فال)</option>
+                        <option value="SALE_CONTRACT">عقد بيع وتمليك عقاري رسمي موثق</option>
+                        <option value="RESERVATION">سند حجز وحدة عقارية واتفاقية إيداع العربون (المادة 15)</option>
+                        <option value="COMMERCIAL_OFFER">خطاب العرض المالي والتجاري الرسمي</option>
+                        <option value="COUNTER_OFFER_LETTER">خطاب العرض المالي المقابل ومحضر التفاوض السعري</option>
+                        <option value="OFFER_DECISION">إشعار القرار الرسمي باعتماد / رفض العرض المالي</option>
+                        <option value="TITLE_DEED">صك الملكية العقارية الإلكتروني المحدث</option>
+                        <option value="REAL_ESTATE_REGISTRY_DEED">وثيقة التسجيل العيني للعقار — السجل العقاري (RER)</option>
+                        <option value="SHARIA_POWER_OF_ATTORNEY">الوكالة الشرعية الموثقة والتمثيل النظامي</option>
+                        <option value="TITLE_DEED_AUDIT">تقرير التدقيق القانوني لصك الملكية والسجل العقاري (واثق)</option>
+                        <option value="ENCUMBRANCE_LIEN_CERT">مستندات الرهن والقيود والحقوق العقارية</option>
+                        <option value="BUILDING_PERMIT">رخصة البناء المعتمدة (بلدي)</option>
+                        <option value="OCCUPANCY_CERTIFICATE">شهادة الإشغال وإتمام البناء (بلدي)</option>
+                        <option value="ARCHITECTURAL_PLANS">المخططات المعمارية والإنشائية المعتمدة</option>
+                        <option value="MEP_PLANS">المخططات الكهربائية والميكانيكية (MEP)</option>
+                        <option value="UNIT_SUBDIVISION_DOC">وثيقة فرز وتقسيم الوحدات العقارية</option>
+                        <option value="SITE_SURVEY_SKETCH">الكروكي التنظيمي والرفع المساحي</option>
+                        <option value="INSURANCE_POLICY">وثيقة التأمين العقاري وتأمين العيوب الخفية</option>
+                        <option value="SERVICE_MAINTENANCE_CONTRACT">عقد خدمات الصيانة والتشغيل والمرافق</option>
+                        <option value="DEFECTS_DISCLOSURE">إقرار الإفصاح النظامي عن حالة العقار والعيوب الخفية</option>
+                        <option value="MORTGAGE_PREAPPROVAL">خطاب التأهيل والترشيح المبدئي للتمويل العقاري البنكي</option>
+                        <option value="HANDOVER_PROTOCOL">محضر الفحص والاستلام والتسليم النهائي للعقار ونقل الخدمات</option>
+                    </optgroup>
+                    <optgroup label="🔑 عقود ووثائق الإيجار السكني والتجاري (إيجار)">
+                        <option value="LEASE">عقد الإيجار السكني الموحد الموثق (سند تنفيذي — إيجار)</option>
+                        <option value="COMMERCIAL_LEASE">عقد الإيجار التجاري الموحد الموثق (سند تنفيذي — إيجار)</option>
+                        <option value="SECURITY_DEPOSIT_SETTLEMENT">محضر فحص الإخلاء وتصفية مبلغ الضمان التأميني (المادة 14)</option>
+                    </optgroup>
+                    <optgroup label="📈 عقود ودراسات الاستثمار العقاري">
+                        <option value="INVESTMENT_MASTER_AGREEMENT">عقد الاستثمار والتشغيل العقاري طويل الأجل (Master Lease / BOT)</option>
+                        <option value="INVESTMENT_COMPARATIVE_REPORT">دراسة الجدوى الاستثمارية والمقارنة متعددة الأصول</option>
+                        <option value="INVEST_COMPARATIVE_REPORT">دراسة المقارنة المالية وتحليل العوائد الاستثمارية للأصول</option>
+                        <option value="DUE_DILIGENCE_REPORT">تقرير الفحص الفني والهندسي والمالي النافي للجهالة</option>
+                        <option value="BASELINE_FINANCIAL_SHEET">صحيفة خط الأساس المالي ومؤشرات العائد التشغيلي NOI & Cap Rate</option>
+                        <option value="TAQEEM_VALUATION">تقرير التقييم العقاري المعتمد وفق معايير تقييم</option>
+                        <option value="SOIL_ENVIRONMENTAL_REPORT">تقرير فحص التربة والسلامة الإنشائية والبيئية SBC</option>
+                    </optgroup>
+                    <optgroup label="🏢 عقود ووثائق إدارة الأملاك والمرافق والصيانة">
+                        <option value="MANAGEMENT_CONTRACT">عقد إدارة وتشغيل الأملاك العقارية الشامل</option>
+                        <option value="OWNER_STATEMENT">كشف حساب المالك الدوري ومطابقة وتوزيع صافي العوائد</option>
+                        <option value="MAINTENANCE_WORK_ORDER">عقد وأمر عمل صيانة وتشغيل عقاري لمقاول معتمد</option>
+                    </optgroup>
+                    <optgroup label="📢 أنظمة وعقود الدعاية والإعلان والتسويق العقاري">
+                        <option value="ADVERTISING_MEDIA_CONTRACT">عقد تقديم خدمات الدعاية والإعلان والتسويق العقاري المرخص</option>
+                        <option value="REGA_AD_AUTHORIZATION">تفويض وتصريح نشر إعلان عقاري مرخص (ضوابط الهيئة العامة للعقار)</option>
+                        <option value="CAMPAIGN_EXECUTION_ORDER">أمر تشغيل واعتماد حملة إعلانية وتسويقية وميزانيتها</option>
+                    </optgroup>
+                    <optgroup label="💰 المالية والضرائب والعمولات والثبوتيات">
+                        <option value="INVOICE">فاتورة ضريبية إلكترونية معتمدة متوافقة مع ZATCA</option>
+                        <option value="TAX_ZAKAT_CLEARANCE">إشعار سداد ضريبة التصرفات العقارية RETT 5% والمخالصة الضريبية</option>
+                        <option value="PAYMENT_RECEIPT">سند قبض مالي رسمي معتمد</option>
+                        <option value="COMMISSION_SETTLEMENT">سند تسوية واعتماد وصرف عمولة الوساطة العقارية (المادة 19)</option>
+                        <option value="NATIONAL_ID">وثيقة الهوية الوطنية / الإقامة / السجل التجاري للعميل</option>
+                        <option value="PASSPORT">وثيقة جواز السفر الرسمي ساري المفعول</option>
+                        <option value="PROPERTY_PHOTO">المخطط الهندسي والتوثيق المصور المعتمد للعقار</option>
                     </optgroup>
                 </select>
                 <select id="doc-status-filter" class="select-filter" onchange="loadDocuments(1)">
@@ -1562,6 +1597,18 @@
                     <span>+</span>
                     <span>إرفاق / رفع مستند</span>
                 </button>
+            </div>
+        </div>
+
+        <!-- Asset Scope Filter Banner (when opened from Inventory / Project / Building / Unit) -->
+        <div id="asset-scope-banner" style="display: none; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: #ecfdf5; border: 1.5px solid #86efac; color: #166534; padding: 10px 16px; border-radius: 10px; margin-bottom: 14px;">
+            <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.94em;">
+                <span>📂</span>
+                <span id="asset-scope-banner-text">عرض الوثائق والمستندات القانونية المرتبطة بالأصل العقاري</span>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <a href="properties.html" class="btn btn-sm" style="background: white; border: 1px solid #86efac; color: #166534; text-decoration: none; font-weight: 600;">← العودة للمخزون</a>
+                <button type="button" class="btn btn-sm" onclick="clearAssetScopeFilter()" style="background: #166534; color: white; border: none; font-weight: 600;">✕ عرض كافة المستندات</button>
             </div>
         </div>
 
@@ -1626,29 +1673,65 @@
                 </div>
                 <div class="form-group">
                     <label data-i18n="lbl_doc_type">Document Classification Type *</label>
-                    <select id="up-doc-type" required>
-                        <option value="DUE_DILIGENCE_REPORT">تقرير الفحص الفني والاستثماري (Due Diligence)</option>
-                        <option value="COUNTER_OFFER_LETTER">خطاب التفاوض وتعديل السعر (CapEx)</option>
-                        <option value="COMMERCIAL_OFFER">خطاب عرض الاستحواذ / الشراء الرسمي</option>
-                        <option value="BASELINE_FINANCIAL_SHEET">ورقة خط الأساس المالي والاستثماري</option>
-                        <option value="TAQEEM_VALUATION">تقرير التقييم العقاري المعتمد (مقيم)</option>
-                        <option value="TAX_ZAKAT_CLEARANCE">إشعار ضريبة التصرفات العقارية (RETT)</option>
-                        <option value="TITLE_DEED" selected>صك ملكية عقارية إلكتروني</option>
-                        <option value="TITLE_DEED_AUDIT">تقرير التدقيق القانوني للصك والسجل العقاري</option>
-                        <option value="DEFECTS_DISCLOSURE">إقرار البائع بالإفصاح عن عيوب العقار</option>
-                        <option value="SOIL_ENVIRONMENTAL_REPORT">تقرير جسات التربة والسلامة الإنشائية SBC</option>
-                        <option value="MORTGAGE_PREAPPROVAL">خطاب التأهيل والترشيح للتمويل البنكي</option>
-                        <option value="SALE_CONTRACT">عقد بيع نهائي موثق</option>
-                        <option value="LEASE">عقد إيجار موحد موثق (إيجار)</option>
-                        <option value="RESERVATION">سند واتفاقية حجز الوحدة وسداد العربون</option>
-                        <option value="MANAGEMENT_CONTRACT">اتفاقية إدارة أملاك</option>
-                        <option value="INVOICE">فاتورة ضريبية رسمية (سداد / سعي وساطة)</option>
-                        <option value="PAYMENT_RECEIPT">سند قبض مالي معتمد</option>
-                        <option value="COMMISSION_SETTLEMENT">سند صرف واعتماد عمولة الوسيط فال</option>
-                        <option value="HANDOVER_PROTOCOL">محضر الفحص والاستلام والتسليم النهائي</option>
-                        <option value="NATIONAL_ID">الهوية الوطنية / السجل التجاري</option>
-                        <option value="PASSPORT">جواز السفر</option>
-                        <option value="PROPERTY_PHOTO">مخطط / صورة عقار معتمد</option>
+                    <select id="up-doc-type" onchange="toggleUploadDeedFields()" required>
+                        <optgroup label="🏠 عقود ووثائق البيع والوساطة العقارية">
+                            <option value="TITLE_DEED" selected>صك الملكية العقارية الإلكتروني المحدث</option>
+                            <option value="REAL_ESTATE_REGISTRY_DEED">وثيقة التسجيل العيني للعقار — السجل العقاري (RER)</option>
+                            <option value="SHARIA_POWER_OF_ATTORNEY">الوكالة الشرعية الموثقة والتمثيل النظامي</option>
+                            <option value="BUILDING_PERMIT">رخصة البناء المعتمدة (بلدي)</option>
+                            <option value="OCCUPANCY_CERTIFICATE">شهادة الإشغال وإتمام البناء (بلدي)</option>
+                            <option value="ARCHITECTURAL_PLANS">المخططات المعمارية والإنشائية المعتمدة</option>
+                            <option value="MEP_PLANS">المخططات الكهربائية والميكانيكية (MEP)</option>
+                            <option value="CIVIL_DEFENSE_LICENSE">شهادة السلامة والوقاية من الحريق — الدفاع المدني</option>
+                            <option value="MINISTRY_OF_HEALTH_LICENSE">ترخيص مزاولة نشاط صحي / عيادة طبية — وزارة الصحة</option>
+                            <option value="UNIT_SUBDIVISION_DOC">وثيقة فرز وتقسيم الوحدات العقارية</option>
+                            <option value="SITE_SURVEY_SKETCH">الكروكي التنظيمي والرفع المساحي</option>
+                            <option value="INSURANCE_POLICY">وثيقة التأمين العقاري وتأمين العيوب الخفية</option>
+                            <option value="SERVICE_MAINTENANCE_CONTRACT">عقد خدمات الصيانة والتشغيل والمرافق</option>
+                            <option value="ENCUMBRANCE_LIEN_CERT">مستندات الرهن والقيود والحقوق العقارية</option>
+                            <option value="BROKERAGE_MARKETING_CONTRACT">عقد وساطة وتسويق عقاري معتمد (رخصة فال)</option>
+                            <option value="SALE_CONTRACT">عقد بيع وتمليك عقاري رسمي موثق</option>
+                            <option value="RESERVATION">سند حجز وحدة عقارية واتفاقية إيداع العربون (المادة 15)</option>
+                            <option value="COMMERCIAL_OFFER">خطاب العرض المالي والتجاري الرسمي</option>
+                            <option value="COUNTER_OFFER_LETTER">خطاب العرض المالي المقابل ومحضر التفاوض السعري</option>
+                            <option value="OFFER_DECISION">إشعار القرار الرسمي باعتماد / رفض العرض المالي</option>
+                            <option value="TITLE_DEED_AUDIT">تقرير التدقيق القانوني لصك الملكية والسجل العقاري (واثق)</option>
+                            <option value="DEFECTS_DISCLOSURE">إقرار الإفصاح النظامي عن حالة العقار والعيوب الخفية</option>
+                            <option value="MORTGAGE_PREAPPROVAL">خطاب التأهيل والترشيح المبدئي للتمويل العقاري البنكي</option>
+                            <option value="HANDOVER_PROTOCOL">محضر الفحص والاستلام والتسليم النهائي للعقار ونقل الخدمات</option>
+                        </optgroup>
+                        <optgroup label="🔑 عقود ووثائق الإيجار السكني والتجاري (إيجار)">
+                            <option value="LEASE">عقد الإيجار السكني الموحد الموثق (سند تنفيذي — إيجار)</option>
+                            <option value="COMMERCIAL_LEASE">عقد الإيجار التجاري الموحد الموثق (سند تنفيذي — إيجار)</option>
+                            <option value="SECURITY_DEPOSIT_SETTLEMENT">محضر فحص الإخلاء وتصفية مبلغ الضمان التأميني (المادة 14)</option>
+                        </optgroup>
+                        <optgroup label="📈 عقود ودراسات الاستثمار العقاري">
+                            <option value="INVESTMENT_MASTER_AGREEMENT">عقد الاستثمار والتشغيل العقاري طويل الأجل (Master Lease / BOT)</option>
+                            <option value="INVESTMENT_COMPARATIVE_REPORT">دراسة الجدوى الاستثمارية والمقارنة متعددة الأصول</option>
+                            <option value="DUE_DILIGENCE_REPORT">تقرير الفحص الفني والهندسي والمالي النافي للجهالة</option>
+                            <option value="BASELINE_FINANCIAL_SHEET">صحيفة خط الأساس المالي ومؤشرات العائد التشغيلي NOI & Cap Rate</option>
+                            <option value="TAQEEM_VALUATION">تقرير التقييم العقاري المعتمد وفق معايير تقييم</option>
+                            <option value="SOIL_ENVIRONMENTAL_REPORT">تقرير فحص التربة والسلامة الإنشائية والبيئية SBC</option>
+                        </optgroup>
+                        <optgroup label="🏢 عقود ووثائق إدارة الأملاك والمرافق والصيانة">
+                            <option value="MANAGEMENT_CONTRACT">عقد إدارة وتشغيل الأملاك العقارية الشامل</option>
+                            <option value="OWNER_STATEMENT">كشف حساب المالك الدوري ومطابقة وتوزيع صافي العوائد</option>
+                            <option value="MAINTENANCE_WORK_ORDER">عقد وأمر عمل صيانة وتشغيل عقاري لمقاول معتمد</option>
+                        </optgroup>
+                        <optgroup label="📢 أنظمة وعقود الدعاية والإعلان والتسويق العقاري">
+                            <option value="ADVERTISING_MEDIA_CONTRACT">عقد تقديم خدمات الدعاية والإعلان والتسويق العقاري المرخص</option>
+                            <option value="REGA_AD_AUTHORIZATION">تفويض وتصريح نشر إعلان عقاري مرخص (ضوابط الهيئة العامة للعقار)</option>
+                            <option value="CAMPAIGN_EXECUTION_ORDER">أمر تشغيل واعتماد حملة إعلانية وتسويقية وميزانيتها</option>
+                        </optgroup>
+                        <optgroup label="💰 المالية والضرائب والعمولات والثبوتيات">
+                            <option value="INVOICE">فاتورة ضريبية إلكترونية معتمدة متوافقة مع ZATCA</option>
+                            <option value="TAX_ZAKAT_CLEARANCE">إشعار سداد ضريبة التصرفات العقارية RETT 5% والمخالصة الضريبية</option>
+                            <option value="PAYMENT_RECEIPT">سند قبض مالي معتمد</option>
+                            <option value="COMMISSION_SETTLEMENT">سند تسوية واعتماد وصرف عمولة الوساطة العقارية (المادة 19)</option>
+                            <option value="NATIONAL_ID">وثيقة الهوية الوطنية / الإقامة / السجل التجاري للعميل</option>
+                            <option value="PASSPORT">وثيقة جواز السفر الرسمي ساري المفعول</option>
+                            <option value="PROPERTY_PHOTO">المخطط الهندسي والتوثيق المصور المعتمد للعقار</option>
+                        </optgroup>
                     </select>
                 </div>
                 <div class="form-row">
@@ -1661,6 +1744,40 @@
                         <input type="date" id="up-expiry-date">
                     </div>
                 </div>
+                <div id="up-deed-fields-box" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:12px;">
+                    <div style="font-weight:700; font-size:0.84em; color:#1e3a8a; margin-bottom:8px;">📜 بيانات الصك والإفصاحات النظامية (تُزامن تلقائياً مع ملف الأصل بالمخزون)</div>
+                    <div class="form-row">
+                        <div class="form-group"><label style="font-size:0.8em;">رقم الصك / السجل العيني</label><input type="text" id="up-deed-number" placeholder="مثال: 310124009852"></div>
+                        <div class="form-group"><label style="font-size:0.8em;">نوع الصك</label><select id="up-deed-type"><option value="ELECTRONIC_DEED">صك ملكية إلكتروني</option><option value="REAL_ESTATE_REGISTRY">وثيقة السجل العقاري (RER)</option><option value="SUBDIVISION_DEED">صك فرز وحدات</option></select></div>
+                        <div class="form-group"><label style="font-size:0.8em;">تاريخ الصك</label><input type="date" id="up-deed-date"></div>
+                        <div class="form-group"><label style="font-size:0.8em;">المساحة بالصك (م²)</label><input type="number" step="0.01" id="up-deed-area" placeholder="المساحة"></div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group"><label style="font-size:0.8em;">جهة الإصدار</label><input type="text" id="up-deed-issuing" placeholder="كتابة العدل / البورصة العقارية"></div>
+                        <div class="form-group"><label style="font-size:0.8em;">حالة الرهون والقيود</label><select id="up-deed-enc"><option value="CLEAR">خالي من الرهون والقيود</option><option value="MORTGAGED">مرهون (تمويل عقاري)</option><option value="DISPUTED">عليه نزاع قائم</option><option value="RESTRICTED">عليه قيد / حق ارتفاق</option></select></div>
+                        <div class="form-group"><label style="font-size:0.8em;">تفاصيل الرهن / الجهة المرتهنة</label><input type="text" id="up-deed-mort" placeholder="إن وجد"></div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group"><label style="font-size:0.8em;">إفصاح النزاعات والحقوق</label><input type="text" id="up-deed-disc" placeholder="عدم وجود نزاعات أو قيود مؤثرة"></div>
+                        <div class="form-group"><label style="font-size:0.8em;">حقوق الارتفاق</label><input type="text" id="up-deed-easements" placeholder="حق مرور / ارتفاق"></div>
+                        <div class="form-group"><label style="font-size:0.8em;">حالة الخدمات والمرافق</label><input type="text" id="up-deed-utilities" placeholder="كهرباء، مياه، ألياف"></div>
+                    </div>
+                    <label style="font-size:0.82em; display:inline-flex; align-items:center; gap:6px; margin:0;"><input type="checkbox" id="up-deed-primary" checked> اعتماد كصك رئيسي ظاهر على بطاقة الأصل (المشروع / المبنى / الوحدة)</label>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>ربط بمشروع (اختياري)</label>
+                        <select id="up-project" onchange="onUploadProjectChange()">
+                            <option value="">-- بدون مشروع --</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>ربط بمبنى / عمارة (اختياري)</label>
+                        <select id="up-building" onchange="onUploadBuildingChange()">
+                            <option value="">-- بدون مبنى --</option>
+                        </select>
+                    </div>
+                </div>
                 <div class="form-row">
                     <div class="form-group">
                         <label data-i18n="lbl_link_customer">Link Customer</label>
@@ -1670,7 +1787,7 @@
                     </div>
                     <div class="form-group">
                         <label data-i18n="lbl_link_unit">Link Unit</label>
-                        <select id="up-unit">
+                        <select id="up-unit" onchange="onUploadUnitChange()">
                             <option value="">Select Unit (optional)</option>
                         </select>
                     </div>
@@ -1717,6 +1834,7 @@
                     </div>
                 </div>
                 <div style="display: flex; gap: 10px; align-items: center; flex-shrink: 0;">
+                    <button type="button" class="btn btn-sm" style="background: #0f766e; color: white; border: none; font-weight: bold; padding: 6px 14px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;" onclick="downloadCurrentPreviewPdf()">⬇️ تحميل PDF الرسمي</button>
                     <button type="button" class="btn btn-sm" style="background: #2563eb; color: white; border: none; font-weight: bold; padding: 6px 14px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;" onclick="printCurrentPreviewDoc()">🖨️ طباعة المستند</button>
                     <button type="button" class="close-btn" style="color: white; font-size: 1.4em; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;" onclick="closeModal('modal-doc-preview')" title="إغلاق">&times;</button>
                 </div>
@@ -1763,6 +1881,20 @@
                     <div class="form-group">
                         <label data-i18n="lbl_edit_expires_at">تاريخ الصلاحية / الانتهاء (Expiry Date)</label>
                         <input type="date" id="edit-doc-expires-at">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>المشروع المرتبط (Project)</label>
+                        <select id="edit-doc-project">
+                            <option value="">-- اختياري (بدون مشروع) --</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>المبنى / العمارة المرتبطة (Building)</label>
+                        <select id="edit-doc-building">
+                            <option value="">-- اختياري (بدون مبنى) --</option>
+                        </select>
                     </div>
                 </div>
                 <div class="form-row">
@@ -1960,6 +2092,47 @@
         let searchDebounceTimer = null;
         const urlParams = new URLSearchParams(window.location.search);
         let currentViewMode = urlParams.get('view') || localStorage.getItem('recrm_docs_view') || 'grid';
+        let activeAssetScope = {
+            project_id: urlParams.get('project_id') || '',
+            building_id: urlParams.get('building_id') || '',
+            unit_id: urlParams.get('unit_id') || '',
+            contract_id: urlParams.get('contract_id') || '',
+            customer_id: urlParams.get('customer_id') || '',
+            asset_label: urlParams.get('asset_label') || ''
+        };
+
+        function updateAssetScopeBanner(totalMatched = null) {
+            const banner = document.getElementById('asset-scope-banner');
+            const txtEl = document.getElementById('asset-scope-banner-text');
+            if (!banner || !txtEl) return;
+            const hasScope = Boolean(
+                activeAssetScope.project_id || activeAssetScope.building_id ||
+                activeAssetScope.unit_id || activeAssetScope.contract_id || activeAssetScope.customer_id
+            );
+            if (!hasScope) {
+                banner.style.display = 'none';
+                return;
+            }
+            const parts = [];
+            if (activeAssetScope.asset_label) parts.push(activeAssetScope.asset_label);
+            if (activeAssetScope.project_id) parts.push(`مشروع: ${activeAssetScope.project_id}`);
+            if (activeAssetScope.building_id) parts.push(`مبنى: ${activeAssetScope.building_id}`);
+            if (activeAssetScope.unit_id) parts.push(`وحدة: ${activeAssetScope.unit_id}`);
+            if (activeAssetScope.contract_id) parts.push(`عقد: ${activeAssetScope.contract_id}`);
+            if (activeAssetScope.customer_id) parts.push(`عميل: ${activeAssetScope.customer_id}`);
+            const cntTxt = totalMatched !== null ? ` (${totalMatched} وثيقة)` : '';
+            txtEl.textContent = `ملف الوثائق والمستندات القانونية الشامل — ${parts.join(' • ')}${cntTxt}`;
+            banner.style.display = 'flex';
+        }
+
+        function clearAssetScopeFilter() {
+            activeAssetScope = { project_id: '', building_id: '', unit_id: '', contract_id: '', customer_id: '', asset_label: '' };
+            const url = new URL(window.location.href);
+            ['project_id', 'building_id', 'unit_id', 'contract_id', 'customer_id', 'asset_label'].forEach(k => url.searchParams.delete(k));
+            window.history.replaceState({}, '', url.toString());
+            updateAssetScopeBanner();
+            loadDocuments(1);
+        }
 
         function switchDocView(mode) {
             currentViewMode = mode;
@@ -2037,6 +2210,12 @@
             }
         }
 
+        function downloadCurrentPreviewPdf() {
+            if (window.currentPreviewDocId) {
+                window.open(`${API_BASE}/api/v1/documents/${encodeURIComponent(window.currentPreviewDocId)}/pdf?download=1`, '_blank');
+            }
+        }
+
         function printDocument(docId) {
             window.open(`${API_BASE}/api/v1/documents/${docId}/html`, '_blank');
         }
@@ -2052,6 +2231,11 @@
             const searchTerm = (document.getElementById('doc-search')?.value || '').trim();
 
             let url = `${API_BASE}/api/v1/documents?page=${currentPage}&page_size=${currentPageSize}`;
+            if (activeAssetScope.project_id) url += `&project_id=${encodeURIComponent(activeAssetScope.project_id)}`;
+            if (activeAssetScope.building_id) url += `&building_id=${encodeURIComponent(activeAssetScope.building_id)}`;
+            if (activeAssetScope.unit_id) url += `&unit_id=${encodeURIComponent(activeAssetScope.unit_id)}`;
+            if (activeAssetScope.contract_id) url += `&contract_id=${encodeURIComponent(activeAssetScope.contract_id)}`;
+            if (activeAssetScope.customer_id) url += `&customer_id=${encodeURIComponent(activeAssetScope.customer_id)}`;
             if (type) url += `&document_type=${encodeURIComponent(type)}`;
             if (status) url += `&status=${encodeURIComponent(status)}`;
             if (expiringOnly) url += `&is_expiring_soon=true`;
@@ -2067,6 +2251,7 @@
                 const json = await res.json();
                 docsData = json.data || [];
                 totalDocumentsCount = (json.meta && json.meta.total !== undefined) ? json.meta.total : docsData.length;
+                updateAssetScopeBanner(totalDocumentsCount);
                 renderDocuments(docsData);
                 renderPagination(json.meta || { page: currentPage, page_size: currentPageSize, total: totalDocumentsCount });
             } catch (err) {
@@ -2210,6 +2395,8 @@
 
                     let chipsHtml = [];
                     if (d.customer_name) chipsHtml.push(`<span class="doc-chip chip-cust" title="${currentLang === 'ar' ? 'العميل: ' : 'Customer: '}${d.customer_name}">👤 ${d.customer_name}</span>`);
+                    if (d.project_name) chipsHtml.push(`<span class="doc-chip" style="background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe;" title="المشروع: ${d.project_name}">🏗️ ${d.project_name}</span>`);
+                    if (d.building_name) chipsHtml.push(`<span class="doc-chip" style="background:#ecfdf5; color:#166534; border:1px solid #bbf7d0;" title="المبنى: ${d.building_name}">🏢 ${d.building_name}</span>`);
                     if (d.unit_number) chipsHtml.push(`<span class="doc-chip chip-unit" title="${currentLang === 'ar' ? 'الوحدة: ' : 'Unit: '}${d.unit_number}">🏠 وحدة ${d.unit_number}</span>`);
                     if (d.lead_id) chipsHtml.push(`<span class="doc-chip chip-lead" title="${currentLang === 'ar' ? 'الطلب: ' : 'Lead: '}#${d.lead_id}">📋 #${d.lead_id}</span>`);
                     if (d.contract_number) chipsHtml.push(`<span class="doc-chip chip-contract" title="${currentLang === 'ar' ? 'العقد: ' : 'Contract: '}${d.contract_number}">📄 عقد ${d.contract_number}</span>`);
@@ -2288,6 +2475,28 @@
                                 <div class="chip-content">
                                     <span class="chip-label">${currentLang === 'ar' ? 'العميل' : 'Customer'}</span>
                                     <span class="chip-value">${d.customer_name}</span>
+                                </div>
+                            </div>
+                        `);
+                    }
+                    if (d.project_name) {
+                        linkedChips.push(`
+                            <div class="doc-chip" style="background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe;" title="${d.project_name}">
+                                <span class="chip-icon">🏗️</span>
+                                <div class="chip-content">
+                                    <span class="chip-label">${currentLang === 'ar' ? 'المشروع' : 'Project'}</span>
+                                    <span class="chip-value">${d.project_name}</span>
+                                </div>
+                            </div>
+                        `);
+                    }
+                    if (d.building_name) {
+                        linkedChips.push(`
+                            <div class="doc-chip" style="background:#ecfdf5; color:#166534; border:1px solid #bbf7d0;" title="${d.building_name}">
+                                <span class="chip-icon">🏢</span>
+                                <div class="chip-content">
+                                    <span class="chip-label">${currentLang === 'ar' ? 'المبنى' : 'Building'}</span>
+                                    <span class="chip-value">${d.building_name}</span>
                                 </div>
                             </div>
                         `);
@@ -2540,22 +2749,50 @@
                 if (doc.document_type_id) dtSel.value = doc.document_type_id;
             }
 
-            // Load units
+            // Load units (with property type & building info)
             if (cachedUnitsForDoc.length === 0) {
                 try {
-                    const uRes = await fetch(`${API_BASE}/api/v1/units?page_size=150`);
+                    const uRes = await fetch(`${API_BASE}/api/v1/units?page_size=500`);
                     if (uRes.ok) {
                         const uJson = await uRes.json();
                         cachedUnitsForDoc = uJson.data || [];
                     }
                 } catch (e) { console.warn(e); }
             }
+            const formatUnitOpt = (u) => {
+                const pt = u.property_type_name_ar || u.property_type_name || '';
+                const bld = u.building_name ? ` • مبنى: ${u.building_name}` : ' • عقار مستقل';
+                const uTitle = u.unit_name ? ` (${u.unit_name})` : '';
+                return `وحدة ${u.unit_number || u.unit_id}${uTitle}${pt ? ` [${pt}]` : ''}${bld}`;
+            };
             const uSel = document.getElementById('edit-doc-unit');
             if (uSel) {
                 uSel.innerHTML = '<option value="">-- اختياري (بدون وحدة) --</option>' + 
-                    cachedUnitsForDoc.map(u => `<option value="${u.unit_id}" ${u.unit_id === doc.unit_id ? 'selected' : ''}>${u.unit_id} (${u.unit_number || u.unit_id}) - ${u.city_name || ''}</option>`).join('');
+                    cachedUnitsForDoc.map(u => `<option value="${u.unit_id}" ${u.unit_id === doc.unit_id ? 'selected' : ''}>${formatUnitOpt(u)}</option>`).join('');
                 if (doc.unit_id) uSel.value = doc.unit_id;
             }
+
+            // Load buildings & projects for edit modal
+            try {
+                const [ebRes, epRes] = await Promise.all([
+                    fetch(`${API_BASE}/api/v1/buildings`),
+                    fetch(`${API_BASE}/api/v1/projects?page_size=500`)
+                ]);
+                const ebJson = ebRes.ok ? await ebRes.json() : { data: [] };
+                const epJson = epRes.ok ? await epRes.json() : { data: [] };
+                const ebSel = document.getElementById('edit-doc-building');
+                if (ebSel) {
+                    ebSel.innerHTML = '<option value="">-- اختياري (بدون مبنى) --</option>' +
+                        (ebJson.data || []).map(b => `<option value="${b.building_id}">${b.building_name || b.name || b.building_code} (${b.building_id})</option>`).join('');
+                    ebSel.value = doc.building_id || '';
+                }
+                const epSel = document.getElementById('edit-doc-project');
+                if (epSel) {
+                    epSel.innerHTML = '<option value="">-- اختياري (بدون مشروع) --</option>' +
+                        (epJson.data || []).map(p => `<option value="${p.project_id}">${p.name_ar || p.name_en} (${p.project_id})</option>`).join('');
+                    epSel.value = doc.project_id || '';
+                }
+            } catch (e) { console.warn(e); }
 
             // Load customers
             if (cachedCustomersForDoc.length === 0) {
@@ -2570,7 +2807,13 @@
             const cSel = document.getElementById('edit-doc-cust');
             if (cSel) {
                 cSel.innerHTML = '<option value="">-- اختياري (بدون عميل) --</option>' + 
-                    cachedCustomersForDoc.map(c => `<option value="${c.customer_id}" ${c.customer_id === doc.customer_id ? 'selected' : ''}>${c.first_name || ''} ${c.last_name || c.company_name || ''} (${c.customer_id})</option>`).join('');
+                    cachedCustomersForDoc.map(c => {
+                        const isComp = (c.customer_type || '').toUpperCase() === 'COMPANY';
+                        const pName = `${c.first_name || ''} ${c.last_name || ''}`.trim();
+                        const cleanP = pName.toLowerCase() === 'new customer' ? '' : pName;
+                        const disp = isComp ? (c.company_name || cleanP || c.customer_id) : (cleanP || c.company_name || c.customer_id);
+                        return `<option value="${c.customer_id}" ${c.customer_id === doc.customer_id ? 'selected' : ''}>${disp} (${c.customer_id})</option>`;
+                    }).join('');
                 if (doc.customer_id) cSel.value = doc.customer_id;
             }
 
@@ -2588,6 +2831,8 @@
                 status: document.getElementById('edit-doc-status').value,
                 issued_at: document.getElementById('edit-doc-issued-at').value || null,
                 expires_at: document.getElementById('edit-doc-expires-at').value || null,
+                project_id: document.getElementById('edit-doc-project')?.value || null,
+                building_id: document.getElementById('edit-doc-building')?.value || null,
                 unit_id: document.getElementById('edit-doc-unit').value || null,
                 customer_id: document.getElementById('edit-doc-cust').value || null,
                 notes: document.getElementById('edit-doc-notes').value.trim() || null
@@ -2658,32 +2903,132 @@
             }
         }
 
+        let _uploadDocUnits = [];
+        let _uploadDocBuildings = [];
+
+        function _renderUploadUnitOptions(filterPrjId = '', filterBldId = '', preserveVal = '') {
+            const uSel = document.getElementById('up-unit');
+            if (!uSel) return;
+            const filtered = _uploadDocUnits.filter(u => {
+                if (filterBldId) return u.building_id === filterBldId;
+                if (filterPrjId) return u.project_id === filterPrjId;
+                return true;
+            });
+            const list = filtered.length > 0 ? filtered : _uploadDocUnits;
+            uSel.innerHTML = `<option value="">-- ${filterBldId ? 'ربط بالمبنى كاملاً (بدون تحديد وحدة)' : 'اختر وحدة عقارية / عمارة (اختياري)'} --</option>` +
+                list.map(u => {
+                    const pt = u.property_type_name_ar || u.property_type_name || '';
+                    const bld = u.building_name ? ` • مبنى: ${u.building_name}` : ' • عقار مستقل';
+                    const uTitle = u.unit_name ? ` (${u.unit_name})` : '';
+                    return `<option value="${u.unit_id}">وحدة ${u.unit_number}${uTitle}${pt ? ` [${pt}]` : ''}${bld}</option>`;
+                }).join('');
+            if (preserveVal && list.some(u => u.unit_id === preserveVal)) {
+                uSel.value = preserveVal;
+            }
+        }
+
+        function onUploadProjectChange() {
+            const prjId = document.getElementById('up-project')?.value || '';
+            const bSel = document.getElementById('up-building');
+            const curBld = bSel ? bSel.value : '';
+            if (bSel) {
+                const filteredB = prjId ? _uploadDocBuildings.filter(b => b.project_id === prjId) : _uploadDocBuildings;
+                bSel.innerHTML = '<option value="">-- بدون مبنى --</option>' +
+                    filteredB.map(b => `<option value="${b.building_id}">${b.building_name || b.name || b.building_code} (${b.building_id})</option>`).join('');
+                if (curBld && filteredB.some(b => b.building_id === curBld)) bSel.value = curBld;
+            }
+            _renderUploadUnitOptions(prjId, bSel ? bSel.value : '', document.getElementById('up-unit')?.value || '');
+        }
+
+        function onUploadBuildingChange() {
+            const bldId = document.getElementById('up-building')?.value || '';
+            if (bldId) {
+                const b = _uploadDocBuildings.find(x => x.building_id === bldId);
+                if (b && b.project_id && document.getElementById('up-project')) {
+                    document.getElementById('up-project').value = b.project_id;
+                }
+            }
+            _renderUploadUnitOptions(document.getElementById('up-project')?.value || '', bldId, document.getElementById('up-unit')?.value || '');
+        }
+
+        function onUploadUnitChange() {
+            const uId = document.getElementById('up-unit')?.value || '';
+            if (!uId) return;
+            const u = _uploadDocUnits.find(x => x.unit_id === uId);
+            if (u) {
+                if (u.project_id && document.getElementById('up-project')) document.getElementById('up-project').value = u.project_id;
+                if (u.building_id && document.getElementById('up-building')) document.getElementById('up-building').value = u.building_id;
+            }
+        }
+
         async function openUploadModal() {
             try {
-                // Load customers
-                const cRes = await fetch(`${API_BASE}/api/v1/customers?page_size=100`);
+                const [cRes, uRes, bRes, pRes, conRes] = await Promise.all([
+                    fetch(`${API_BASE}/api/v1/customers?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/units?page_size=500`),
+                    fetch(`${API_BASE}/api/v1/buildings`),
+                    fetch(`${API_BASE}/api/v1/projects?page_size=500`),
+                    fetch(`${API_BASE}/api/v1/contracts?page_size=100`)
+                ]);
                 const cJson = await cRes.json();
                 document.getElementById('up-cust').innerHTML = '<option value="">Select Customer (optional)</option>' +
                     (cJson.data || []).map(c => {
-                        const name = (c.first_name + ' ' + (c.last_name || '')).trim() || c.company_name;
+                        const isComp = (c.customer_type || '').toUpperCase() === 'COMPANY';
+                        const pName = `${c.first_name || ''} ${c.last_name || ''}`.trim();
+                        const cleanP = pName.toLowerCase() === 'new customer' ? '' : pName;
+                        const name = isComp ? (c.company_name || cleanP || c.customer_id) : (cleanP || c.company_name || c.customer_id);
                         return `<option value="${c.customer_id}">${name}</option>`;
                     }).join('');
 
-                // Load units
-                const uRes = await fetch(`${API_BASE}/api/v1/units?page_size=100`);
                 const uJson = await uRes.json();
-                document.getElementById('up-unit').innerHTML = '<option value="">Select Unit (optional)</option>' +
-                    (uJson.data || []).map(u => `<option value="${u.unit_id}">Unit ${u.unit_number}</option>`).join('');
+                _uploadDocUnits = uJson.data || [];
 
-                // Load contracts
-                const conRes = await fetch(`${API_BASE}/api/v1/contracts?page_size=100`);
+                const bJson = await bRes.json();
+                _uploadDocBuildings = bJson.data || [];
+                if (document.getElementById('up-building')) {
+                    document.getElementById('up-building').innerHTML = '<option value="">-- بدون مبنى --</option>' +
+                        _uploadDocBuildings.map(b => `<option value="${b.building_id}">${b.building_name || b.name || b.building_code} (${b.building_id})</option>`).join('');
+                }
+
+                const pJson = await pRes.json();
+                if (document.getElementById('up-project')) {
+                    document.getElementById('up-project').innerHTML = '<option value="">-- بدون مشروع --</option>' +
+                        (pJson.data || []).map(p => `<option value="${p.project_id}">${p.name_ar || p.name_en} (${p.project_id})</option>`).join('');
+                }
+
                 const conJson = await conRes.json();
                 document.getElementById('up-contract').innerHTML = '<option value="">Select Contract (optional)</option>' +
                     (conJson.data || []).map(con => `<option value="${con.contract_id}">${con.contract_number}</option>`).join('');
 
+                if (activeAssetScope.customer_id) document.getElementById('up-cust').value = activeAssetScope.customer_id;
+                if (activeAssetScope.project_id && document.getElementById('up-project')) document.getElementById('up-project').value = activeAssetScope.project_id;
+                if (activeAssetScope.building_id && document.getElementById('up-building')) document.getElementById('up-building').value = activeAssetScope.building_id;
+                _renderUploadUnitOptions(
+                    document.getElementById('up-project')?.value || '',
+                    document.getElementById('up-building')?.value || '',
+                    activeAssetScope.unit_id || ''
+                );
+                if (activeAssetScope.unit_id) document.getElementById('up-unit').value = activeAssetScope.unit_id;
+                if (activeAssetScope.contract_id) document.getElementById('up-contract').value = activeAssetScope.contract_id;
+
+                toggleUploadDeedFields();
                 openModal('modal-upload');
             } catch (err) {
                 alert("Failed to load options: " + err);
+            }
+        }
+
+        function toggleUploadDeedFields() {
+            const code = (document.getElementById('up-doc-type')?.value || '').toUpperCase();
+            const box = document.getElementById('up-deed-fields-box');
+            if (!box) return;
+            const isDeed = ['TITLE_DEED', 'REAL_ESTATE_REGISTRY_DEED', 'UNIT_SUBDIVISION_DOC', 'ENCUMBRANCE_LIEN_CERT'].includes(code);
+            box.style.display = isDeed ? 'block' : 'none';
+            const dtSel = document.getElementById('up-deed-type');
+            if (dtSel) {
+                if (code === 'REAL_ESTATE_REGISTRY_DEED') dtSel.value = 'REAL_ESTATE_REGISTRY';
+                else if (code === 'UNIT_SUBDIVISION_DOC') dtSel.value = 'SUBDIVISION_DEED';
+                else if (code === 'TITLE_DEED') dtSel.value = 'ELECTRONIC_DEED';
             }
         }
 
@@ -2691,14 +3036,40 @@
             e.preventDefault();
             const fileInput = document.getElementById('up-binary-file');
             const chosenFile = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+            const docCode = (document.getElementById('up-doc-type').value || '').toUpperCase();
+            const isDeedType = ['TITLE_DEED', 'REAL_ESTATE_REGISTRY_DEED', 'UNIT_SUBDIVISION_DOC', 'ENCUMBRANCE_LIEN_CERT'].includes(docCode);
+            const deedNum = document.getElementById('up-deed-number')?.value?.trim() || '';
+            const deedDateVal = document.getElementById('up-deed-date')?.value || '';
+            const issueDateVal = document.getElementById('up-issue-date').value || deedDateVal || null;
+
+            let deedMeta = null;
+            if (isDeedType && deedNum) {
+                deedMeta = {
+                    deed_number: deedNum,
+                    deed_type: document.getElementById('up-deed-type')?.value || 'ELECTRONIC_DEED',
+                    deed_date: deedDateVal || issueDateVal || null,
+                    area_sqm: document.getElementById('up-deed-area')?.value ? parseFloat(document.getElementById('up-deed-area').value) : null,
+                    issuing_authority: document.getElementById('up-deed-issuing')?.value?.trim() || null,
+                    encumbrance_status: document.getElementById('up-deed-enc')?.value || 'CLEAR',
+                    mortgage_holder: document.getElementById('up-deed-mort')?.value?.trim() || null,
+                    disputes_disclosure: document.getElementById('up-deed-disc')?.value?.trim() || null,
+                    easements_rights: document.getElementById('up-deed-easements')?.value?.trim() || null,
+                    utilities_services_status: document.getElementById('up-deed-utilities')?.value?.trim() || null,
+                    is_primary: Boolean(document.getElementById('up-deed-primary')?.checked)
+                };
+            }
+
             const payload = {
                 file_name: document.getElementById('up-file-name').value,
-                document_type_code: document.getElementById('up-doc-type').value,
-                issued_at: document.getElementById('up-issue-date').value || null,
+                document_type_code: docCode,
+                issued_at: issueDateVal,
                 expires_at: document.getElementById('up-expiry-date').value || null,
                 customer_id: document.getElementById('up-cust').value || null,
+                project_id: document.getElementById('up-project')?.value || null,
+                building_id: document.getElementById('up-building')?.value || null,
                 unit_id: document.getElementById('up-unit').value || null,
                 contract_id: document.getElementById('up-contract').value || null,
+                metadata: deedMeta,
                 status: 'ACTIVE'
             };
 
@@ -2708,7 +3079,9 @@
                     const fd = new FormData();
                     fd.append('file', chosenFile);
                     Object.entries(payload).forEach(([k, v]) => {
-                        if (v !== null && v !== undefined && v !== '') fd.append(k, v);
+                        if (v !== null && v !== undefined && v !== '') {
+                            fd.append(k, (k === 'metadata' && typeof v === 'object') ? JSON.stringify(v) : v);
+                        }
                     });
                     res = await fetch(`${API_BASE}/api/v1/documents`, { method: 'POST', body: fd });
                 } else {
@@ -2720,6 +3093,9 @@
                 }
                 if (!res.ok) throw new Error('Document creation failed');
                 if (fileInput) fileInput.value = '';
+                ['up-deed-number','up-deed-date','up-deed-area','up-deed-issuing','up-deed-mort','up-deed-disc','up-deed-easements','up-deed-utilities'].forEach(id => {
+                    const el = document.getElementById(id); if (el) el.value = '';
+                });
                 closeModal('modal-upload');
                 loadDocuments();
                 loadSummary();

@@ -631,8 +631,8 @@
                         </div>
                         <div class="form-group">
                             <label data-i18n="lbl_assigned_agent">Assign to Agent</label>
-                            <select id="lead-assigned-user">
-                                <option value="">-- Unassigned (Auto-route to Branch Manager) --</option>
+                            <select id="lead-assigned-user" onchange="onLeadAgentManualChange()">
+                                <option value="">-- Unassigned (Auto-route to Branch / General Manager) --</option>
                             </select>
                             <small id="lead-assigned-agent-hint" style="color: var(--text-muted); font-size: 0.78em; display: block; margin-top: 3px;" data-i18n="hint_city_agents">
                                 Select preferred city first to list branch agents only
@@ -643,7 +643,7 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label data-i18n="lbl_lead_source">Lead Channel / Source</label>
-                            <select id="lead-source">
+                            <select id="lead-source" onchange="onLeadSourceChange('add')">
                                 <option value="">-- Direct / Walk-in --</option>
                             </select>
                         </div>
@@ -653,6 +653,30 @@
                                 <option value="">-- Any Property Type --</option>
                             </select>
                         </div>
+                    </div>
+
+                    <!-- Smart Marketing Campaign & Listing Attribution Box -->
+                    <div id="lead-marketing-box" style="background: #f5f3ff; border: 1.5px solid #ddd6fe; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                            <strong style="font-size:0.86em; color:#5b21b6;">📣 ربط الطلب بالحملة التسويقية والإعلان (تعبئة ذكية تلقائية)</strong>
+                            <span id="lead-marketing-hint" style="font-size:0.76em; color:#6d28d9;">اختياري — يعرض عند اختيار قناة تسويقية أو إعلانية</span>
+                        </div>
+                        <div class="form-row" id="lead-marketing-fields" style="display:none; margin-bottom:0;">
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label style="font-size:0.82em;">الحملة التسويقية (Campaign)</label>
+                                <select id="lead-campaign" onchange="onLeadCampaignChange('add')">
+                                    <option value="">-- بدون حملة محددة --</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label style="font-size:0.82em;">الإعلان المستفسَر عنه (Listing)</label>
+                                <select id="lead-listing" onchange="onLeadListingChange('add')">
+                                    <option value="">-- بدون إعلان محدد --</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div id="lead-listing-autofill-banner" style="display:none; margin-top:8px; font-size:0.79em; color:#065f46; background:#ecfdf5; border:1px solid #a7f3d0; padding:6px 10px; border-radius:6px; font-weight:600;"></div>
+                        <button type="button" id="lead-marketing-toggle-btn" class="btn btn-sm" onclick="toggleLeadMarketingFields('add', true)" style="background:#ede9fe; color:#5b21b6; border:1px solid #c4b5fd; font-size:0.78em; margin-top:4px;">+ إظهار حقول الحملة والإعلان</button>
                     </div>
 
                     <!-- Project & Building Assignment (Optional) -->
@@ -696,11 +720,11 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label data-i18n="lbl_budget_min">Budget Min (SAR)</label>
-                            <input type="number" id="lead-budget-min" placeholder="e.g. 500000" data-i18n-placeholder="placeholder_budget_min" min="0" step="1000">
+                            <input type="number" id="lead-budget-min" placeholder="e.g. 500000" data-i18n-placeholder="placeholder_budget_min" min="0" step="any">
                         </div>
                         <div class="form-group">
                             <label data-i18n="lbl_budget_max">Budget Max (SAR)</label>
-                            <input type="number" id="lead-budget-max" placeholder="e.g. 1500000" data-i18n-placeholder="placeholder_budget_max" min="0" step="1000">
+                            <input type="number" id="lead-budget-max" placeholder="e.g. 1500000" data-i18n-placeholder="placeholder_budget_max" min="0" step="any">
                         </div>
                     </div>
 
@@ -766,20 +790,24 @@
                         </select>
                     </div>
 
-                    <div class="form-row" id="qc-ind-row">
-                        <div class="form-group">
-                            <label data-i18n="form_first_name">First Name *</label>
-                            <input type="text" id="qc-first-name" required placeholder="e.g. Sultan">
-                        </div>
-                        <div class="form-group">
-                            <label data-i18n="form_last_name">Last Name *</label>
-                            <input type="text" id="qc-last-name" required placeholder="e.g. Al-Ghamdi">
-                        </div>
-                    </div>
-
                     <div class="form-group" id="qc-comp-row" style="display: none;">
                         <label data-i18n="form_company">Company Legal Name *</label>
                         <input type="text" id="qc-company-name" placeholder="Company Name">
+                    </div>
+
+                    <div id="qc-auth-rep-hint" style="display: none; font-size: 0.78em; font-weight: 700; color: #0369a1; background: #f0f9ff; border: 1px dashed #bae6fd; border-radius: 6px; padding: 6px 10px; margin-bottom: 8px;">
+                        👤 بيانات الشخص المفوض / الممثل النظامي للشركة (اختياري)
+                    </div>
+
+                    <div class="form-row" id="qc-ind-row">
+                        <div class="form-group">
+                            <label id="lbl-qc-first-name" data-i18n="form_first_name">First Name *</label>
+                            <input type="text" id="qc-first-name" required placeholder="e.g. Sultan">
+                        </div>
+                        <div class="form-group">
+                            <label id="lbl-qc-last-name" data-i18n="form_last_name">Last Name *</label>
+                            <input type="text" id="qc-last-name" required placeholder="e.g. Al-Ghamdi">
+                        </div>
                     </div>
 
                     <div class="form-row">
@@ -900,7 +928,7 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label data-i18n="lbl_lead_source">Lead Channel / Source</label>
-                            <select id="edit-lead-source">
+                            <select id="edit-lead-source" onchange="onLeadSourceChange('edit')">
                                 <option value="" data-i18n="opt_direct_walkin">-- Direct / Walk-in --</option>
                             </select>
                         </div>
@@ -910,6 +938,29 @@
                                 <option value="" data-i18n="opt_any_prop_type">-- Any Property Type --</option>
                             </select>
                         </div>
+                    </div>
+
+                    <!-- Smart Marketing Campaign & Listing Attribution Box (Edit) -->
+                    <div id="edit-lead-marketing-box" style="background: #f5f3ff; border: 1.5px solid #ddd6fe; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                            <strong style="font-size:0.86em; color:#5b21b6;">📣 ربط الطلب بالحملة التسويقية والإعلان</strong>
+                            <span style="font-size:0.76em; color:#6d28d9;">تزامن تلقائي مع العملاء المستقطبين</span>
+                        </div>
+                        <div class="form-row" id="edit-lead-marketing-fields" style="margin-bottom:0;">
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label style="font-size:0.82em;">الحملة التسويقية (Campaign)</label>
+                                <select id="edit-lead-campaign" onchange="onLeadCampaignChange('edit')">
+                                    <option value="">-- بدون حملة محددة --</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label style="font-size:0.82em;">الإعلان المستفسَر عنه (Listing)</label>
+                                <select id="edit-lead-listing" onchange="onLeadListingChange('edit')">
+                                    <option value="">-- بدون إعلان محدد --</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div id="edit-lead-listing-autofill-banner" style="display:none; margin-top:8px; font-size:0.79em; color:#065f46; background:#ecfdf5; border:1px solid #a7f3d0; padding:6px 10px; border-radius:6px; font-weight:600;"></div>
                     </div>
 
                     <!-- Project & Building Assignment (Optional) -->
@@ -953,11 +1004,11 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label data-i18n="lbl_budget_min">Budget Min (SAR)</label>
-                            <input type="number" id="edit-lead-budget-min" placeholder="e.g. 500000" data-i18n-placeholder="placeholder_budget_min" min="0" step="1000">
+                            <input type="number" id="edit-lead-budget-min" placeholder="e.g. 500000" data-i18n-placeholder="placeholder_budget_min" min="0" step="any">
                         </div>
                         <div class="form-group">
                             <label data-i18n="lbl_budget_max">Budget Max (SAR)</label>
-                            <input type="number" id="edit-lead-budget-max" placeholder="e.g. 1500000" data-i18n-placeholder="placeholder_budget_max" min="0" step="1000">
+                            <input type="number" id="edit-lead-budget-max" placeholder="e.g. 1500000" data-i18n-placeholder="placeholder_budget_max" min="0" step="any">
                         </div>
                     </div>
 
@@ -1261,6 +1312,9 @@
         let refUsers = [];
         let refProjects = [];
         let refBuildings = [];
+        let refCampaigns = [];
+        let refListings = [];
+        let addLeadAutoUnitIds = [];
 
         const i18nData = {
             en: {
@@ -1600,13 +1654,15 @@
         async function initReferenceData() {
             if (refDataLoaded) return;
             try {
-                const [cRes, ptRes, lsRes, uRes, prjRes, bldRes] = await Promise.all([
+                const [cRes, ptRes, lsRes, uRes, prjRes, bldRes, campRes, listRes] = await Promise.all([
                     fetch(`${API_BASE}/api/v1/cities`),
                     fetch(`${API_BASE}/api/v1/property-types`),
                     fetch(`${API_BASE}/api/v1/lead-sources`),
                     fetch(`${API_BASE}/api/v1/users`),
                     fetch(`${API_BASE}/api/v1/projects?page_size=100`),
-                    fetch(`${API_BASE}/api/v1/buildings?page_size=100`)
+                    fetch(`${API_BASE}/api/v1/buildings?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/campaigns?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/listings?page_size=100`)
                 ]);
                 if (cRes.ok) refCities = (await cRes.json()).data || [];
                 if (ptRes.ok) refPropertyTypes = (await ptRes.json()).data || [];
@@ -1614,6 +1670,8 @@
                 if (uRes.ok) refUsers = (await uRes.json()).data || [];
                 if (prjRes && prjRes.ok) refProjects = (await prjRes.json()).data || [];
                 if (bldRes && bldRes.ok) refBuildings = (await bldRes.json()).data || [];
+                if (campRes && campRes.ok) refCampaigns = (await campRes.json()).data || [];
+                if (listRes && listRes.ok) refListings = (await listRes.json()).data || [];
 
                 populateReferenceSelects();
                 refDataLoaded = true;
@@ -1716,6 +1774,17 @@
                 editSource.innerHTML = lsOpts;
                 if (cur) editSource.value = cur;
             }
+
+            // Campaigns & Listings attribution dropdowns
+            const campDefault = isAr ? '-- بدون حملة محددة --' : '-- No Campaign Linked --';
+            const campOpts = `<option value="">${campDefault}</option>` +
+                refCampaigns.map(c => `<option value="${c.campaign_id}">📣 ${c.name} (${c.channel || 'MARKETING'} • ${c.status})</option>`).join('');
+            ['lead-campaign', 'edit-lead-campaign'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) { const cur = el.value; el.innerHTML = campOpts; if (cur) el.value = cur; }
+            });
+            populateLeadListingsDropdown('add', '');
+            populateLeadListingsDropdown('edit', '');
 
             // Users & City-dependent filtering
             const leadCityVal = document.getElementById('lead-city')?.value || '';
@@ -1915,6 +1984,151 @@
             }
         }
 
+        function populateLeadListingsDropdown(mode, filterCampaignId) {
+            const isAr = currentLang === 'ar';
+            const prefix = mode === 'edit' ? 'edit-lead-' : 'lead-';
+            const el = document.getElementById(`${prefix}listing`);
+            if (!el) return;
+            const cur = el.value;
+            const def = isAr ? '-- بدون إعلان محدد --' : '-- No Specific Listing --';
+            const listItems = filterCampaignId
+                ? [...refListings.filter(l => l.campaign_id === filterCampaignId), ...refListings.filter(l => l.campaign_id !== filterCampaignId)]
+                : refListings;
+            el.innerHTML = `<option value="">${def}</option>` + listItems.map(l => {
+                const t = isAr ? (l.title_ar || l.title_en || l.listing_id) : (l.title_en || l.title_ar || l.listing_id);
+                const scopeTag = l.units_count > 1 ? `[${l.units_count} وحدات]` : (l.unit_number ? `[${l.unit_number}]` : `[${l.target_scope || 'UNIT'}]`);
+                const campMark = (filterCampaignId && l.campaign_id === filterCampaignId) ? '⭐ ' : '';
+                return `<option value="${l.listing_id}">${campMark}📢 ${l.listing_id}: ${t} ${scopeTag} (${l.status})</option>`;
+            }).join('');
+            if (cur) el.value = cur;
+        }
+
+        function isMarketingLeadSource(sourceId) {
+            if (!sourceId) return false;
+            const ls = refLeadSources.find(s => s.lead_source_id === sourceId);
+            if (!ls) return false;
+            const txt = `${ls.code || ''} ${ls.channel || ''} ${ls.name || ''}`.toUpperCase();
+            return ['CAMPAIGN', 'MARKETING', 'SOCIAL', 'PORTAL', 'WHATSAPP', 'WEB', 'EMAIL'].some(k => txt.includes(k));
+        }
+
+        function toggleLeadMarketingFields(mode, show) {
+            const prefix = mode === 'edit' ? 'edit-lead-' : 'lead-';
+            const fields = document.getElementById(`${prefix}marketing-fields`);
+            const toggleBtn = document.getElementById(`${prefix}marketing-toggle-btn`);
+            if (fields) fields.style.display = show ? 'grid' : 'none';
+            if (toggleBtn) toggleBtn.style.display = show ? 'none' : 'inline-flex';
+        }
+
+        function onLeadSourceChange(mode) {
+            const prefix = mode === 'edit' ? 'edit-lead-' : 'lead-';
+            const srcVal = document.getElementById(`${prefix}source`)?.value || '';
+            const shouldShow = isMarketingLeadSource(srcVal) || !!(document.getElementById(`${prefix}campaign`)?.value) || !!(document.getElementById(`${prefix}listing`)?.value);
+            if (mode === 'add') {
+                toggleLeadMarketingFields('add', shouldShow);
+            }
+        }
+
+        function onLeadCampaignChange(mode) {
+            const prefix = mode === 'edit' ? 'edit-lead-' : 'lead-';
+            const campId = document.getElementById(`${prefix}campaign`)?.value || '';
+            populateLeadListingsDropdown(mode, campId);
+        }
+
+        function onLeadListingChange(mode) {
+            const isAr = currentLang === 'ar';
+            const prefix = mode === 'edit' ? 'edit-lead-' : 'lead-';
+            const listingId = document.getElementById(`${prefix}listing`)?.value || '';
+            const banner = document.getElementById(`${prefix}listing-autofill-banner`);
+            if (!listingId) {
+                if (banner) banner.style.display = 'none';
+                if (mode === 'add') addLeadAutoUnitIds = [];
+                return;
+            }
+            const l = refListings.find(x => x.listing_id === listingId);
+            if (!l) return;
+
+            // 1. Auto-link campaign from listing if not already chosen
+            const campSel = document.getElementById(`${prefix}campaign`);
+            if (l.campaign_id && campSel && !campSel.value) {
+                campSel.value = l.campaign_id;
+            }
+
+            // 2. Inquiry type (RENT vs BUY)
+            const inqSel = document.getElementById(mode === 'edit' ? 'edit-lead-inquiry' : 'lead-inquiry-type');
+            if (inqSel) {
+                if (l.rent_price || l.total_rent_price || l.min_rent_price) inqSel.value = 'RENT';
+                else if (l.asking_price || l.total_asking_price || l.min_asking_price) inqSel.value = 'BUY';
+            }
+
+            // 3. Project, Building & City
+            const prjSel = document.getElementById(`${prefix}project`);
+            const bldSel = document.getElementById(`${prefix}building`);
+            const citySel = document.getElementById(`${prefix}city`);
+            let targetCityId = '';
+            if (l.project_id && prjSel) {
+                prjSel.value = l.project_id;
+                onLeadProjectChange(mode);
+            }
+            if (l.building_id && bldSel) {
+                bldSel.value = l.building_id;
+                onLeadBuildingChange(mode);
+                const bObj = refBuildings.find(b => b.building_id === l.building_id);
+                if (bObj && bObj.city_id) targetCityId = bObj.city_id;
+            }
+            if (!targetCityId && l.project_id) {
+                const pObj = refProjects.find(p => p.project_id === l.project_id);
+                if (pObj && pObj.city_id) targetCityId = pObj.city_id;
+            }
+            if (!targetCityId && (l.city_name_ar || l.city_name_en)) {
+                const cObj = refCities.find(c => (l.city_name_ar && c.name_ar === l.city_name_ar) || (l.city_name_en && c.name_en === l.city_name_en));
+                if (cObj) targetCityId = cObj.city_id;
+            }
+            if (targetCityId && citySel) {
+                citySel.value = targetCityId;
+                if (mode === 'add') onLeadCityChange();
+                else populateEditLeadAgentsForCity(targetCityId, document.getElementById('edit-lead-assigned')?.value || '');
+            }
+
+            // 4. Property Type & Floor & Area & Budget
+            const ptSel = document.getElementById(`${prefix}prop-type`);
+            if (ptSel && l.property_type_ar) {
+                const ptObj = refPropertyTypes.find(pt => pt.name_ar === l.property_type_ar || pt.name_en === l.property_type_en);
+                if (ptObj) { ptSel.value = ptObj.property_type_id; onLeadPropTypeChange(mode); }
+            }
+            const floorInput = document.getElementById(`${prefix}floor-no`);
+            if (floorInput) {
+                const floors = (l.units || []).map(u => u.floor_no).filter(v => v !== null && v !== undefined);
+                const uniqueFloors = [...new Set(floors)];
+                if (uniqueFloors.length === 1) floorInput.value = uniqueFloors[0];
+                else if (l.floor_no !== null && l.floor_no !== undefined) floorInput.value = l.floor_no;
+            }
+            const areaInput = document.getElementById(`${prefix}area-min`);
+            if (areaInput && (l.min_rent_price || l.area_sqm)) {
+                const unitAreas = (l.units || []).map(u => u.area_sqm).filter(Boolean);
+                if (unitAreas.length > 0) areaInput.value = Math.min(...unitAreas);
+                else if (l.area_sqm) areaInput.value = l.area_sqm;
+            }
+            const bMin = document.getElementById(`${prefix}budget-min`);
+            const bMax = document.getElementById(`${prefix}budget-max`);
+            const unitPrice = l.min_rent_price || l.min_asking_price || l.rent_price || l.asking_price;
+            const totalPrice = l.total_rent_price || l.total_asking_price || l.price_override || unitPrice;
+            if (bMin && unitPrice) bMin.value = unitPrice;
+            if (bMax && totalPrice) bMax.value = totalPrice;
+
+            // 5. Units association
+            const autoIds = (l.units && l.units.length > 0) ? l.units.map(u => u.unit_id) : (l.unit_id ? [l.unit_id] : []);
+            if (mode === 'add') {
+                addLeadAutoUnitIds = autoIds;
+            }
+
+            if (banner) {
+                banner.style.display = 'block';
+                banner.textContent = isAr
+                    ? `✨ تمت تعبئة بيانات المشروع والمبنى والطابق والمدينة ونوع العقار والميزانية تلقائياً من الإعلان (${l.listing_id})${autoIds.length ? ` مع ربط ${autoIds.length} وحدة/وحدات مرشحة` : ''} — يمكنك تعديل أي حقل بحرية.`
+                    : `✨ Auto-filled Project, Building, Floor, City, Property Type, and Budget from Listing ${l.listing_id}${autoIds.length ? ` (${autoIds.length} unit(s))` : ''}.`;
+            }
+        }
+
         function onLeadProjectChange(mode) {
             const isAr = currentLang === 'ar';
             const prefix = mode === 'edit' ? 'edit-lead-' : 'lead-';
@@ -1959,11 +2173,52 @@
             }
         }
 
+        let isLeadAgentManualOverride = false;
+
+        function getUserRoleCodes(u) {
+            if (!u) return [];
+            const codes = [];
+            if (Array.isArray(u.role_codes)) codes.push(...u.role_codes);
+            if (Array.isArray(u.roles)) {
+                u.roles.forEach(r => codes.push(typeof r === 'string' ? r : (r.role_code || '')));
+            }
+            if (u.role_code) codes.push(u.role_code);
+            return codes.map(c => String(c || '').toUpperCase()).filter(Boolean);
+        }
+
+        function resolveDefaultLeadAssignee(cityId) {
+            if (!Array.isArray(refUsers) || refUsers.length === 0) return '';
+            if (cityId) {
+                const cityBranchMgr = refUsers.find(u =>
+                    u.city_id === cityId &&
+                    getUserRoleCodes(u).some(rc => rc === 'BRANCH_MANAGER' || rc === 'SALES_MANAGER')
+                );
+                if (cityBranchMgr) return cityBranchMgr.user_id;
+            }
+            const gmExplicit = refUsers.find(u => getUserRoleCodes(u).includes('GENERAL_MANAGER'));
+            if (gmExplicit) return gmExplicit.user_id;
+            const sysAdmin = refUsers.find(u => getUserRoleCodes(u).includes('SYS_ADMIN'));
+            if (sysAdmin) return sysAdmin.user_id;
+            return '';
+        }
+
+        function onLeadAgentManualChange() {
+            const val = document.getElementById('lead-assigned-user')?.value || '';
+            const cityId = document.getElementById('lead-city')?.value || '';
+            const autoDefault = resolveDefaultLeadAssignee(cityId);
+            isLeadAgentManualOverride = Boolean(val && val !== autoDefault);
+        }
+
         function populateLeadAgentsForCity(cityId, selectedAgentId = null) {
             const agentSelect = document.getElementById('lead-assigned-user');
             const hintEl = document.getElementById('lead-assigned-agent-hint');
             if (!agentSelect) return;
             const isAr = currentLang === 'ar';
+
+            const defaultMgrId = resolveDefaultLeadAssignee(cityId);
+            const effectiveSelectedId = (selectedAgentId !== null && selectedAgentId !== undefined && selectedAgentId !== '')
+                ? selectedAgentId
+                : defaultMgrId;
 
             let filteredUsers = [];
             let cityObj = null;
@@ -1976,26 +2231,37 @@
             }
 
             const unassignedLabel = isAr 
-                ? (cityId ? '-- بدون وسيط (توجيه تلقائي لمدير الفرع) --' : '-- غير مسند (توجيه تلقائي لمدير الفرع) --')
-                : '-- Unassigned (Auto-route to Branch Manager) --';
+                ? (cityId ? '-- تلقائي (مدير فرع المدينة المفضلة) --' : '-- تلقائي (المدير العام) --')
+                : (cityId ? '-- Auto Default (City Branch Manager) --' : '-- Auto Default (General Manager) --');
 
             let html = `<option value="">${unassignedLabel}</option>`;
 
             let assignedUserNotInFilter = null;
-            if (selectedAgentId && !filteredUsers.some(u => u.user_id === selectedAgentId)) {
-                assignedUserNotInFilter = refUsers.find(u => u.user_id === selectedAgentId);
+            if (effectiveSelectedId && !filteredUsers.some(u => u.user_id === effectiveSelectedId)) {
+                assignedUserNotInFilter = refUsers.find(u => u.user_id === effectiveSelectedId);
             }
 
             if (assignedUserNotInFilter) {
                 const brText = assignedUserNotInFilter.branch_name ? ` - ${assignedUserNotInFilter.branch_name}` : '';
-                const tag = isAr ? ' (مسند حالياً / فرع آخر)' : ' (Assigned / Other Branch)';
-                html += `<option value="${assignedUserNotInFilter.user_id}">👤 ${assignedUserNotInFilter.full_name} (${assignedUserNotInFilter.employee_no || 'Agent'}${brText}${tag})</option>`;
+                const rCodes = getUserRoleCodes(assignedUserNotInFilter);
+                const isGmUser = rCodes.includes('GENERAL_MANAGER') || rCodes.includes('SYS_ADMIN');
+                const tag = isGmUser
+                    ? (isAr ? ' (المدير العام — افتراضي)' : ' (General Manager — Default)')
+                    : (isAr ? ' (مسند حالياً / فرع آخر)' : ' (Assigned / Other Branch)');
+                html += `<option value="${assignedUserNotInFilter.user_id}">👤 ${assignedUserNotInFilter.full_name} (${assignedUserNotInFilter.employee_no || 'Manager'}${brText}${tag})</option>`;
             }
 
             if (filteredUsers.length > 0) {
                 html += filteredUsers.map(u => {
                     const brText = u.branch_name ? ` - ${u.branch_name}` : '';
-                    return `<option value="${u.user_id}">👤 ${u.full_name} (${u.employee_no || 'Agent'}${brText})</option>`;
+                    const rCodes = getUserRoleCodes(u);
+                    let roleBadge = '';
+                    if (rCodes.includes('GENERAL_MANAGER') || rCodes.includes('SYS_ADMIN')) {
+                        roleBadge = isAr ? ' — المدير العام' : ' — General Manager';
+                    } else if (rCodes.includes('BRANCH_MANAGER') || rCodes.includes('SALES_MANAGER')) {
+                        roleBadge = isAr ? ' — مدير الفرع' : ' — Branch Manager';
+                    }
+                    return `<option value="${u.user_id}">👤 ${u.full_name} (${u.employee_no || 'Agent'}${brText}${roleBadge})</option>`;
                 }).join('');
             } else if (cityId && !assignedUserNotInFilter) {
                 html += `<option value="" disabled>${isAr ? '(لا يوجد وسطاء مسجلين في هذا الفرع)' : '(No agents registered in this branch)'}</option>`;
@@ -2003,30 +2269,27 @@
 
             agentSelect.innerHTML = html;
 
-            if (selectedAgentId && (filteredUsers.some(u => u.user_id === selectedAgentId) || assignedUserNotInFilter)) {
-                agentSelect.value = selectedAgentId;
+            if (effectiveSelectedId && (filteredUsers.some(u => u.user_id === effectiveSelectedId) || assignedUserNotInFilter)) {
+                agentSelect.value = effectiveSelectedId;
             } else {
                 agentSelect.value = '';
             }
 
+            const selectedObj = refUsers.find(u => u.user_id === agentSelect.value);
             if (hintEl) {
-                if (assignedUserNotInFilter && cityObj) {
+                if (cityId && cityObj) {
                     const cityName = isAr ? (cityObj.name_ar || cityObj.name_en) : (cityObj.name_en || cityObj.name_ar);
+                    const mgrLabel = selectedObj ? selectedObj.full_name : '';
                     hintEl.textContent = isAr 
-                        ? `ℹ️ الوسيط المسند حالياً (${assignedUserNotInFilter.full_name}) يتبع (${assignedUserNotInFilter.branch_name || 'فرع آخر'}) بينما المدينة المفضلة هي (${cityName}). تم الاحتفاظ بإسناده بنجاح.`
-                        : `ℹ️ Currently assigned agent (${assignedUserNotInFilter.full_name}) belongs to (${assignedUserNotInFilter.branch_name || 'Other Branch'}) while preferred city is (${cityName}). Assignment preserved.`;
+                        ? `✓ المدينة (${cityName}): التعيين الافتراضي (${mgrLabel || 'مدير الفرع'}) — يمكنك الاختيار من القائمة (${filteredUsers.length} متاح)`
+                        : `✓ City (${cityName}): Default assignee (${mgrLabel || 'Branch Manager'}) — or pick from ${filteredUsers.length} agents`;
                     hintEl.style.color = '#0284c7';
-                } else if (cityId && cityObj) {
-                    const cityName = isAr ? (cityObj.name_ar || cityObj.name_en) : (cityObj.name_en || cityObj.name_ar);
-                    hintEl.textContent = isAr 
-                        ? `✓ تم حصر القائمة على وسطاء (${cityName}): ${filteredUsers.length} وسيط متاح`
-                        : `✓ Filtered to agents in (${cityName}): ${filteredUsers.length} available agents`;
-                    hintEl.style.color = filteredUsers.length > 0 ? '#0284c7' : '#d97706';
                 } else {
+                    const gmLabel = selectedObj ? selectedObj.full_name : (isAr ? 'المدير العام' : 'General Manager');
                     hintEl.textContent = isAr 
-                        ? 'اختر المدينة المفضلة أولاً لعرض وسطاء الفرع المختص فقط'
-                        : 'Select preferred city first to list branch agents only';
-                    hintEl.style.color = 'var(--text-muted)';
+                        ? `✓ لم تُحدد مدينة مفضلة: التعيين الافتراضي للمدير العام (${gmLabel}) — أو اختر الوسيط من القائمة`
+                        : `✓ No preferred city selected: Defaulted to General Manager (${gmLabel}) — or choose from the list`;
+                    hintEl.style.color = '#0284c7';
                 }
             }
         }
@@ -2034,7 +2297,8 @@
         function onLeadCityChange() {
             const cityId = document.getElementById('lead-city')?.value || '';
             const curAgent = document.getElementById('lead-assigned-user')?.value || '';
-            populateLeadAgentsForCity(cityId, curAgent);
+            const targetAgent = isLeadAgentManualOverride ? curAgent : resolveDefaultLeadAssignee(cityId);
+            populateLeadAgentsForCity(cityId, targetAgent);
         }
 
         function populateEditLeadAgentsForCity(cityId, selectedAgentId = null) {
@@ -2317,6 +2581,8 @@
                                     <div class="lead-type-chip" title="${inqLabel} • ${l.lead_source_name || 'Direct'}">
                                         <span>${inqIcon}</span> <span>${inqLabel}</span> <span style="opacity:0.5;">•</span> <span>${l.lead_source_name || 'Direct'}</span>
                                     </div>
+                                    ${l.campaign_name ? `<div style="font-size:0.75em; background:#f5f3ff; color:#5b21b6; border:1px solid #ddd6fe; padding:2px 6px; border-radius:4px; font-weight:700;">📣 ${l.campaign_name}</div>` : ''}
+                                    ${l.listing_id ? `<div style="font-size:0.74em; background:#ecfeff; color:#0e7490; border:1px solid #a5f3fc; padding:2px 6px; border-radius:4px; font-weight:600;">📢 ${l.listing_title_ar || l.listing_id}</div>` : ''}
                                     ${ptHtml}
                                     ${unitsBadgeHtml}
                                 </div>
@@ -2529,8 +2795,14 @@
             clearCustomerSearch();
             deselectCustomer();
             document.getElementById('add-lead-form').reset();
-            const activeUid = localStorage.getItem('recrm_user_id') || '';
-            populateLeadAgentsForCity('', activeUid);
+            addLeadAutoUnitIds = [];
+            toggleLeadMarketingFields('add', false);
+            const ab = document.getElementById('lead-listing-autofill-banner');
+            if (ab) ab.style.display = 'none';
+            populateLeadListingsDropdown('add', '');
+            isLeadAgentManualOverride = false;
+            const defaultGmId = resolveDefaultLeadAssignee('');
+            populateLeadAgentsForCity('', defaultGmId);
             onLeadPropTypeChange('add');
             document.getElementById('add-lead-modal').style.display = 'flex';
         }
@@ -2630,48 +2902,11 @@
             document.getElementById('srch-results').style.display = 'none';
             showToast(`Selected customer: ${displayName}`);
 
-            // Auto-select existing associated agent & city if available
-            const prevLead = cachedLeads.find(l => l.customer_id === cust.customer_id && l.assigned_user_id);
-            if (prevLead) {
-                if (prevLead.preferred_city_id) {
-                    const citySelect = document.getElementById('lead-city');
-                    if (citySelect) citySelect.value = prevLead.preferred_city_id;
-                    populateLeadAgentsForCity(prevLead.preferred_city_id, prevLead.assigned_user_id);
-                } else {
-                    const ag = refUsers.find(u => u.user_id === prevLead.assigned_user_id);
-                    if (ag && ag.city_id) {
-                        const citySelect = document.getElementById('lead-city');
-                        if (citySelect) citySelect.value = ag.city_id;
-                        populateLeadAgentsForCity(ag.city_id, ag.user_id);
-                    } else {
-                        populateLeadAgentsForCity('', prevLead.assigned_user_id);
-                    }
-                }
-                showToast(`Auto-assigned to agent: ${prevLead.assigned_user_name || prevLead.assigned_user_id}`);
-            } else {
-                fetch(`${API_BASE}/api/v1/leads?customer_id=${encodeURIComponent(cust.customer_id)}&page_size=5`)
-                    .then(r => r.json())
-                    .then(res => {
-                        const leads = res.data || [];
-                        const match = leads.find(l => l.assigned_user_id);
-                        if (match) {
-                            if (match.preferred_city_id) {
-                                const citySelect = document.getElementById('lead-city');
-                                if (citySelect) citySelect.value = match.preferred_city_id;
-                                populateLeadAgentsForCity(match.preferred_city_id, match.assigned_user_id);
-                            } else {
-                                const ag = refUsers.find(u => u.user_id === match.assigned_user_id);
-                                if (ag && ag.city_id) {
-                                    const citySelect = document.getElementById('lead-city');
-                                    if (citySelect) citySelect.value = ag.city_id;
-                                    populateLeadAgentsForCity(ag.city_id, ag.user_id);
-                                } else {
-                                    populateLeadAgentsForCity('', match.assigned_user_id);
-                                }
-                            }
-                            showToast(`Auto-assigned to agent: ${match.assigned_user_name || match.assigned_user_id}`);
-                        }
-                    }).catch(() => {});
+            // Preserve default manager rule (city Branch Manager if preferred city is set, else General Manager)
+            // unless user manually picked an agent in this modal session
+            if (!isLeadAgentManualOverride) {
+                const currentCity = document.getElementById('lead-city')?.value || '';
+                populateLeadAgentsForCity(currentCity, resolveDefaultLeadAssignee(currentCity));
             }
         }
 
@@ -2703,18 +2938,32 @@
             const type = document.getElementById('qc-type').value;
             const indRow = document.getElementById('qc-ind-row');
             const compRow = document.getElementById('qc-comp-row');
+            const hintEl = document.getElementById('qc-auth-rep-hint');
+            const lblFn = document.getElementById('lbl-qc-first-name');
+            const lblLn = document.getElementById('lbl-qc-last-name');
             const fn = document.getElementById('qc-first-name');
             const ln = document.getElementById('qc-last-name');
             const cn = document.getElementById('qc-company-name');
+            const isAr = (typeof currentLang !== 'undefined' ? currentLang : 'ar') === 'ar';
 
+            indRow.style.display = 'flex';
             if (type === 'COMPANY') {
-                indRow.style.display = 'none';
                 compRow.style.display = 'block';
+                if (hintEl) {
+                    hintEl.style.display = 'block';
+                    hintEl.textContent = isAr
+                        ? '👤 بيانات الشخص المفوض / الممثل النظامي للشركة (اختياري)'
+                        : '👤 Authorized Representative Details (Optional for Companies)';
+                }
                 fn.required = false; ln.required = false; cn.required = true;
+                if (lblFn) lblFn.textContent = isAr ? 'الاسم الأول للمفوض (اختياري)' : 'Authorized Rep First Name (Optional)';
+                if (lblLn) lblLn.textContent = isAr ? 'اسم العائلة للمفوض (اختياري)' : 'Authorized Rep Last Name (Optional)';
             } else {
-                indRow.style.display = 'flex';
                 compRow.style.display = 'none';
+                if (hintEl) hintEl.style.display = 'none';
                 fn.required = true; ln.required = true; cn.required = false;
+                if (lblFn) lblFn.textContent = isAr ? 'الاسم الأول *' : 'First Name *';
+                if (lblLn) lblLn.textContent = isAr ? 'اسم العائلة *' : 'Last Name *';
             }
         }
 
@@ -2723,8 +2972,8 @@
             const type = document.getElementById('qc-type').value;
             const payload = {
                 customer_type: type,
-                first_name: type === 'INDIVIDUAL' ? document.getElementById('qc-first-name').value.trim() : null,
-                last_name: type === 'INDIVIDUAL' ? document.getElementById('qc-last-name').value.trim() : null,
+                first_name: document.getElementById('qc-first-name').value.trim() || null,
+                last_name: document.getElementById('qc-last-name').value.trim() || null,
                 company_name: type === 'COMPANY' ? document.getElementById('qc-company-name').value.trim() : null,
                 mobile: document.getElementById('qc-mobile').value.trim(),
                 email: document.getElementById('qc-email').value.trim() || null,
@@ -2787,11 +3036,16 @@
             const projVal = document.getElementById('lead-project')?.value || null;
             const bldVal = document.getElementById('lead-building')?.value || null;
 
+            const campVal = document.getElementById('lead-campaign')?.value || null;
+            const listVal = document.getElementById('lead-listing')?.value || null;
+
             const payload = {
                 customer_id: custId,
                 inquiry_type: document.getElementById('lead-inquiry-type').value,
                 priority: document.getElementById('lead-priority').value,
                 lead_source_id: document.getElementById('lead-source').value || null,
+                campaign_id: campVal,
+                listing_id: listVal,
                 assigned_user_id: document.getElementById('lead-assigned-user').value || null,
                 preferred_city_id: document.getElementById('lead-city').value || null,
                 preferred_property_type_id: pType || null,
@@ -2807,6 +3061,10 @@
                 orientation: orientVal,
                 area_min_sqm: parseFloat(document.getElementById('lead-area-min').value) || null
             };
+            if (addLeadAutoUnitIds && addLeadAutoUnitIds.length > 0) {
+                payload.unit_ids = addLeadAutoUnitIds;
+                payload.unit_id = addLeadAutoUnitIds[0];
+            }
 
             try {
                 const res = await fetch(`${API_BASE}/api/v1/leads`, {
@@ -3347,6 +3605,13 @@
             document.getElementById('edit-lead-priority').value = lead.priority || 'MEDIUM';
             document.getElementById('edit-lead-inquiry').value = lead.inquiry_type || 'BUY';
             document.getElementById('edit-lead-source').value = lead.lead_source_id || '';
+            const ecSel = document.getElementById('edit-lead-campaign');
+            if (ecSel) ecSel.value = lead.campaign_id || '';
+            populateLeadListingsDropdown('edit', lead.campaign_id || '');
+            const elSel = document.getElementById('edit-lead-listing');
+            if (elSel) elSel.value = lead.listing_id || '';
+            const eb = document.getElementById('edit-lead-listing-autofill-banner');
+            if (eb) eb.style.display = 'none';
             document.getElementById('edit-lead-city').value = lead.preferred_city_id || '';
             populateEditLeadAgentsForCity(lead.preferred_city_id || '', lead.assigned_user_id || '');
             const editPt = document.getElementById('edit-lead-prop-type');
@@ -3490,6 +3755,8 @@
                 assigned_user_id: document.getElementById('edit-lead-assigned').value || null,
                 unit_id: primaryUnit ? primaryUnit.unit_id : (currentEditingLead?.unit_id || null),
                 lead_source_id: document.getElementById('edit-lead-source').value || null,
+                campaign_id: document.getElementById('edit-lead-campaign')?.value || null,
+                listing_id: document.getElementById('edit-lead-listing')?.value || null,
                 preferred_city_id: document.getElementById('edit-lead-city').value || null,
                 preferred_property_type_id: pType || null,
                 project_id: isLand ? null : projVal,

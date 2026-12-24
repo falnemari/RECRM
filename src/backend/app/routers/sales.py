@@ -29,7 +29,7 @@ OPP_SELECT_QUERY = """
         o.opportunity_id,
         o.lead_id,
         o.customer_id,
-        COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+        CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
         c.mobile AS customer_mobile,
         o.assigned_user_id,
         u.full_name AS assigned_user_name,
@@ -304,6 +304,14 @@ async def update_opportunity(opp_id: str, payload: OpportunityUpdate, conn: asyn
         params.append(new_stage)
         p_idx += 1
 
+    opp_lead_id = None
+    opp_expected = None
+    if payload.stage is not None and payload.stage.upper() in ("WON", "CLOSED_WON"):
+        opp_row = await conn.fetchrow("SELECT lead_id, expected_value FROM opportunities WHERE opportunity_id = $1", opp_id)
+        if opp_row:
+            opp_lead_id = opp_row["lead_id"]
+            opp_expected = payload.expected_value if payload.expected_value is not None else opp_row["expected_value"]
+
     if payload.expected_value is not None:
         updates.append(f"expected_value = ${p_idx}")
         params.append(payload.expected_value)
@@ -327,6 +335,15 @@ async def update_opportunity(opp_id: str, payload: OpportunityUpdate, conn: asyn
         # Reflect opportunity stage back into the linked lead in leads table
         if payload.stage is not None:
             new_stage = payload.stage.upper()
+            if opp_lead_id and new_stage in ("WON", "CLOSED_WON"):
+                await WorkflowEngine.sync_lead_stage_to_marketing(
+                    conn,
+                    lead_id=opp_lead_id,
+                    new_stage="CLOSED_WON",
+                    deal_value=float(opp_expected) if opp_expected is not None else None,
+                    event_type="STATUS_CHANGED",
+                    metadata={"to_status": "CLOSED_WON", "opportunity_id": opp_id},
+                )
             if new_stage == "WON":
                 await conn.execute("""
                     UPDATE leads SET status = 'CONVERTED', updated_at = now()
@@ -457,12 +474,12 @@ async def list_viewings(
             v.unit_id,
             u.unit_number,
             u.owner_customer_id,
-            COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+            CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
             owner_c.mobile AS unit_owner_mobile,
             COALESCE(p.name_ar, p.name_en) AS project_name,
             b.name AS building_name,
             v.customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             v.agent_user_id,
             ag.full_name AS agent_user_name,
             v.scheduled_start,
@@ -541,7 +558,7 @@ async def get_viewing(
             COALESCE(p.name_ar, p.name_en) AS project_name,
             b.name AS building_name,
             v.customer_id,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             v.agent_user_id,
             ag.full_name AS agent_user_name,
             v.scheduled_start,
@@ -613,7 +630,7 @@ RESERVATION_SELECT_QUERY = """
         r.unit_id,
         u.unit_number,
         u.owner_customer_id,
-        COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+        CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
         owner_c.mobile AS unit_owner_mobile,
         r.reservation_number,
         r.reserved_at,
@@ -621,7 +638,7 @@ RESERVATION_SELECT_QUERY = """
         CAST(r.deposit_amount AS FLOAT) AS deposit_amount,
         r.status,
         r.customer_id,
-        COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+        CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
         c.mobile AS customer_mobile,
         c.email AS customer_email,
         c.national_id_hash AS national_id,
@@ -944,9 +961,9 @@ async def list_offers(
             u.unit_number,
             u.status AS unit_status,
             u.owner_customer_id,
-            COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+            CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
             owner_c.mobile AS unit_owner_mobile,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             CAST(o.offer_amount AS FLOAT) AS offer_amount,
             o.submitted_at,
             o.valid_until,
@@ -983,9 +1000,9 @@ async def get_offer(offer_id: str, conn: asyncpg.Connection = Depends(get_db)):
             u.unit_number,
             u.status AS unit_status,
             u.owner_customer_id,
-            COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+            CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
             owner_c.mobile AS unit_owner_mobile,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             CAST(o.offer_amount AS FLOAT) AS offer_amount,
             o.submitted_at,
             o.valid_until,
@@ -1031,7 +1048,7 @@ async def create_offer(
             opp.customer_id,
             u.unit_number,
             u.status AS unit_status,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             CAST(o.offer_amount AS FLOAT) AS offer_amount,
             o.submitted_at,
             o.valid_until,
@@ -1097,7 +1114,7 @@ async def update_offer(offer_id: str, payload: OfferUpdateIn, conn: asyncpg.Conn
             opp.customer_id,
             u.unit_number,
             u.status AS unit_status,
-            COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+            CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
             CAST(o.offer_amount AS FLOAT) AS offer_amount,
             o.submitted_at,
             o.valid_until,
@@ -1127,8 +1144,8 @@ async def list_opportunity_units(opp_id: str, conn: asyncpg.Connection = Depends
             ou.opportunity_id,
             ou.unit_id,
             u.unit_number,
-            u.owner_customer_id,
-            COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+            COALESCE(u.owner_customer_id, b.owner_customer_id, p_direct.developer_customer_id, p_bld.developer_customer_id) AS owner_customer_id,
+            CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
             owner_c.mobile AS unit_owner_mobile,
             ou.is_primary,
             CAST(ou.offered_price AS FLOAT) AS offered_price,
@@ -1139,18 +1156,18 @@ async def list_opportunity_units(opp_id: str, conn: asyncpg.Connection = Depends
             CAST(u.area_sqm AS FLOAT) AS area_sqm,
             pt.name_ar AS property_type_name_ar,
             pt.name_en AS property_type_name_en,
-            COALESCE(p_direct.city_id, p_bld.city_id) AS city_id,
+            COALESCE(u.city_id, b.city_id, p_direct.city_id, p_bld.city_id) AS city_id,
             c.name_ar AS city_name_ar,
             c.name_en AS city_name_en,
             COALESCE(u.listing_purpose, 'ALL') AS listing_purpose
         FROM opportunity_units ou
         JOIN units u ON ou.unit_id = u.unit_id
-        LEFT JOIN customers owner_c ON u.owner_customer_id = owner_c.customer_id
         LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
         LEFT JOIN buildings b ON u.building_id = b.building_id
         LEFT JOIN projects p_bld ON b.project_id = p_bld.project_id
         LEFT JOIN projects p_direct ON u.project_id = p_direct.project_id
-        LEFT JOIN cities c ON COALESCE(p_direct.city_id, p_bld.city_id) = c.city_id
+        LEFT JOIN customers owner_c ON COALESCE(u.owner_customer_id, b.owner_customer_id, p_direct.developer_customer_id, p_bld.developer_customer_id) = owner_c.customer_id
+        LEFT JOIN cities c ON COALESCE(u.city_id, b.city_id, p_direct.city_id, p_bld.city_id) = c.city_id
         WHERE ou.opportunity_id = $1
         ORDER BY ou.is_primary DESC, u.unit_number ASC
     """, opp_id)
@@ -1175,8 +1192,8 @@ async def add_opportunity_unit(opp_id: str, payload: OpportunityUnitCreateIn, co
             ou.opportunity_id,
             ou.unit_id,
             u.unit_number,
-            u.owner_customer_id,
-            COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+            COALESCE(u.owner_customer_id, b.owner_customer_id, p_direct.developer_customer_id, p_bld.developer_customer_id) AS owner_customer_id,
+            CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
             owner_c.mobile AS unit_owner_mobile,
             ou.is_primary,
             CAST(ou.offered_price AS FLOAT) AS offered_price,
@@ -1187,18 +1204,18 @@ async def add_opportunity_unit(opp_id: str, payload: OpportunityUnitCreateIn, co
             CAST(u.area_sqm AS FLOAT) AS area_sqm,
             pt.name_ar AS property_type_name_ar,
             pt.name_en AS property_type_name_en,
-            COALESCE(p_direct.city_id, p_bld.city_id) AS city_id,
+            COALESCE(u.city_id, b.city_id, p_direct.city_id, p_bld.city_id) AS city_id,
             c.name_ar AS city_name_ar,
             c.name_en AS city_name_en,
             COALESCE(u.listing_purpose, 'ALL') AS listing_purpose
         FROM opportunity_units ou
         JOIN units u ON ou.unit_id = u.unit_id
-        LEFT JOIN customers owner_c ON u.owner_customer_id = owner_c.customer_id
         LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
         LEFT JOIN buildings b ON u.building_id = b.building_id
         LEFT JOIN projects p_bld ON b.project_id = p_bld.project_id
         LEFT JOIN projects p_direct ON u.project_id = p_direct.project_id
-        LEFT JOIN cities c ON COALESCE(p_direct.city_id, p_bld.city_id) = c.city_id
+        LEFT JOIN customers owner_c ON COALESCE(u.owner_customer_id, b.owner_customer_id, p_direct.developer_customer_id, p_bld.developer_customer_id) = owner_c.customer_id
+        LEFT JOIN cities c ON COALESCE(u.city_id, b.city_id, p_direct.city_id, p_bld.city_id) = c.city_id
         WHERE ou.opportunity_id = $1 AND ou.unit_id = $2
     """, opp_id, payload.unit_id)
     return ResponseEnvelope(data=OpportunityUnitOut(**dict(row)), meta=BaseMeta())

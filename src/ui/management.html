@@ -665,7 +665,7 @@
                             <th data-i18n="th_start">Start Date</th>
                             <th data-i18n="th_end">End Date</th>
                             <th data-i18n="th_fee">Management Fee</th>
-                            <th data-i18n="th_managed_units">Managed Units</th>
+                            <th data-i18n="th_managed_units">نطاق الأصول المدارة (مشاريع / مباني / وحدات)</th>
                             <th data-i18n="th_status">Status</th>
                             <th data-i18n="th_actions">Actions</th>
                         </tr>
@@ -768,11 +768,11 @@
                 <div class="form-row">
                     <div class="form-group">
                         <label data-i18n="lbl_rent_amount">Rent Amount (SAR) *</label>
-                        <input type="number" id="t-rent" step="100" min="1000" placeholder="e.g. 45000" required>
+                        <input type="number" id="t-rent" step="any" min="1000" placeholder="e.g. 45000" required>
                     </div>
                     <div class="form-group">
                         <label data-i18n="lbl_deposit">Security Deposit (SAR)</label>
-                        <input type="number" id="t-deposit" step="100" min="0" placeholder="e.g. 3000" value="0">
+                        <input type="number" id="t-deposit" step="any" min="0" placeholder="e.g. 3000" value="0">
                     </div>
                 </div>
                 <div class="form-row">
@@ -807,9 +807,29 @@
             </div>
             <form id="ticket-form" onsubmit="handleCreateTicket(event)">
                 <div class="form-group">
+                    <label>نطاق البلاغ العقاري (Asset Scope) *</label>
+                    <select id="mt-scope" onchange="onTicketScopeChange()">
+                        <option value="UNIT">🚪 وحدة / شقة محددة (Unit)</option>
+                        <option value="BUILDING">🏢 مبنى / عمارة ومرافق مشتركة (Building)</option>
+                        <option value="PROJECT">🏗️ مشروع عقاري متكامل (Project)</option>
+                    </select>
+                </div>
+                <div class="form-group" id="mt-unit-group">
                     <label data-i18n="lbl_unit">Select Unit *</label>
-                    <select id="mt-unit" required onchange="onTicketUnitChange()">
+                    <select id="mt-unit" onchange="onTicketUnitChange()">
                         <option value="">Loading units...</option>
+                    </select>
+                </div>
+                <div class="form-group" id="mt-building-group" style="display:none;">
+                    <label>اختر المبنى / العمارة *</label>
+                    <select id="mt-building">
+                        <option value="">Loading buildings...</option>
+                    </select>
+                </div>
+                <div class="form-group" id="mt-project-group" style="display:none;">
+                    <label>اختر المشروع العقاري *</label>
+                    <select id="mt-project">
+                        <option value="">Loading projects...</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -959,7 +979,7 @@
                 <div class="form-row">
                     <div class="form-group">
                         <label data-i18n="lbl_quoted_amount">Quoted Cost (SAR)</label>
-                        <input type="number" id="wo-quote" step="50" min="0" placeholder="e.g. 500" oninput="updateWOVatPreview()">
+                        <input type="number" id="wo-quote" step="any" min="0" placeholder="e.g. 500" oninput="updateWOVatPreview()">
                     </div>
                     <div class="form-group">
                         <label>رقم الفاتورة / المرجع</label>
@@ -1030,7 +1050,7 @@
 
     <!-- 7. Modal: New Management Contract -->
     <div id="modal-pmc" class="modal-overlay">
-        <div class="modal">
+        <div class="modal" style="max-width: 720px; width: 95%;">
             <div class="modal-header">
                 <h3 data-i18n="modal_pmc_title">New Owner Management Contract</h3>
                 <button class="close-btn" onclick="closeModal('modal-pmc')">&times;</button>
@@ -1064,13 +1084,37 @@
                         <label data-i18n="lbl_fee_rate">Management Fee Rate *</label>
                         <input type="number" id="pmc-fee-rate" step="0.5" min="0" value="5.0" required>
                     </div>
+                    <div class="form-group">
+                        <label>دورية الفوترة وكشوف العوائد</label>
+                        <select id="pmc-billing-cycle">
+                            <option value="ANNUAL">سنوي (Annual)</option>
+                            <option value="SEMI_ANNUAL">نصف سنوي (Semi-Annual)</option>
+                            <option value="QUARTERLY">ربع سنوي (Quarterly)</option>
+                            <option value="MONTHLY">شهري (Monthly)</option>
+                        </select>
+                    </div>
                 </div>
+
+                <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:12px; margin-bottom:14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                        <strong style="font-size:0.9em; color:#0f172a;">🏛️ الأصول العقارية المشمولة بالعقد (مشاريع • مباني • وحدات مستقلة)</strong>
+                        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.8em; color:#475569; cursor:pointer; margin:0;">
+                            <input type="checkbox" id="pmc-show-all-assets" onchange="onPMCOwnerChange()">
+                            <span>إظهار كافة أصول النظام (حتى غير المربوطة بهذا المالك)</span>
+                        </label>
+                    </div>
+                    <div id="pmc-owner-assets-box" style="display:grid; gap:10px;">
+                        <div style="color:#64748b; font-size:0.85em;">جاري تحميل ممتلكات العميل...</div>
+                    </div>
+                    <label style="display:inline-flex; align-items:center; gap:8px; margin-top:10px; padding-top:8px; border-top:1px dashed #cbd5e1; font-size:0.84em; color:#166534; font-weight:600; cursor:pointer;">
+                        <input type="checkbox" id="pmc-auto-include" checked>
+                        <span>اعتماد تلقائي للمباني والوحدات المستقبلية المضافة داخل المشاريع أو المباني المختارة</span>
+                    </label>
+                </div>
+
                 <div class="form-group">
-                    <label data-i18n="lbl_managed_units_select">Managed Units (Optional)</label>
-                    <select id="pmc-units" multiple size="4" style="height: auto;">
-                        <option value="">Loading units...</option>
-                    </select>
-                    <small style="color: var(--text-muted); display: block; margin-top: 4px;" data-i18n="lbl_multiselect_hint">Hold Ctrl (Cmd on Mac) to select multiple units</small>
+                    <label>ملاحظات وشروط إضافية للعقد</label>
+                    <input type="text" id="pmc-notes" placeholder="مثال: يشمل الإشراف على الصيانة الوقائية وتحصيل الإيجارات وإصدار فواتير الصيانة">
                 </div>
                 <div class="modal-actions">
                     <button type="button" class="btn btn-outline" onclick="closeModal('modal-pmc')" data-i18n="btn_cancel">Cancel</button>
@@ -1106,7 +1150,7 @@
                 </div>
                 <div class="form-group">
                     <label>خصومات إضافية / Other Deductions (SAR)</label>
-                    <input type="number" id="dist-other-ded" step="50" min="0" value="0" oninput="previewDistributionCalculation()">
+                    <input type="number" id="dist-other-ded" step="any" min="0" value="0" oninput="previewDistributionCalculation()">
                 </div>
 
                 <!-- Live Preview Card -->
@@ -1114,9 +1158,10 @@
                     <h4 style="margin: 0 0 10px 0; font-size: 13px; color: #475569;">📊 المعاينة المحاسبية التلقائية للعائد:</h4>
                     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; font-size: 0.88em;">
                         <div>إجمالي الإيجارات المحصلة: <strong id="prev-gross" style="color: #10b981;">0.00 SAR</strong></div>
-                        <div>أتعاب الإدارة: <strong id="prev-fee" style="color: #ef4444;">0.00 SAR</strong></div>
-                        <div>مصاريف الصيانة المعتمدة: <strong id="prev-maint" style="color: #ef4444;">0.00 SAR</strong></div>
+                        <div>أتعاب الإدارة + الضريبة (15%): <strong id="prev-fee" style="color: #ef4444;">0.00 SAR</strong></div>
+                        <div>مصاريف الصيانة والعجز المرحل: <strong id="prev-maint" style="color: #ef4444;">0.00 SAR</strong></div>
                         <div>صافي العائد للمالك: <strong id="prev-net" style="color: #0f172a; font-size: 1.1em;">0.00 SAR</strong></div>
+                        <div id="prev-deficit-note" style="grid-column: 1/-1; color: #b91c1c; font-weight: 700; display: none;"></div>
                     </div>
                 </div>
 
@@ -1735,7 +1780,7 @@
                 return `
                     <tr id="ticket-row-${t.ticket_id}" style="${rowStyle}">
                         <td><span class="id-badge">${t.ticket_id}</span>${matchBadge}</td>
-                        <td>${t.unit_number ? 'Unit ' + t.unit_number : 'N/A'}</td>
+                        <td>${t.unit_number ? ('Unit ' + t.unit_number + (t.building_name ? ' • ' + t.building_name : '')) : (t.building_name ? ('🏢 مبنى: ' + t.building_name) : (t.project_name ? ('🏗️ مشروع: ' + t.project_name) : 'N/A'))}</td>
                         <td>${t.reported_by_name || 'Tenant'}</td>
                         <td><strong>${t.category || 'GENERAL'}</strong></td>
                         <td><span class="badge ${pCls}">${t.priority}</span></td>
@@ -2050,32 +2095,79 @@
                 tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 24px;">No owner management contracts found.</td></tr>';
                 return;
             }
-            tbody.innerHTML = items.map(m => `
+            tbody.innerHTML = items.map(m => {
+                const pCnt = m.managed_projects_count || 0;
+                const bCnt = m.managed_buildings_count || 0;
+                const uCnt = m.managed_units_count || 0;
+                const scopeParts = [];
+                if (pCnt > 0) scopeParts.push(`🏗️ ${pCnt} مشاريع`);
+                if (bCnt > 0) scopeParts.push(`🏢 ${bCnt} مباني`);
+                if (uCnt > 0 || scopeParts.length === 0) scopeParts.push(`🚪 ${uCnt} وحدات`);
+                const autoLbl = m.auto_include_future_units !== false ? '♻️ ضم تلقائي' : '';
+                return `
                 <tr>
-                    <td><strong>${m.contract_number}</strong></td>
+                    <td><strong>${m.contract_number}</strong>${m.management_scope ? `<div style="font-size:0.75em; color:#64748b;">${m.management_scope}</div>` : ''}</td>
                     <td><strong>${m.owner_name}</strong></td>
                     <td>${m.start_date}</td>
                     <td>${m.end_date || 'Open-ended'}</td>
-                    <td>${m.fee_rate}${m.fee_type === 'FIXED' ? ' SAR' : '%'} (${m.fee_type})</td>
-                    <td><span class="badge badge-partial">${m.managed_units_count} units</span></td>
+                    <td>${m.fee_rate}${m.fee_type === 'FIXED' ? ' SAR' : '%'} (${m.fee_type})<div style="font-size:0.75em; color:#64748b;">${m.billing_cycle || 'ANNUAL'}</div></td>
+                    <td><span class="badge badge-partial">${scopeParts.join(' • ')}</span>${autoLbl ? `<div style="font-size:0.72em; color:#15803d; margin-top:3px;">${autoLbl}</div>` : ''}</td>
                     <td><span class="badge badge-active">${m.status}</span></td>
                     <td>
-                        <button type="button" class="btn btn-outline btn-sm" onclick="openManagePMCModal('${m.management_contract_id}')">🏢 Units / Edit</button>
+                        <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline btn-sm" onclick="openManagePMCModal('${m.management_contract_id}')">🏢 الأصول / تعديل</button>
+                            <button type="button" class="btn btn-outline btn-sm" style="border-color:#1d4ed8; color:#1d4ed8;" onclick="generatePMCContractDoc('${m.management_contract_id}', '${m.customer_id || ''}')">📄 ${currentLang === 'ar' ? 'طباعة العقد' : 'Print Contract'}</button>
+                        </div>
                     </td>
-                </tr>
+                </tr>`;
+            }).join('');
+        }
+
+        async function generatePMCContractDoc(mcId, ownerCustomerId = '') {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/documents/generate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        document_type_code: 'MANAGEMENT_CONTRACT',
+                        customer_id: ownerCustomerId || null,
+                        custom_payload: { management_contract_id: mcId }
+                    })
+                });
+                if (!res.ok) throw new Error('تعذر إصدار عقد إدارة الأملاك');
+                const json = await res.json();
+                if (json && json.data && json.data.document_id) {
+                    window.open(`${API_BASE}/api/v1/documents/${json.data.document_id}/html`, '_blank');
+                }
+            } catch (e) {
+                alert(e.message);
+            }
+        }
+
+        function _renderPMCLinkedRows(items, labelFn, unlinkFnName, mcId, idField, emptyText) {
+            if (!items || items.length === 0) {
+                return `<div style="color:#94a3b8; padding:6px 8px; font-size:0.85em;">${emptyText}</div>`;
+            }
+            return items.map(item => `
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:5px; background:#fff; font-size:0.88em;">
+                    <span>${labelFn(item)}</span>
+                    <button type="button" class="btn btn-sm" style="background:#fee2e2; color:#991b1b;" onclick="${unlinkFnName}('${mcId}', '${item[idField]}')">✕ إزالة</button>
+                </div>
             `).join('');
         }
 
         async function openManagePMCModal(mcId) {
             try {
-                const [detRes, uRes, bRes] = await Promise.all([
+                const [detRes, pRes, bRes, uRes] = await Promise.all([
                     fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}`),
-                    fetch(`${API_BASE}/api/v1/units?page_size=100`),
-                    fetch(`${API_BASE}/api/v1/buildings?page_size=100`)
+                    fetch(`${API_BASE}/api/v1/projects?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/buildings?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/units?page_size=100`)
                 ]);
                 const mc = (await detRes.json()).data;
-                const allUnits = (await uRes.json()).data || [];
+                const allProjects = (await pRes.json()).data || [];
                 const allBuildings = (await bRes.json()).data || [];
+                const allUnits = (await uRes.json()).data || [];
 
                 let modal = document.getElementById('modal-pmc-manage');
                 if (!modal) {
@@ -2084,34 +2176,53 @@
                     modal.className = 'modal-overlay';
                     document.body.appendChild(modal);
                 }
-                const linkedHtml = (mc.managed_units || []).map(u => `
-                    <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:6px; background:#fff;">
-                        <span><strong>Unit ${u.unit_number}</strong> ${u.building_name ? '• ' + u.building_name : ''} (${u.status})</span>
-                        <button type="button" class="btn btn-sm" style="background:#fee2e2; color:#991b1b;" onclick="unlinkPMCUnit('${mcId}', '${u.unit_id}')">✕ Unlink</button>
-                    </div>
-                `).join('') || '<div style="color:#94a3b8; padding:8px;">No units currently linked.</div>';
+
+                const linkedProjectsHtml = _renderPMCLinkedRows(
+                    mc.managed_projects || [],
+                    p => `🏗️ <strong>${p.name_ar || p.name_en || p.project_id}</strong> (${p.buildings_count || 0} مباني • ${p.units_count || 0} وحدات)`,
+                    'unlinkPMCProject', mcId, 'project_id', 'لا توجد مشاريع مرتبطة مباشرة.'
+                );
+                const linkedBuildingsHtml = _renderPMCLinkedRows(
+                    mc.managed_buildings || [],
+                    b => `🏢 <strong>${b.name || b.building_code || b.building_id}</strong> (${b.floors_count || 0} أدوار • ${b.units_count || 0} وحدات)`,
+                    'unlinkPMCBuilding', mcId, 'building_id', 'لا توجد مباني مرتبطة مباشرة.'
+                );
+                const linkedUnitsHtml = _renderPMCLinkedRows(
+                    mc.managed_units || [],
+                    u => `🚪 <strong>وحدة ${u.unit_number || u.unit_id}</strong> ${u.building_name ? '• ' + u.building_name : ''} (${u.status})`,
+                    'unlinkPMCUnit', mcId, 'unit_id', 'لا توجد وحدات مرتبطة حتى الآن.'
+                );
 
                 modal.innerHTML = `
-                    <div class="modal" style="max-width:720px; width:95%;">
+                    <div class="modal" style="max-width:820px; width:96%; max-height:90vh; overflow-y:auto;">
                         <div class="modal-header">
-                            <h3>🏛️ Manage Portfolio: ${mc.contract_number} (${mc.owner_name || ''})</h3>
+                            <h3>🏛️ إدارة محفظة الأصول: ${mc.contract_number} (${mc.owner_name || ''})</h3>
                             <button class="close-btn" onclick="closeModal('modal-pmc-manage')">&times;</button>
                         </div>
                         <div style="padding:14px;">
-                            <div class="form-row" style="margin-bottom:12px;">
+                            <div class="form-row" style="margin-bottom:10px;">
                                 <div class="form-group">
-                                    <label>Fee Type</label>
+                                    <label>نوع الأتعاب</label>
                                     <select id="pmcm-fee-type">
-                                        <option value="PERCENT" ${mc.fee_type === 'PERCENT' ? 'selected' : ''}>PERCENT (%)</option>
-                                        <option value="FIXED" ${mc.fee_type === 'FIXED' ? 'selected' : ''}>FIXED Annual (SAR)</option>
+                                        <option value="PERCENT" ${mc.fee_type === 'PERCENT' ? 'selected' : ''}>نسبة من الإيجارات (%)</option>
+                                        <option value="FIXED" ${mc.fee_type === 'FIXED' ? 'selected' : ''}>مبلغ سنوي مقطوع (SAR)</option>
                                     </select>
                                 </div>
                                 <div class="form-group">
-                                    <label>Fee Rate / Annual Amount</label>
+                                    <label>قيمة / نسبة الأتعاب</label>
                                     <input type="number" step="any" id="pmcm-fee-rate" value="${mc.fee_rate || 0}">
                                 </div>
                                 <div class="form-group">
-                                    <label>Status</label>
+                                    <label>دورية الفوترة</label>
+                                    <select id="pmcm-billing-cycle">
+                                        <option value="ANNUAL" ${mc.billing_cycle === 'ANNUAL' ? 'selected' : ''}>سنوي</option>
+                                        <option value="SEMI_ANNUAL" ${mc.billing_cycle === 'SEMI_ANNUAL' ? 'selected' : ''}>نصف سنوي</option>
+                                        <option value="QUARTERLY" ${mc.billing_cycle === 'QUARTERLY' ? 'selected' : ''}>ربع سنوي</option>
+                                        <option value="MONTHLY" ${mc.billing_cycle === 'MONTHLY' ? 'selected' : ''}>شهري</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>حالة العقد</label>
                                     <select id="pmcm-status">
                                         <option value="ACTIVE" ${mc.status === 'ACTIVE' ? 'selected' : ''}>ACTIVE</option>
                                         <option value="EXPIRED" ${mc.status === 'EXPIRED' ? 'selected' : ''}>EXPIRED</option>
@@ -2119,30 +2230,46 @@
                                     </select>
                                 </div>
                             </div>
-                            <button type="button" class="btn btn-sm" onclick="savePMCHeader('${mcId}')">💾 Save Terms</button>
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                                <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.86em; color:#166534; font-weight:600; cursor:pointer; margin:0;">
+                                    <input type="checkbox" id="pmcm-auto-include" ${mc.auto_include_future_units !== false ? 'checked' : ''}>
+                                    <span>اعتماد المباني والوحدات المستقبلية تلقائياً ضمن هذا العقد</span>
+                                </label>
+                                <button type="button" class="btn btn-sm" onclick="savePMCHeader('${mcId}')">💾 حفظ الشروط</button>
+                            </div>
 
-                            <hr style="margin:14px 0; border:none; border-top:1px solid #e2e8f0;">
-                            <h4 style="margin:0 0 8px 0;">Linked Managed Units (${(mc.managed_units || []).length})</h4>
-                            <div style="max-height:180px; overflow-y:auto; margin-bottom:12px;">${linkedHtml}</div>
-
-                            <div class="form-row">
-                                <div class="form-group" style="flex:1;">
-                                    <label>+ Link Individual Unit</label>
-                                    <div style="display:flex; gap:6px;">
-                                        <select id="pmcm-add-unit" style="flex:1;">
-                                            ${allUnits.map(u => `<option value="${u.unit_id}">Unit ${u.unit_number} (${u.status})</option>`).join('')}
+                            <hr style="margin:12px 0; border:none; border-top:1px solid #e2e8f0;">
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px; margin-bottom:12px;">
+                                <div style="background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #e2e8f0;">
+                                    <h4 style="margin:0 0 8px 0; font-size:0.92em;">🏗️ المشاريع (${(mc.managed_projects || []).length})</h4>
+                                    <div style="max-height:130px; overflow-y:auto; margin-bottom:8px;">${linkedProjectsHtml}</div>
+                                    <div style="display:flex; gap:5px;">
+                                        <select id="pmcm-add-project" style="flex:1; font-size:0.85em;">
+                                            ${allProjects.map(p => `<option value="${p.project_id}">${p.name_ar || p.name_en} (${p.buildings_count || 0} مباني)</option>`).join('')}
                                         </select>
-                                        <button type="button" class="btn btn-sm" onclick="linkPMCUnit('${mcId}')">+ Link</button>
+                                        <button type="button" class="btn btn-sm" onclick="linkPMCProject('${mcId}')">+ ضم</button>
                                     </div>
                                 </div>
-                                <div class="form-group" style="flex:1;">
-                                    <label>+ Link Entire Building (All Floors/Apartments)</label>
-                                    <div style="display:flex; gap:6px;">
-                                        <select id="pmcm-add-building" style="flex:1;">
-                                            ${allBuildings.map(b => `<option value="${b.building_id}">${b.name}</option>`).join('')}
+                                <div style="background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #e2e8f0;">
+                                    <h4 style="margin:0 0 8px 0; font-size:0.92em;">🏢 المباني والعمائر (${(mc.managed_buildings || []).length})</h4>
+                                    <div style="max-height:130px; overflow-y:auto; margin-bottom:8px;">${linkedBuildingsHtml}</div>
+                                    <div style="display:flex; gap:5px;">
+                                        <select id="pmcm-add-building" style="flex:1; font-size:0.85em;">
+                                            ${allBuildings.map(b => `<option value="${b.building_id}">${b.building_name || b.name || b.building_code} (${b.units_count || 0} وحدات)</option>`).join('')}
                                         </select>
-                                        <button type="button" class="btn btn-outline btn-sm" onclick="linkPMCBuilding('${mcId}')">🏢 Link All</button>
+                                        <button type="button" class="btn btn-sm" onclick="linkPMCBuilding('${mcId}')">+ ضم</button>
                                     </div>
+                                </div>
+                            </div>
+
+                            <div style="background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #e2e8f0;">
+                                <h4 style="margin:0 0 8px 0; font-size:0.92em;">🚪 الوحدات والشقق الفعالة في العقد (${(mc.managed_units || []).length})</h4>
+                                <div style="max-height:160px; overflow-y:auto; margin-bottom:8px;">${linkedUnitsHtml}</div>
+                                <div style="display:flex; gap:6px;">
+                                    <select id="pmcm-add-unit" style="flex:1;">
+                                        ${allUnits.map(u => `<option value="${u.unit_id}">Unit ${u.unit_number} ${u.building_name ? '• ' + u.building_name : ''} (${u.status})</option>`).join('')}
+                                    </select>
+                                    <button type="button" class="btn btn-sm" onclick="linkPMCUnit('${mcId}')">+ ربط وحدة مستقلة</button>
                                 </div>
                             </div>
                         </div>
@@ -2158,6 +2285,8 @@
             const payload = {
                 fee_type: document.getElementById('pmcm-fee-type').value,
                 fee_rate: parseFloat(document.getElementById('pmcm-fee-rate').value || 0),
+                billing_cycle: document.getElementById('pmcm-billing-cycle')?.value || 'ANNUAL',
+                auto_include_future_units: document.getElementById('pmcm-auto-include') ? document.getElementById('pmcm-auto-include').checked : true,
                 status: document.getElementById('pmcm-status').value
             };
             const res = await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}`, {
@@ -2168,8 +2297,24 @@
             if (res.ok) {
                 loadPMContracts();
                 loadSummary();
-                alert('Management contract updated!');
+                alert('تم تحديث شروط عقد إدارة الأملاك!');
             }
+        }
+
+        async function linkPMCProject(mcId) {
+            const pid = document.getElementById('pmcm-add-project').value;
+            if (!pid) return;
+            await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}/projects/${encodeURIComponent(pid)}`, { method: 'POST' });
+            await openManagePMCModal(mcId);
+            loadPMContracts();
+            loadSummary();
+        }
+
+        async function unlinkPMCProject(mcId, pid) {
+            await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}/projects/${encodeURIComponent(pid)}`, { method: 'DELETE' });
+            await openManagePMCModal(mcId);
+            loadPMContracts();
+            loadSummary();
         }
 
         async function linkPMCUnit(mcId) {
@@ -2184,7 +2329,14 @@
         async function linkPMCBuilding(mcId) {
             const bid = document.getElementById('pmcm-add-building').value;
             if (!bid) return;
-            await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}/buildings/${encodeURIComponent(bid)}/units`, { method: 'POST' });
+            await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}/buildings/${encodeURIComponent(bid)}`, { method: 'POST' });
+            await openManagePMCModal(mcId);
+            loadPMContracts();
+            loadSummary();
+        }
+
+        async function unlinkPMCBuilding(mcId, bid) {
+            await fetch(`${API_BASE}/api/v1/management-contracts/${encodeURIComponent(mcId)}/buildings/${encodeURIComponent(bid)}`, { method: 'DELETE' });
             await openManagePMCModal(mcId);
             loadPMContracts();
             loadSummary();
@@ -2211,6 +2363,8 @@
         let cachedTicketUnits = [];
         let cachedTicketCustomers = [];
         let cachedPMCUnits = [];
+        let cachedPMCBuildings = [];
+        let cachedPMCProjects = [];
 
         function onTenancyUnitChange() {
             const unitId = document.getElementById('t-unit').value;
@@ -2240,17 +2394,77 @@
             }
         }
 
-        function onPMCOwnerChange() {
-            const ownerId = document.getElementById('pmc-owner').value;
-            const uSelect = document.getElementById('pmc-units');
-            if (!uSelect) return;
-            const filtered = ownerId
-                ? cachedPMCUnits.filter(u => u.owner_customer_id === ownerId)
-                : cachedPMCUnits;
-            const unitsToShow = (filtered.length > 0) ? filtered : cachedPMCUnits;
-            uSelect.innerHTML = unitsToShow.map(u => 
-                `<option value="${u.unit_id}" ${filtered.length > 0 && ownerId && u.owner_customer_id === ownerId ? 'selected' : ''}>Unit ${u.unit_number || u.unit_id} - ${u.project_name_en || u.property_name || 'Property'} (${u.status})</option>`
-            ).join('') || '<option value="">No units found</option>';
+        function resolveMgmtCustomerLabel(c) {
+            if (!c) return '--';
+            const isComp = (c.customer_type || '').toUpperCase() === 'COMPANY';
+            const rawPerson = `${c.first_name || ''} ${c.last_name || ''}`.trim();
+            const person = rawPerson.toLowerCase() === 'new customer' ? '' : rawPerson;
+            const rep = c.authorized_person_name || (isComp ? person : '');
+            if (isComp && c.company_name) {
+                return rep ? `${c.company_name} (المفوض: ${rep})` : c.company_name;
+            }
+            return person || c.company_name || c.full_name || c.customer_id;
+        }
+
+        function _renderPMCChecklistGroup(title, checkboxName, items, idKey, labelFn, emptyMsg) {
+            const rows = (items && items.length > 0)
+                ? items.map(item => `
+                    <label style="display:flex; align-items:center; gap:8px; padding:5px 8px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; font-size:0.84em; cursor:pointer; margin:0;">
+                        <input type="checkbox" name="${checkboxName}" value="${item[idKey]}">
+                        <span>${labelFn(item)}</span>
+                    </label>
+                `).join('')
+                : `<div style="color:#94a3b8; font-size:0.82em; padding:4px 2px;">${emptyMsg}</div>`;
+            return `
+                <div>
+                    <div style="font-size:0.82em; font-weight:700; color:#334155; margin-bottom:4px;">${title} (${items ? items.length : 0})</div>
+                    <div style="max-height:110px; overflow-y:auto; display:grid; gap:4px;">${rows}</div>
+                </div>
+            `;
+        }
+
+        async function onPMCOwnerChange() {
+            const ownerId = document.getElementById('pmc-owner')?.value || '';
+            const box = document.getElementById('pmc-owner-assets-box');
+            if (!box) return;
+            const showAll = Boolean(document.getElementById('pmc-show-all-assets')?.checked);
+
+            let projects = cachedPMCProjects;
+            let buildings = cachedPMCBuildings;
+            let units = cachedPMCUnits;
+
+            if (ownerId && !showAll) {
+                try {
+                    const res = await fetch(`${API_BASE}/api/v1/management/owner-assets/${encodeURIComponent(ownerId)}`);
+                    if (res.ok) {
+                        const json = await res.json();
+                        const d = json.data || {};
+                        projects = d.projects || [];
+                        buildings = d.buildings || [];
+                        units = d.units || [];
+                    }
+                } catch (e) {
+                    console.warn('Owner assets fetch fallback', e);
+                }
+            }
+
+            box.innerHTML = [
+                _renderPMCChecklistGroup(
+                    '🏗️ المشاريع العقارية', 'pmc_project_id', projects, 'project_id',
+                    p => `<strong>${p.name_ar || p.name_en || p.project_id}</strong> (${p.buildings_count || 0} مباني • ${p.units_count || 0} وحدات)`,
+                    'لا توجد مشاريع مسجلة لهذا المالك'
+                ),
+                _renderPMCChecklistGroup(
+                    '🏢 المباني والعمائر (حتى لو لم تُضف وحداتها بعد)', 'pmc_building_id', buildings, 'building_id',
+                    b => `<strong>${b.building_name || b.name || b.building_code}</strong> • <code>${b.building_code || b.building_id}</code> (${b.floors_count || 0} أدوار • ${b.units_count || 0} وحدات مسجلة)`,
+                    'لا توجد مباني مسجلة لهذا المالك'
+                ),
+                _renderPMCChecklistGroup(
+                    '🚪 الوحدات العقارية المستقلة / المحددة', 'pmc_unit_id', units, 'unit_id',
+                    u => `<strong>وحدة ${u.unit_number || u.unit_id}</strong> — ${[u.project_name_ar || u.project_name_en, u.building_name || u.building_code].filter(Boolean).join(' • ') || u.district_name || u.city_name_ar || 'مستقلة'} (${u.status})`,
+                    'لا توجد وحدات مسجلة لهذا المالك'
+                )
+            ].join('');
         }
 
         function openModal(id) { document.getElementById(id).style.display = 'flex'; }
@@ -2276,7 +2490,7 @@
                 const cJson = await cRes.json();
                 const cSelect = document.getElementById('t-tenant');
                 cSelect.innerHTML = (cJson.data || []).map(c => {
-                    const name = (c.first_name + ' ' + (c.last_name || '')).trim() || c.company_name;
+                    const name = resolveMgmtCustomerLabel(c);
                     return `<option value="${c.customer_id}">${name} (${c.mobile || 'No phone'})</option>`;
                 }).join('') || '<option value="">No customers found</option>';
 
@@ -2347,26 +2561,50 @@
             }
         }
 
+        function onTicketScopeChange() {
+            const scope = document.getElementById('mt-scope')?.value || 'UNIT';
+            const uGrp = document.getElementById('mt-unit-group');
+            const bGrp = document.getElementById('mt-building-group');
+            const pGrp = document.getElementById('mt-project-group');
+            if (uGrp) uGrp.style.display = (scope === 'UNIT') ? 'block' : 'none';
+            if (bGrp) bGrp.style.display = (scope === 'BUILDING') ? 'block' : 'none';
+            if (pGrp) pGrp.style.display = (scope === 'PROJECT') ? 'block' : 'none';
+        }
+
         async function openNewTicketModal() {
             try {
-                // Load units
-                const uRes = await fetch(`${API_BASE}/api/v1/units?page_size=100`);
-                const uJson = await uRes.json();
-                cachedTicketUnits = uJson.data || [];
-                document.getElementById('mt-unit').innerHTML = cachedTicketUnits.map(u => 
+                const [uRes, bRes, pRes, cRes] = await Promise.all([
+                    fetch(`${API_BASE}/api/v1/units?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/buildings?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/projects?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/customers?page_size=100`)
+                ]);
+                cachedTicketUnits = (await uRes.json()).data || [];
+                const allBlds = (await bRes.json()).data || [];
+                const allPrjs = (await pRes.json()).data || [];
+                cachedTicketCustomers = (await cRes.json()).data || [];
+
+                document.getElementById('mt-unit').innerHTML = cachedTicketUnits.map(u =>
                     `<option value="${u.unit_id}">Unit ${u.unit_number} (${u.status})</option>`
                 ).join('');
-
-                // Load customers
-                const cRes = await fetch(`${API_BASE}/api/v1/customers?page_size=100`);
-                const cJson = await cRes.json();
-                cachedTicketCustomers = cJson.data || [];
-                document.getElementById('mt-customer').innerHTML = '<option value="">No specific reporter</option>' + 
+                if (document.getElementById('mt-building')) {
+                    document.getElementById('mt-building').innerHTML = allBlds.map(b =>
+                        `<option value="${b.building_id}">${b.building_name || b.name || b.building_code} (${b.building_id})</option>`
+                    ).join('');
+                }
+                if (document.getElementById('mt-project')) {
+                    document.getElementById('mt-project').innerHTML = allPrjs.map(p =>
+                        `<option value="${p.project_id}">${p.name_ar || p.name_en} (${p.project_id})</option>`
+                    ).join('');
+                }
+                document.getElementById('mt-customer').innerHTML = '<option value="">No specific reporter</option>' +
                     cachedTicketCustomers.map(c => {
-                        const name = (c.first_name + ' ' + (c.last_name || '')).trim() || c.company_name;
+                        const name = resolveMgmtCustomerLabel(c);
                         return `<option value="${c.customer_id}">${name}</option>`;
                     }).join('');
 
+                if (document.getElementById('mt-scope')) document.getElementById('mt-scope').value = 'UNIT';
+                onTicketScopeChange();
                 onTicketUnitChange();
                 openModal('modal-ticket');
             } catch (err) {
@@ -2376,9 +2614,12 @@
 
         async function handleCreateTicket(e) {
             e.preventDefault();
+            const scope = document.getElementById('mt-scope')?.value || 'UNIT';
             const custId = document.getElementById('mt-customer').value;
             const payload = {
-                unit_id: document.getElementById('mt-unit').value,
+                unit_id: scope === 'UNIT' ? (document.getElementById('mt-unit').value || null) : null,
+                building_id: scope === 'BUILDING' ? (document.getElementById('mt-building')?.value || null) : null,
+                project_id: scope === 'PROJECT' ? (document.getElementById('mt-project')?.value || null) : null,
                 reported_by_customer_id: custId || null,
                 category: document.getElementById('mt-category').value,
                 priority: document.getElementById('mt-priority').value,
@@ -2391,11 +2632,14 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
                 });
-                if (!res.ok) throw new Error('Ticket creation failed');
+                if (!res.ok) {
+                    const errJson = await res.json().catch(() => ({}));
+                    throw new Error(errJson.detail || 'Ticket creation failed');
+                }
                 closeModal('modal-ticket');
                 loadTickets();
                 loadSummary();
-                alert("Maintenance ticket registered successfully!");
+                alert("تم تسجيل بلاغ الصيانة بنجاح!");
             } catch (err) {
                 alert("Failed: " + err.message);
             }
@@ -2629,19 +2873,25 @@
 
         async function openNewPMCModal() {
             try {
-                // Fetch property owners (customers)
-                const cRes = await fetch(`${API_BASE}/api/v1/customers?page_size=100`);
+                const [cRes, pRes, bRes, uRes] = await Promise.all([
+                    fetch(`${API_BASE}/api/v1/customers?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/projects?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/buildings?page_size=100`),
+                    fetch(`${API_BASE}/api/v1/units?page_size=100`)
+                ]);
                 const cJson = await cRes.json();
                 document.getElementById('pmc-owner').innerHTML = (cJson.data || []).map(c => {
-                    const name = ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || c.company_name || c.customer_id;
+                    const name = resolveMgmtCustomerLabel(c);
                     return `<option value="${c.customer_id}">${name} (${c.mobile || 'No phone'})</option>`;
                 }).join('') || '<option value="">No customers found</option>';
 
-                // Fetch units for management linkage
-                const uRes = await fetch(`${API_BASE}/api/v1/units?page_size=100`);
-                const uJson = await uRes.json();
-                cachedPMCUnits = uJson.data || [];
-                onPMCOwnerChange();
+                cachedPMCProjects = (await pRes.json()).data || [];
+                cachedPMCBuildings = (await bRes.json()).data || [];
+                cachedPMCUnits = (await uRes.json()).data || [];
+                if (document.getElementById('pmc-show-all-assets')) document.getElementById('pmc-show-all-assets').checked = false;
+                if (document.getElementById('pmc-auto-include')) document.getElementById('pmc-auto-include').checked = true;
+                if (document.getElementById('pmc-notes')) document.getElementById('pmc-notes').value = '';
+                await onPMCOwnerChange();
 
                 const today = new Date().toISOString().split('T')[0];
                 const twoYears = new Date(new Date().setFullYear(new Date().getFullYear() + 2)).toISOString().split('T')[0];
@@ -2649,16 +2899,16 @@
                 document.getElementById('pmc-end').value = twoYears;
                 openModal('modal-pmc');
             } catch (err) {
-                alert("Failed to load owners or units: " + err.message);
+                alert("Failed to load owners or assets: " + err.message);
             }
         }
 
         async function handleCreatePMC(e) {
             e.preventDefault();
-            const uSelect = document.getElementById('pmc-units');
-            const selectedUnitIds = uSelect 
-                ? Array.from(uSelect.selectedOptions).map(opt => opt.value).filter(Boolean)
-                : [];
+            const checkedIds = name => Array.from(document.querySelectorAll(`input[name="${name}"]:checked`)).map(el => el.value).filter(Boolean);
+            const selectedProjectIds = checkedIds('pmc_project_id');
+            const selectedBuildingIds = checkedIds('pmc_building_id');
+            const selectedUnitIds = checkedIds('pmc_unit_id');
 
             const payload = {
                 customer_id: document.getElementById('pmc-owner').value,
@@ -2666,6 +2916,11 @@
                 end_date: document.getElementById('pmc-end').value || null,
                 fee_type: document.getElementById('pmc-fee-type').value,
                 fee_rate: parseFloat(document.getElementById('pmc-fee-rate').value || 5.0),
+                billing_cycle: document.getElementById('pmc-billing-cycle')?.value || 'ANNUAL',
+                auto_include_future_units: document.getElementById('pmc-auto-include') ? document.getElementById('pmc-auto-include').checked : true,
+                notes: document.getElementById('pmc-notes')?.value?.trim() || null,
+                project_ids: selectedProjectIds,
+                building_ids: selectedBuildingIds,
                 unit_ids: selectedUnitIds,
                 status: 'ACTIVE'
             };
@@ -2759,9 +3014,9 @@
                         <td><strong>${d.owner_name}</strong><br><small style="color: var(--text-muted);">${d.owner_mobile || ''}</small></td>
                         <td><small>${d.period_start} إلى ${d.period_end}</small></td>
                         <td style="color: #166534; font-weight: bold;">${Number(d.gross_rent_collected).toLocaleString()} SAR</td>
-                        <td style="color: #1e40af;">-${Number(d.management_fee_amount).toLocaleString()} SAR (${d.management_fee_rate}%)</td>
-                        <td style="color: #991b1b;">-${Number(d.maintenance_expenses_deducted).toLocaleString()} SAR</td>
-                        <td style="font-weight: bold; font-size: 1.05em; color: #0f172a;">${Number(d.net_yield_amount).toLocaleString()} SAR</td>
+                        <td style="color: #1e40af;">-${Number(d.management_fee_total_with_vat || d.management_fee_amount).toLocaleString()} SAR<div style="font-size:0.74em; color:#64748b;">(${Number(d.management_fee_amount).toLocaleString()} + ${Number(d.management_fee_vat_amount || 0).toLocaleString()} VAT)</div></td>
+                        <td style="color: #991b1b;">-${Number(d.maintenance_expenses_deducted).toLocaleString()} SAR${d.carried_forward_deficit > 0 ? `<div style="font-size:0.74em;">+ عجز مرحل: ${Number(d.carried_forward_deficit).toLocaleString()}</div>` : ''}</td>
+                        <td style="font-weight: bold; font-size: 1.05em; color: #0f172a;">${Number(d.net_yield_amount).toLocaleString()} SAR${d.closing_deficit_balance > 0 ? `<div style="font-size:0.74em; color:#b91c1c;">عجز متبقٍ: ${Number(d.closing_deficit_balance).toLocaleString()} SAR</div>` : ''}</td>
                         <td><span class="badge ${badgeClass}">${statusLabel}</span></td>
                         <td><div style="display: flex; gap: 5px;">${actions}</div></td>
                     </tr>
@@ -2814,9 +3069,20 @@
                 const json = await res.json();
                 const p = json.data;
                 document.getElementById('prev-gross').textContent = Number(p.gross_rent_collected).toLocaleString() + ' SAR';
-                document.getElementById('prev-fee').textContent = '-' + Number(p.management_fee_amount).toLocaleString() + ' SAR (' + p.management_fee_rate + '%)';
-                document.getElementById('prev-maint').textContent = '-' + Number(p.maintenance_expenses_deducted).toLocaleString() + ' SAR';
+                const feeTot = Number(p.management_fee_total_with_vat || p.management_fee_amount || 0);
+                document.getElementById('prev-fee').textContent = `-${feeTot.toLocaleString()} SAR (${Number(p.management_fee_amount).toLocaleString()} + ${Number(p.management_fee_vat_amount || 0).toLocaleString()} VAT)`;
+                const maintPlusDef = Number(p.maintenance_expenses_deducted || 0) + Number(p.carried_forward_deficit || 0);
+                document.getElementById('prev-maint').textContent = `-${maintPlusDef.toLocaleString()} SAR` + (p.carried_forward_deficit > 0 ? ` (منها ${Number(p.carried_forward_deficit).toLocaleString()} عجز مرحل)` : '');
                 document.getElementById('prev-net').textContent = Number(p.net_yield_amount).toLocaleString() + ' SAR';
+                const defNote = document.getElementById('prev-deficit-note');
+                if (defNote) {
+                    if (Number(p.closing_deficit_balance || 0) > 0) {
+                        defNote.style.display = 'block';
+                        defNote.textContent = `⚠️ تنبيه محاسبي: المصروفات والالتزامات تتجاوز المحصل؛ سيتم ترحيل رصيد مدين قدره ${Number(p.closing_deficit_balance).toLocaleString()} SAR على حساب المالك للفترة القادمة.`;
+                    } else {
+                        defNote.style.display = 'none';
+                    }
+                }
             } catch (e) {
                 console.error("Preview failed:", e);
             }

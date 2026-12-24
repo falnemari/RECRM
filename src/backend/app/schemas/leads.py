@@ -24,6 +24,12 @@ class LeadOut(BaseModel):
     customer_email: Optional[str] = None
     lead_source_id: Optional[str] = None
     lead_source_name: Optional[str] = None
+    campaign_id: Optional[str] = None
+    campaign_name: Optional[str] = None
+    campaign_channel: Optional[str] = None
+    listing_id: Optional[str] = None
+    listing_title_ar: Optional[str] = None
+    listing_title_en: Optional[str] = None
     assigned_user_id: Optional[str] = None
     assigned_user_name: Optional[str] = None
     branch_id: Optional[str] = None
@@ -73,6 +79,8 @@ class LeadCreate(BaseModel):
     email: Optional[str] = None
     national_id: Optional[str] = None
     lead_source_id: Optional[str] = None
+    campaign_id: Optional[str] = None
+    listing_id: Optional[str] = None
     assigned_user_id: Optional[str] = None
     unit_id: Optional[str] = None
     unit_ids: Optional[List[str]] = None
@@ -107,6 +115,8 @@ class LeadCreate(BaseModel):
 class LeadUpdate(BaseModel):
     customer_id: Optional[str] = None
     lead_source_id: Optional[str] = None
+    campaign_id: Optional[str] = None
+    listing_id: Optional[str] = None
     assigned_user_id: Optional[str] = None
     unit_id: Optional[str] = None
     unit_ids: Optional[List[str]] = None

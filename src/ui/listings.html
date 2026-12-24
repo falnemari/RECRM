@@ -23,7 +23,6 @@
             --purple: #8b5cf6;
             --ar-font: 'Cairo', 'Tajawal', 'Almarai', 'Sakkal Majalla', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }
-        /* Top-Tier Professional Arabic Typography */
         [lang="ar"], [dir="rtl"], [dir="rtl"] body, html[lang="ar"], html[dir="rtl"] {
             font-family: var(--ar-font) !important;
         }
@@ -32,9 +31,8 @@
         [dir="rtl"] p, [dir="rtl"] span, [dir="rtl"] label, [dir="rtl"] strong {
             font-family: var(--ar-font) !important;
         }
-        .ar-font {
-            font-family: var(--ar-font) !important;
-        }
+        .ar-font { font-family: var(--ar-font) !important; }
+
         .sub-nav-banner {
             background: #0f172a;
             border-top: 1px solid #1e293b;
@@ -45,16 +43,8 @@
             justify-content: space-between;
             align-items: center;
         }
-        .sub-nav-banner .banner-title {
-            font-size: 1.15em;
-            font-weight: 700;
-            color: #60a5fa;
-            letter-spacing: 0.3px;
-        }
-        .sub-nav-banner .banner-subtitle {
-            font-size: 0.8em;
-            color: #94a3b8;
-        }
+        .sub-nav-banner .banner-title { font-size: 1.15em; font-weight: 700; color: #60a5fa; letter-spacing: 0.3px; }
+        .sub-nav-banner .banner-subtitle { font-size: 0.8em; color: #94a3b8; }
 
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -74,12 +64,7 @@
         }
         .logo-wrap { display: flex; align-items: center; gap: 12px; }
         .logo { font-size: 1.4em; font-weight: 700; }
-        .badge-header {
-            font-size: 0.8em;
-            background: rgba(255, 255, 255, 0.2);
-            padding: 2px 8px;
-            border-radius: 4px;
-        }
+        .badge-header { font-size: 0.8em; background: rgba(255, 255, 255, 0.2); padding: 2px 8px; border-radius: 4px; }
         .lang-btn {
             background: rgba(255, 255, 255, 0.15);
             border: 1px solid rgba(255, 255, 255, 0.3);
@@ -108,9 +93,8 @@
             border-bottom: 3px solid var(--secondary);
         }
 
-        .content { padding: 28px; max-width: 1400px; margin: 0 auto; }
+        .content { padding: 20px 24px; max-width: min(98vw, 1760px); margin: 0 auto; box-sizing: border-box; }
 
-        /* KPI Cards */
         .kpi-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -137,12 +121,10 @@
         .kpi-card.green::before { background: var(--success); }
         .kpi-card.teal::before { background: var(--secondary); }
         .kpi-card.purple::before { background: var(--purple); }
-
         .kpi-title { font-size: 0.85em; color: var(--text-muted); font-weight: 600; text-transform: uppercase; margin-bottom: 8px; }
         .kpi-val { font-size: 1.8em; font-weight: 800; color: var(--text-main); margin-bottom: 4px; }
         .kpi-sub { font-size: 0.8em; color: var(--text-muted); }
 
-        /* Channels breakdown grid */
         .channels-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -170,14 +152,13 @@
             background: #f1f5f9;
         }
 
-        /* Controls bar */
         .controls-bar {
             background: white;
             padding: 16px;
             border-radius: 8px;
             border: 1px solid var(--border);
             display: flex;
-            gap: 12px;
+            gap: 10px;
             flex-wrap: wrap;
             align-items: center;
             margin-bottom: 20px;
@@ -186,42 +167,41 @@
             padding: 8px 12px;
             border: 1px solid var(--border);
             border-radius: 6px;
-            font-size: 0.9em;
+            font-size: 0.88em;
         }
 
-        /* Table */
         .table-wrap {
             background: white;
             border-radius: 8px;
+            width: 100%;
+            max-width: 100%;
             overflow-x: auto;
             border: 1px solid var(--border);
             box-shadow: 0 1px 3px rgba(0,0,0,0.05);
         }
-        table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-        th, td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; font-size: 0.82rem; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.81rem; table-layout: auto; }
+        th, td { padding: 8px 8px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: normal; overflow-wrap: anywhere; font-size: 0.81rem; line-height: 1.35; }
         [dir="rtl"] th, [dir="rtl"] td { text-align: right; }
-        th { background: #f8fafc; color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; font-weight: 600; white-space: nowrap; letter-spacing: 0.5px; }
+        th { background: #f8fafc; color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; font-weight: 600; white-space: normal; letter-spacing: 0.2px; }
         tr:hover { background: #f8fafc; }
 
         .cell-truncate {
             max-width: 220px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
             display: inline-block;
             vertical-align: middle;
+            line-height: 1.35;
         }
+        .id-badge, .badge, .scope-badge { white-space: nowrap; }
         .id-badge {
             font-family: ui-monospace, SFMono-Regular, monospace;
             font-size: 0.78rem; background: #f1f5f9; color: #0f172a; padding: 2px 6px;
             border-radius: 4px; border: 1px solid #cbd5e1; user-select: all; white-space: nowrap; font-weight: 600;
         }
 
-        /* Badges */
         .badge {
-            padding: 4px 10px;
+            padding: 3px 9px;
             border-radius: 9999px;
-            font-size: 0.75em;
+            font-size: 0.74em;
             font-weight: 700;
             display: inline-block;
         }
@@ -232,6 +212,12 @@
         .badge-website { background: #e0f2fe; color: #0369a1; }
         .badge-portal_a { background: #f3e8ff; color: #6b21a8; }
         .badge-portal_b { background: #ffedd5; color: #c2410c; }
+
+        .scope-badge { font-size: 0.72em; padding: 2px 7px; border-radius: 6px; font-weight: 700; display: inline-block; margin-top: 3px; }
+        .scope-unit { background: #f1f5f9; color: #334155; }
+        .scope-multi_unit { background: #ede9fe; color: #5b21b6; }
+        .scope-building { background: #e0f2fe; color: #0369a1; }
+        .scope-project { background: #dcfce7; color: #166534; }
 
         .btn {
             background-color: var(--secondary);
@@ -249,17 +235,12 @@
         }
         .btn:hover { opacity: 0.9; }
         .btn-primary { background-color: var(--primary); }
-        .btn-outline {
-            background: transparent;
-            color: var(--text-main);
-            border: 1px solid var(--border);
-        }
+        .btn-outline { background: transparent; color: var(--text-main); border: 1px solid var(--border); }
         .btn-outline:hover { background: #f1f5f9; }
-        .btn-sm { padding: 4px 10px; font-size: 0.8em; }
+        .btn-sm { padding: 4px 9px; font-size: 0.79em; }
         .btn-warning { background-color: var(--warning); color: white; }
         .btn-success { background-color: var(--success); color: white; }
 
-        /* Modal */
         .modal-overlay {
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
@@ -274,10 +255,10 @@
             background: white;
             border-radius: 10px;
             width: 100%;
-            max-width: 650px;
-            max-height: 90vh;
+            max-width: 780px;
+            max-height: 92vh;
             overflow-y: auto;
-            box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);
+            box-shadow: 0 20px 25px -5px rgba(0,0,0,0.12);
         }
         .modal-header {
             padding: 16px 20px;
@@ -285,17 +266,25 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            position: sticky;
+            top: 0;
+            background: #fff;
+            z-index: 2;
         }
         .modal-body { padding: 20px; }
         .modal-footer {
-            padding: 16px 20px;
+            padding: 14px 20px;
             border-top: 1px solid var(--border);
             display: flex;
             justify-content: flex-end;
             gap: 10px;
+            position: sticky;
+            bottom: 0;
+            background: #fff;
+            z-index: 2;
         }
-        .form-group { margin-bottom: 16px; }
-        .form-group label { display: block; font-size: 0.85em; font-weight: 600; margin-bottom: 6px; color: var(--text-main); }
+        .form-group { margin-bottom: 14px; }
+        .form-group label { display: block; font-size: 0.85em; font-weight: 600; margin-bottom: 5px; color: var(--text-main); }
         .form-group input, .form-group select, .form-group textarea {
             width: 100%;
             padding: 8px 12px;
@@ -306,25 +295,94 @@
         }
         .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
-        /* Media Gallery Preview in Modal */
+        /* Multi-unit picker */
+        .multi-units-checklist {
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            max-height: 210px;
+            overflow-y: auto;
+            background: #f8fafc;
+            padding: 6px;
+        }
+        .unit-check-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 7px 10px;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            margin-bottom: 5px;
+            cursor: pointer;
+            font-size: 0.84em;
+        }
+        .unit-check-row:hover { border-color: #93c5fd; background: #eff6ff; }
+        .unit-check-row input[type="checkbox"] { width: auto; transform: scale(1.1); cursor: pointer; }
+
+        /* Media Gallery Preview */
         .media-gallery {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-            gap: 10px;
-            margin-top: 12px;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 12px;
+            margin-top: 10px;
         }
-        .media-thumb {
-            height: 90px;
-            background: #e2e8f0;
-            border-radius: 6px;
+        .media-thumb-card {
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: hidden;
+            background: #fff;
+            display: flex;
+            flex-direction: column;
+            text-decoration: none;
+            color: var(--text-main);
+            transition: transform 0.12s ease;
+        }
+        .media-thumb-card:hover { transform: translateY(-2px); border-color: var(--primary-light); }
+        .media-thumb-visual {
+            height: 115px;
+            background: #f1f5f9;
+            position: relative;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 0.8em;
-            color: var(--text-muted);
-            border: 1px solid var(--border);
             overflow: hidden;
-            position: relative;
+        }
+        .media-thumb-visual img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .media-type-pill {
+            position: absolute;
+            top: 6px;
+            inset-inline-start: 6px;
+            background: rgba(15, 23, 42, 0.8);
+            color: #fff;
+            font-size: 0.7em;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 4px;
+        }
+        .media-thumb-meta {
+            padding: 6px 8px;
+            font-size: 0.74em;
+            background: #f8fafc;
+            border-top: 1px solid var(--border);
+            color: #475569;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .table-media-cell {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+        }
+        .table-media-mini {
+            width: 44px;
+            height: 32px;
+            border-radius: 5px;
+            border: 1px solid #cbd5e1;
+            object-fit: cover;
+            background: #f1f5f9;
         }
     </style>
 </head>
@@ -373,14 +431,12 @@
         </ul>
     </div>
 
-    <!-- Office Identity Strip Below Upper Tab -->
     <div class="sub-nav-banner">
         <div class="banner-title ar-font" data-i18n="banner_title">Muath Khidr Al-Nemari Real Estate Services Office</div>
         <div class="banner-subtitle" data-i18n="banner_subtitle">Real Estate Services, Marketing & Property Management</div>
     </div>
 
     <div class="content">
-        <!-- Live KPI Grid -->
         <div class="kpi-grid">
             <div class="kpi-card green">
                 <div class="kpi-title" data-i18n="kpi_published">Live Published Listings</div>
@@ -398,20 +454,26 @@
                 <div class="kpi-sub" data-i18n="kpi_website_sub">Published on corporate website</div>
             </div>
             <div class="kpi-card purple">
-                <div class="kpi-title" data-i18n="kpi_paused">Paused / Pending Review</div>
+                <div class="kpi-title" data-i18n="kpi_paused">Paused / Drafts</div>
                 <div class="kpi-val" id="kpi-paused">--</div>
-                <div class="kpi-sub" id="kpi-paused-sub">Drafted or temporarily paused</div>
+                <div class="kpi-sub" data-i18n="kpi_paused_sub">Drafted or temporarily paused</div>
             </div>
         </div>
 
-        <!-- Channel Sources Summary Cards -->
-        <div class="channels-grid" id="sources-container">
-            <!-- Dynamic sources cards -->
-        </div>
+        <div class="channels-grid" id="sources-container"></div>
 
-        <!-- Controls & Filters -->
         <div class="controls-bar">
-            <input type="text" id="search-box" placeholder="Search title, unit # or project..." style="flex-grow: 1; min-width: 250px;" oninput="debounceFetch()">
+            <input type="text" id="search-box" placeholder="Search title, unit #, building, project or campaign..." style="flex-grow: 1; min-width: 220px;" oninput="debounceFetch()">
+            <select id="filter-scope" onchange="fetchListings()">
+                <option value="" data-i18n="opt_all_scopes">All Target Scopes</option>
+                <option value="UNIT" data-i18n="opt_scope_unit">Single Unit (UNIT)</option>
+                <option value="MULTI_UNIT" data-i18n="opt_scope_multi">Unit Bundle (MULTI_UNIT)</option>
+                <option value="BUILDING" data-i18n="opt_scope_building">Full Building (BUILDING)</option>
+                <option value="PROJECT" data-i18n="opt_scope_project">Full Project (PROJECT)</option>
+            </select>
+            <select id="filter-campaign" onchange="fetchListings()">
+                <option value="" data-i18n="opt_all_campaigns">All Campaigns</option>
+            </select>
             <select id="filter-source" onchange="fetchListings()">
                 <option value="" data-i18n="opt_all_sources">All Channels</option>
                 <option value="WEBSITE">Direct Website (WEBSITE)</option>
@@ -427,14 +489,14 @@
             <button class="btn btn-primary" onclick="openNewListingModal()" data-i18n="btn_new_listing">+ New Listing</button>
         </div>
 
-        <!-- Listings Table -->
         <div class="table-wrap">
             <table>
                 <thead>
                     <tr>
-                        <th style="width: 100px;">Listing ID</th>
-                        <th data-i18n="th_unit">Unit # & Type</th>
-                        <th data-i18n="th_title">Listing Title</th>
+                        <th style="width: 110px;">Listing ID</th>
+                        <th data-i18n="th_media">Media</th>
+                        <th data-i18n="th_unit">Target Asset / Units</th>
+                        <th data-i18n="th_title">Listing Title & Campaign</th>
                         <th data-i18n="th_project_city">Project & City</th>
                         <th data-i18n="th_pricing">Asking / Rent Price</th>
                         <th data-i18n="th_specs">Specs</th>
@@ -445,27 +507,86 @@
                     </tr>
                 </thead>
                 <tbody id="listings-tbody">
-                    <tr><td colspan="10" style="text-align: center; padding: 24px;">Loading property listings...</td></tr>
+                    <tr><td colspan="11" style="text-align: center; padding: 24px;">Loading property listings...</td></tr>
                 </tbody>
             </table>
         </div>
     </div>
 
-    <!-- MODAL: NEW LISTING -->
+    <!-- MODAL: CREATE / EDIT LISTING -->
     <div class="modal-overlay" id="modal-listing">
         <div class="modal">
             <div class="modal-header">
-                <h3 style="margin: 0;" data-i18n="modal_new_listing_title">Publish New Property Listing</h3>
+                <h3 style="margin: 0;" id="modal-listing-title" data-i18n="modal_new_listing_title">Publish New Property Listing</h3>
                 <button class="btn btn-outline btn-sm" onclick="closeModal('modal-listing')">&times;</button>
             </div>
-            <form onsubmit="handleCreateListing(event)">
+            <form onsubmit="handleSaveListing(event)">
                 <div class="modal-body">
-                    <div class="form-group">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label data-i18n="lbl_target_scope">Target Listing Scope *</label>
+                            <select id="fl-scope" onchange="onScopeChange()" required>
+                                <option value="UNIT" data-i18n="opt_scope_unit">Single Unit (UNIT)</option>
+                                <option value="MULTI_UNIT" data-i18n="opt_scope_multi">Group of Units (MULTI_UNIT)</option>
+                                <option value="BUILDING" data-i18n="opt_scope_building">Entire Building (BUILDING)</option>
+                                <option value="PROJECT" data-i18n="opt_scope_project">Entire Project (PROJECT)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label data-i18n="lbl_campaign">Linked Marketing Campaign (Optional)</label>
+                            <select id="fl-campaign">
+                                <option value="">-- No Campaign Linked --</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Scope: UNIT -->
+                    <div class="form-group" id="fl-unit-group">
                         <label data-i18n="lbl_select_unit">Select Inventory Unit *</label>
-                        <select id="fl-unit" required>
+                        <select id="fl-unit" onchange="refreshFormMediaPreview()">
                             <option value="">Loading available units...</option>
                         </select>
                     </div>
+
+                    <!-- Scope: MULTI_UNIT -->
+                    <div class="form-group" id="fl-multi-unit-group" style="display: none;">
+                        <label data-i18n="lbl_select_multi_units">Select Group of Units *</label>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                            <select id="fl-multi-bld-filter" onchange="renderMultiUnitsChecklist()" style="flex: 1; min-width: 170px;">
+                                <option value="">All Buildings / Standalone</option>
+                            </select>
+                            <input type="text" id="fl-multi-search" oninput="renderMultiUnitsChecklist()" placeholder="Filter by unit #, type, floor..." style="flex: 1; min-width: 160px;">
+                            <button type="button" class="btn btn-outline btn-sm" onclick="toggleVisibleMultiUnits(true)" data-i18n="btn_select_all">Select Visible</button>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="toggleVisibleMultiUnits(false)" data-i18n="btn_clear_all">Clear</button>
+                        </div>
+                        <div class="multi-units-checklist" id="fl-multi-units-list"></div>
+                        <div id="fl-multi-summary" style="margin-top: 6px; font-size: 0.82em; color: #1e3a8a; font-weight: 700;"></div>
+                    </div>
+
+                    <!-- Scope: BUILDING -->
+                    <div class="form-group" id="fl-building-group" style="display: none;">
+                        <label data-i18n="lbl_select_building">Select Target Building *</label>
+                        <select id="fl-building" onchange="refreshFormMediaPreview()">
+                            <option value="">Loading buildings...</option>
+                        </select>
+                    </div>
+
+                    <!-- Scope: PROJECT -->
+                    <div class="form-group" id="fl-project-group" style="display: none;">
+                        <label data-i18n="lbl_select_project">Select Target Project *</label>
+                        <select id="fl-project" onchange="refreshFormMediaPreview()">
+                            <option value="">Loading projects...</option>
+                        </select>
+                    </div>
+
+                    <!-- Live Inherited Media Preview inside Form -->
+                    <div id="fl-media-preview-wrap" style="background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px;">
+                        <div id="fl-media-preview-title" style="font-size: 0.83em; font-weight: 700; color: #334155; margin-bottom: 6px;">🖼️ الوسائط والصور والكروكيات التي ستظهر في الإعلان</div>
+                        <div id="fl-media-preview-strip" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 0.8em; color: #64748b;">
+                            اختر الوحدة أو المبنى أو المشروع لمعاينة الصور والكروكيات الموروثة تلقائياً.
+                        </div>
+                    </div>
+
                     <div class="form-row">
                         <div class="form-group">
                             <label data-i18n="lbl_source">Listing Channel *</label>
@@ -480,13 +601,15 @@
                             <input type="text" id="fl-ext-id" placeholder="Optional or auto-generated">
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label data-i18n="lbl_title_ar">Listing Title (Arabic) *</label>
-                        <input type="text" id="fl-title-ar" required placeholder="e.g. Luxury Apartment in Al-Malqa (Arabic)" data-i18n-placeholder="ph_title_ar">
-                    </div>
-                    <div class="form-group">
-                        <label data-i18n="lbl_title_en">Listing Title (English) *</label>
-                        <input type="text" id="fl-title-en" required placeholder="e.g. Luxury 2BR Apartment in Al-Malqa">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label data-i18n="lbl_title_ar">Listing Title (Arabic) *</label>
+                            <input type="text" id="fl-title-ar" required placeholder="e.g. Luxury Apartment in Al-Malqa (Arabic)" data-i18n-placeholder="ph_title_ar">
+                        </div>
+                        <div class="form-group">
+                            <label data-i18n="lbl_title_en">Listing Title (English) *</label>
+                            <input type="text" id="fl-title-en" required placeholder="e.g. Luxury 2BR Apartment in Al-Malqa">
+                        </div>
                     </div>
                     <div class="form-group">
                         <label data-i18n="lbl_desc_ar">Marketing Description (Arabic)</label>
@@ -494,21 +617,26 @@
                     </div>
                     <div class="form-row">
                         <div class="form-group">
+                            <label data-i18n="lbl_price_override">Custom Offer Price (Optional SAR)</label>
+                            <input type="number" id="fl-price-override" min="0" step="any" placeholder="اتركه فارغاً للحساب التلقائي من الوحدات">
+                        </div>
+                        <div class="form-group">
                             <label data-i18n="lbl_expiry">Expiration Date</label>
                             <input type="date" id="fl-expires">
                         </div>
-                        <div class="form-group">
-                            <label data-i18n="lbl_status">Initial Status</label>
-                            <select id="fl-status">
-                                <option value="PUBLISHED" data-i18n="opt_init_published">PUBLISHED (Immediate)</option>
-                                <option value="PAUSED" data-i18n="opt_init_paused">PAUSED (Draft)</option>
-                            </select>
-                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label data-i18n="lbl_status">Status</label>
+                        <select id="fl-status">
+                            <option value="PUBLISHED" data-i18n="opt_init_published">PUBLISHED (Immediate)</option>
+                            <option value="PAUSED" data-i18n="opt_init_paused">PAUSED (Draft)</option>
+                            <option value="EXPIRED" data-i18n="opt_expired">EXPIRED</option>
+                        </select>
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline" onclick="closeModal('modal-listing')" data-i18n="btn_cancel">Cancel</button>
-                    <button type="submit" class="btn btn-primary" data-i18n="btn_save_listing">Publish Listing</button>
+                    <button type="submit" class="btn btn-primary" id="btn-save-listing" data-i18n="btn_save_listing">Publish Listing</button>
                 </div>
             </form>
         </div>
@@ -516,15 +644,14 @@
 
     <!-- MODAL: VIEW LISTING DETAILS & MEDIA GALLERY -->
     <div class="modal-overlay" id="modal-view-listing">
-        <div class="modal" style="max-width: 750px;">
+        <div class="modal" style="max-width: 840px;">
             <div class="modal-header">
                 <h3 style="margin: 0;" id="view-title">Property Listing</h3>
                 <button class="btn btn-outline btn-sm" onclick="closeModal('modal-view-listing')">&times;</button>
             </div>
-            <div class="modal-body" id="view-content">
-                <!-- Injected via JavaScript -->
-            </div>
+            <div class="modal-body" id="view-content"></div>
             <div class="modal-footer" id="view-footer">
+                <button type="button" class="btn btn-outline" id="view-edit-btn" style="display:none;">✏️ تعديل الإعلان</button>
                 <button type="button" class="btn btn-outline" onclick="closeModal('modal-view-listing')" data-i18n="btn_close">Close</button>
             </div>
         </div>
@@ -538,14 +665,16 @@
             return `${window.location.protocol}//${host}:8000`;
         })();
 
+        function resolveMediaUrl(uri) {
+            if (!uri) return '';
+            if (/^https?:\/\//i.test(uri) || uri.startsWith('data:')) return uri;
+            return `${API_BASE}${uri.startsWith('/') ? '' : '/'}${uri}`;
+        }
+
         const i18nData = {
             en: {
                 nav_brand: "Muath Khidr Al-Nemari Real Estate Office",
-                font_label: "🔤 Font:",
-                font_cairo: "Cairo",
-                font_tajawal: "Tajawal",
-                font_almarai: "Almarai",
-                font_sakkal: "Sakkal Majalla",
+                font_label: "🔤 Font:", font_cairo: "Cairo", font_tajawal: "Tajawal", font_almarai: "Almarai", font_sakkal: "Sakkal Majalla",
                 banner_title: "Muath Khidr Al-Nemari Real Estate Services Office",
                 banner_subtitle: "Real Estate Services, Marketing & Property Management",
                 badge_listings: "Listings & Syndication",
@@ -556,36 +685,36 @@
                 kpi_published: "Live Published Listings", kpi_portal_syn: "Portal Syndication",
                 kpi_portal_sub: "Broadcasted to external channels", kpi_direct_web: "Direct Website Listings",
                 kpi_website_sub: "Published on corporate website", kpi_paused: "Paused / Drafts",
+                kpi_paused_sub: "Drafted or temporarily paused",
+                opt_all_scopes: "All Target Scopes",
+                opt_scope_unit: "Single Unit (UNIT)", opt_scope_multi: "Group of Units (MULTI_UNIT)",
+                opt_scope_building: "Entire Building (BUILDING)", opt_scope_project: "Entire Project (PROJECT)",
+                opt_all_campaigns: "All Campaigns",
                 opt_all_sources: "All Channels", opt_all_status: "All Statuses",
-                opt_published: "PUBLISHED",
-                opt_paused: "PAUSED",
-                opt_expired: "EXPIRED",
+                opt_published: "PUBLISHED", opt_paused: "PAUSED", opt_expired: "EXPIRED",
                 btn_new_listing: "+ New Listing",
-                th_unit: "Unit # & Type", th_title: "Listing Title", th_project_city: "Project & City",
-                th_pricing: "Asking / Rent Price", th_specs: "Specs (Beds/Area)", th_channel: "Channel",
-                th_status: "Status", th_dates: "Published Dates", th_actions: "Actions",
-                modal_new_listing_title: "Publish New Property Listing", lbl_select_unit: "Select Inventory Unit *",
+                th_media: "Media", th_unit: "Target Asset / Units", th_title: "Listing Title & Campaign",
+                th_project_city: "Project & City", th_pricing: "Asking / Rent Price", th_specs: "Specs",
+                th_channel: "Channel", th_status: "Status", th_dates: "Published Dates", th_actions: "Actions",
+                modal_new_listing_title: "Publish New Property Listing",
+                modal_edit_listing_title: "Edit Property Listing",
+                lbl_target_scope: "Target Listing Scope *", lbl_campaign: "Linked Marketing Campaign (Optional)",
+                lbl_select_unit: "Select Inventory Unit *", lbl_select_multi_units: "Select Group of Units *",
+                lbl_select_building: "Select Target Building *", lbl_select_project: "Select Target Project *",
+                btn_select_all: "Select Visible", btn_clear_all: "Clear",
                 lbl_source: "Listing Channel *", lbl_ext_id: "External Reference ID",
-                opt_chan_website: "Direct Website",
-                opt_chan_portal_a: "Portal A (Aqar)",
-                opt_chan_portal_b: "Portal B (Bayut)",
+                opt_chan_website: "Direct Website", opt_chan_portal_a: "Portal A (Aqar)", opt_chan_portal_b: "Portal B (Bayut)",
                 lbl_title_ar: "Listing Title (Arabic) *", lbl_title_en: "Listing Title (English) *",
-                lbl_desc_ar: "Marketing Description (Arabic)", lbl_expiry: "Expiration Date",
-                lbl_status: "Initial Status",
-                opt_init_published: "PUBLISHED (Immediate)",
-                opt_init_paused: "PAUSED (Draft)",
-                ph_title_ar: "e.g. Luxury Apartment in Al-Malqa (Arabic)",
-                ph_desc_ar: "Detailed marketing description (Arabic)",
-                btn_cancel: "Cancel", btn_save_listing: "Publish Listing",
+                lbl_desc_ar: "Marketing Description (Arabic)", lbl_price_override: "Custom Offer Price (Optional SAR)",
+                lbl_expiry: "Expiration Date", lbl_status: "Listing Status",
+                opt_init_published: "PUBLISHED (Immediate)", opt_init_paused: "PAUSED (Draft)",
+                ph_title_ar: "e.g. Ground Floor Medical Clinics Bundle", ph_desc_ar: "Detailed marketing description (Arabic)",
+                btn_cancel: "Cancel", btn_save_listing: "Publish Listing", btn_update_listing: "Save Changes",
                 btn_close: "Close", lang_label: "عربي"
             },
             ar: {
                 nav_brand: "مكتب معاذ خضر النمري للخدمات العقارية",
-                font_label: "🔤 الخط:",
-                font_cairo: "كايرو",
-                font_tajawal: "تجوال",
-                font_almarai: "المراعي",
-                font_sakkal: "صقال مجلة",
+                font_label: "🔤 الخط:", font_cairo: "كايرو", font_tajawal: "تجوال", font_almarai: "المراعي", font_sakkal: "صقال مجلة",
                 banner_title: "مكتب معاذ خضر النمري للخدمات العقارية",
                 banner_subtitle: "خدمات وتسويق وإدارة العقارات المتكاملة",
                 badge_listings: "الإعلانات والنشر الخارجي",
@@ -596,32 +725,44 @@
                 kpi_published: "العروض المنشورة والنشطة", kpi_portal_syn: "النشر على البوابات العقارية",
                 kpi_portal_sub: "مبثوثة عبر القنوات والمنصات الخارجية", kpi_direct_web: "عروض الموقع المباشرة",
                 kpi_website_sub: "منشورة عبر الموقع الإلكتروني المباشر", kpi_paused: "متوقفة / مسودات",
+                kpi_paused_sub: "مسودة أو متوقفة مؤقتاً",
+                opt_all_scopes: "جميع نطاقات الإعلان",
+                opt_scope_unit: "وحدة عقارية مفردة (UNIT)", opt_scope_multi: "مجموعة وحدات بإعلان واحد (MULTI_UNIT)",
+                opt_scope_building: "مبنى كامل (BUILDING)", opt_scope_project: "مشروع عقاري كامل (PROJECT)",
+                opt_all_campaigns: "جميع الحملات التسويقية",
                 opt_all_sources: "جميع القنوات", opt_all_status: "جميع الحالات",
-                opt_published: "منشور نشط (PUBLISHED)",
-                opt_paused: "متوقف مؤقتاً (PAUSED)",
-                opt_expired: "منتهي الصلاحية (EXPIRED)",
+                opt_published: "منشور نشط (PUBLISHED)", opt_paused: "مسودة / متوقف (PAUSED)", opt_expired: "منتهي الصلاحية (EXPIRED)",
                 btn_new_listing: "+ إعلان جديد",
-                th_unit: "رقم الوحدة ونوعها", th_title: "عنوان الإعلان", th_project_city: "المشروع والمدينة",
-                th_pricing: "سعر البيع / الإيجار", th_specs: "المواصفات (غرف/مساحة)", th_channel: "القناة",
-                th_status: "الحالة", th_dates: "تاريخ النشر والصلاحية", th_actions: "الإجراءات",
-                modal_new_listing_title: "نشر إعلان عقاري جديد", lbl_select_unit: "اختر الوحدة العقارية *",
+                th_media: "الوسائط", th_unit: "الأصل / الوحدات المستهدفة", th_title: "عنوان الإعلان والحملة",
+                th_project_city: "المشروع والمدينة", th_pricing: "سعر البيع / الإيجار", th_specs: "المواصفات",
+                th_channel: "القناة", th_status: "الحالة", th_dates: "تاريخ النشر", th_actions: "الإجراءات",
+                modal_new_listing_title: "نشر إعلان عقاري جديد",
+                modal_edit_listing_title: "تعديل الإعلان العقاري",
+                lbl_target_scope: "نطاق الإعلان العقاري *", lbl_campaign: "ربط بحملة تسويقية (اختياري)",
+                lbl_select_unit: "اختر الوحدة العقارية *", lbl_select_multi_units: "اختر مجموعة الوحدات المشمولة بالإعلان *",
+                lbl_select_building: "اختر المبنى المستهدف *", lbl_select_project: "اختر المشروع المستهدف *",
+                btn_select_all: "تحديد الظاهر", btn_clear_all: "إلغاء التحديد",
                 lbl_source: "قناة النشر *", lbl_ext_id: "الرقم المرجعي الخارجي",
-                opt_chan_website: "الموقع الإلكتروني المباشر",
-                opt_chan_portal_a: "بوابة عقار (Portal A)",
-                opt_chan_portal_b: "بوابة بيوت (Portal B)",
+                opt_chan_website: "الموقع الإلكتروني المباشر", opt_chan_portal_a: "بوابة عقار (Portal A)", opt_chan_portal_b: "بوابة بيوت (Portal B)",
                 lbl_title_ar: "عنوان الإعلان (بالعربية) *", lbl_title_en: "عنوان الإعلان (بالإنجليزية) *",
-                lbl_desc_ar: "الوصف التسويقي (بالعربية)", lbl_expiry: "تاريخ انتهاء الإعلان",
-                lbl_status: "حالة النشر المبدئية",
-                opt_init_published: "نشر فوري (PUBLISHED)",
-                opt_init_paused: "مسودة غير منشورة (PAUSED)",
-                ph_title_ar: "مثال: شقة فاخرة للإيجار بحي الملقا",
-                ph_desc_ar: "وصف تفصيلي لمزايا العقار والموقع والخدمات",
-                btn_cancel: "إلغاء", btn_save_listing: "نشر الإعلان",
+                lbl_desc_ar: "الوصف التسويقي (بالعربية)", lbl_price_override: "سعر مخصص للعرض / الباقة (اختياري ر.س)",
+                lbl_expiry: "تاريخ انتهاء الإعلان", lbl_status: "حالة الإعلان",
+                opt_init_published: "نشر فوري (PUBLISHED)", opt_init_paused: "مسودة غير منشورة (PAUSED)",
+                ph_title_ar: "مثال: مجموعة عيادات ومراكز طبية بالدور الأرضي", ph_desc_ar: "وصف تفصيلي لمزايا العقار والموقع والخدمات",
+                btn_cancel: "إلغاء", btn_save_listing: "حفظ ونشر الإعلان", btn_update_listing: "حفظ التعديلات",
                 btn_close: "إغلاق", lang_label: "English"
             }
         };
 
         let currentLang = localStorage.getItem('recrm_lang') || 'ar';
+        let cachedListings = [];
+        let cachedUnits = [];
+        let cachedBuildings = [];
+        let cachedProjects = [];
+        let cachedCampaigns = [];
+        let selectedMultiUnitIds = new Set();
+        let editingListingId = null;
+        let lookupsLoaded = false;
 
         function setGlobalArabicFont(fontVal) {
             localStorage.setItem('recrm_ar_font', fontVal);
@@ -634,10 +775,7 @@
             document.documentElement.style.setProperty('--ar-font', savedFont);
             document.querySelectorAll('.arabic-font-select, #arabicFontSelect').forEach(el => {
                 for (let i = 0; i < el.options.length; i++) {
-                    if (el.options[i].value === savedFont) {
-                        el.selectedIndex = i;
-                        break;
-                    }
+                    if (el.options[i].value === savedFont) { el.selectedIndex = i; break; }
                 }
             });
         }
@@ -647,46 +785,33 @@
             localStorage.setItem('recrm_lang', lang);
             document.documentElement.lang = lang;
             document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-            
             document.querySelectorAll('[data-i18n]').forEach(el => {
                 const key = el.getAttribute('data-i18n');
                 if (i18nData[lang][key]) el.textContent = i18nData[lang][key];
             });
-
             document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
                 const key = el.getAttribute('data-i18n-placeholder');
                 if (i18nData[lang][key]) el.placeholder = i18nData[lang][key];
             });
-
             document.getElementById('lang-label').textContent = i18nData[lang].lang_label;
             if (typeof fetchListings === 'function') fetchListings();
         }
 
-        function toggleLanguage() {
-            setLanguage(currentLang === 'en' ? 'ar' : 'en');
-        }
+        function toggleLanguage() { setLanguage(currentLang === 'en' ? 'ar' : 'en'); }
 
-        // Fetch Listings Summary
         async function fetchSummary() {
             try {
                 const res = await fetch(`${API_BASE}/api/v1/listings/summary`);
                 if (!res.ok) throw new Error('API fetch error');
-                const json = await res.json();
-                const d = json.data;
-
+                const d = (await res.json()).data;
                 document.getElementById('kpi-published').textContent = d.published_listings;
                 document.getElementById('kpi-total-listings').textContent = `${d.total_listings} Total Listings`;
                 document.getElementById('kpi-portals').textContent = d.portal_listings;
                 document.getElementById('kpi-website').textContent = d.website_listings;
                 document.getElementById('kpi-paused').textContent = d.paused_listings;
 
-                // Render sources breakdown
-                const sourceIcons = {
-                    'WEBSITE': '🌐',
-                    'PORTAL_A': '🏢',
-                    'PORTAL_B': '🏠'
-                };
-                const sourcesHtml = d.sources.map(s => `
+                const sourceIcons = { 'WEBSITE': '🌐', 'PORTAL_A': '🏢', 'PORTAL_B': '🏠' };
+                document.getElementById('sources-container').innerHTML = d.sources.map(s => `
                     <div class="channel-card">
                         <div class="channel-icon">${sourceIcons[s.source] || '📢'}</div>
                         <div style="flex-grow: 1;">
@@ -696,78 +821,162 @@
                         </div>
                     </div>
                 `).join('');
-                document.getElementById('sources-container').innerHTML = sourcesHtml;
-
-            } catch (err) {
-                console.error(err);
-            }
+            } catch (err) { console.error(err); }
         }
 
-        // Fetch Listings
+        async function loadCampaignFilter() {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/campaigns?page=1&page_size=100`);
+                if (!res.ok) return;
+                cachedCampaigns = (await res.json()).data || [];
+                const isAr = currentLang === 'ar';
+                const fSel = document.getElementById('filter-campaign');
+                const cur = fSel.value;
+                fSel.innerHTML = `<option value="">${isAr ? 'جميع الحملات التسويقية' : 'All Campaigns'}</option>` +
+                    cachedCampaigns.map(c => `<option value="${c.campaign_id}">${c.name} (${c.channel})</option>`).join('');
+                if (cur) fSel.value = cur;
+            } catch (e) { console.error(e); }
+        }
+
         let searchTimeout;
-        function debounceFetch() {
-            clearTimeout(searchTimeout);
-            searchTimeout = setTimeout(fetchListings, 300);
+        function debounceFetch() { clearTimeout(searchTimeout); searchTimeout = setTimeout(fetchListings, 300); }
+
+        function scopeLabel(scope, unitsCount) {
+            const isAr = currentLang === 'ar';
+            if (scope === 'MULTI_UNIT') return isAr ? `مجموعة (${unitsCount || 0} وحدات)` : `Bundle (${unitsCount || 0} Units)`;
+            if (scope === 'BUILDING') return isAr ? 'مبنى كامل' : 'Full Building';
+            if (scope === 'PROJECT') return isAr ? 'مشروع كامل' : 'Full Project';
+            return isAr ? 'وحدة مفردة' : 'Single Unit';
+        }
+
+        function formatListingPrice(l) {
+            const isAr = currentLang === 'ar';
+            const scope = l.target_scope || 'UNIT';
+            if (l.price_override) {
+                return `<strong>${Number(l.price_override).toLocaleString()} SAR</strong><div style="font-size:0.74em; color:#0d9488;">${isAr ? 'سعر باقة/عرض مخصص' : 'Custom offer price'}</div>`;
+            }
+            if (scope === 'MULTI_UNIT' && l.units_count > 1) {
+                if (l.total_rent_price) {
+                    return `<strong>${Number(l.total_rent_price).toLocaleString()} SAR/${isAr ? 'سنة' : 'yr'}</strong>` +
+                        (l.min_rent_price ? `<div style="font-size:0.74em; color:#64748b;">${isAr ? 'من' : 'from'} ${Number(l.min_rent_price).toLocaleString()} SAR/${isAr ? 'وحدة' : 'unit'}</div>` : '');
+                }
+                if (l.total_asking_price) {
+                    return `<strong>${Number(l.total_asking_price).toLocaleString()} SAR</strong>` +
+                        (l.min_asking_price ? `<div style="font-size:0.74em; color:#64748b;">${isAr ? 'من' : 'from'} ${Number(l.min_asking_price).toLocaleString()} SAR</div>` : '');
+                }
+            }
+            if (scope === 'BUILDING' || scope === 'PROJECT') {
+                if (l.min_rent_price) {
+                    const tot = l.total_rent_price ? ` • ${isAr ? 'إجمالي' : 'Total'} ${Number(l.total_rent_price).toLocaleString()}` : '';
+                    return `<strong>${isAr ? 'يبدأ من' : 'From'} ${Number(l.min_rent_price).toLocaleString()} SAR</strong><div style="font-size:0.74em; color:#64748b;">${isAr ? 'تأجير سنوي' : 'Yearly rent'}${tot}</div>`;
+                }
+                if (l.min_asking_price) {
+                    return `<strong>${isAr ? 'يبدأ من' : 'From'} ${Number(l.min_asking_price).toLocaleString()} SAR</strong><div style="font-size:0.74em; color:#64748b;">${isAr ? 'بيع' : 'Sale'}</div>`;
+                }
+            }
+            if (l.asking_price) return `<strong>${Number(l.asking_price).toLocaleString()} SAR</strong> (${isAr ? 'بيع' : 'Sale'})`;
+            if (l.rent_price) return `<strong>${Number(l.rent_price).toLocaleString()} SAR/${isAr ? 'سنة' : 'yr'}</strong> (${isAr ? 'إيجار' : 'Rent'})`;
+            return '--';
         }
 
         async function fetchListings() {
             const search = document.getElementById('search-box').value.trim();
+            const scope = document.getElementById('filter-scope').value;
+            const campaignId = document.getElementById('filter-campaign').value;
             const source = document.getElementById('filter-source').value;
             const status = document.getElementById('filter-status').value;
 
             let url = `${API_BASE}/api/v1/listings?page=1&page_size=50`;
             if (search) url += `&search=${encodeURIComponent(search)}`;
+            if (scope) url += `&target_scope=${encodeURIComponent(scope)}`;
+            if (campaignId) url += `&campaign_id=${encodeURIComponent(campaignId)}`;
             if (source) url += `&source=${encodeURIComponent(source)}`;
             if (status) url += `&status=${encodeURIComponent(status)}`;
 
             try {
                 const res = await fetch(url);
                 if (!res.ok) throw new Error('API fetch error');
-                const json = await res.json();
-                const listings = json.data;
-
+                cachedListings = (await res.json()).data || [];
+                const isAr = currentLang === 'ar';
                 const tbody = document.getElementById('listings-tbody');
-                if (listings.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; padding: 24px;">No property listings found.</td></tr>';
+
+                if (cachedListings.length === 0) {
+                    const msg = campaignId
+                        ? (isAr
+                            ? `لا توجد إعلانات مربوطة بالحملة (<code>${campaignId}</code>) حتى الآن. افتح الإعلان القائم (مثل <code>listing-57</code>) عبر <strong>✏️ تعديل</strong> واختر هذه الحملة، أو أنشئ إعلاناً جديداً لها.`
+                            : `No listings are linked to campaign <code>${campaignId}</code> yet.`)
+                        : (isAr ? 'لا توجد إعلانات مطابقة للبحث.' : 'No property listings found.');
+                    const extraBtns = campaignId
+                        ? `<div style="margin-top:10px; display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+                               <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('filter-campaign').value=''; fetchListings();">${isAr ? 'عرض جميع الإعلانات' : 'Show All Listings'}</button>
+                               <button type="button" class="btn btn-primary btn-sm" onclick="openNewListingModal()">+ ${isAr ? 'إنشاء إعلان لهذه الحملة' : 'Create Listing for Campaign'}</button>
+                           </div>`
+                        : '';
+                    tbody.innerHTML = `<tr><td colspan="11" style="text-align: center; padding: 26px; color:#475569;">${msg}${extraBtns}</td></tr>`;
                     return;
                 }
 
-                tbody.innerHTML = listings.map(l => {
+                tbody.innerHTML = cachedListings.map(l => {
+                    const scopeCode = (l.target_scope || 'UNIT').toUpperCase();
                     const statusClass = l.status === 'PUBLISHED' ? 'badge-published' : (l.status === 'PAUSED' ? 'badge-paused' : 'badge-expired');
                     const channelClass = `badge-${(l.listing_source || 'website').toLowerCase()}`;
-                    const displayTitle = currentLang === 'ar' ? (l.title_ar || l.title_en) : (l.title_en || l.title_ar);
-                    const propType = currentLang === 'ar' ? (l.property_type_ar || 'وحدة') : (l.property_type_en || 'Unit');
-                    const project = currentLang === 'ar' ? (l.project_name_ar || '--') : (l.project_name_en || '--');
-                    const city = currentLang === 'ar' ? (l.city_name_ar || '') : (l.city_name_en || '');
-                    
-                    const priceStr = l.asking_price 
-                        ? `${Number(l.asking_price).toLocaleString()} SAR (Sale)` 
-                        : (l.rent_price ? `${Number(l.rent_price).toLocaleString()} SAR/yr (Rent)` : '--');
+                    const displayTitle = isAr ? (l.title_ar || l.title_en) : (l.title_en || l.title_ar);
+                    const propType = isAr ? (l.property_type_ar || 'عقار') : (l.property_type_en || 'Property');
+                    const project = isAr
+                        ? (l.project_name_ar || l.building_name || 'عقار مستقل')
+                        : (l.project_name_en || l.building_name || 'Standalone');
+                    const city = isAr ? (l.city_name_ar || '') : (l.city_name_en || '');
+                    const locText = l.district_name ? `${city} - ${l.district_name}` : city;
+                    const devBadge = l.developer_name ? `<div style="font-size:0.74em; color:#0369a1; font-weight:600;">🏢 ${l.developer_name}</div>` : '';
+                    const campBadge = l.campaign_name ? `<div style="font-size:0.74em; color:#7c3aed; font-weight:700;">📣 ${l.campaign_name}</div>` : '';
+                    const floorTag = l.floor_label ? ` • 🪜 ${l.floor_label}` : '';
+                    const pubDate = l.published_at ? new Date(l.published_at).toLocaleDateString() : (isAr ? 'مسودة' : 'Draft');
 
-                    const pubDate = l.published_at ? new Date(l.published_at).toLocaleDateString() : '--';
-                    const expDate = l.expires_at ? new Date(l.expires_at).toLocaleDateString() : '--';
+                    const mediaList = l.media || [];
+                    const firstImgObj = mediaList.find(m => /\.(jpg|jpeg|png|webp|gif|svg)(\?.*)?$/i.test(m.storage_uri || '') || m.media_type === 'PHOTO');
+                    const mediaCellHtml = mediaList.length > 0
+                        ? `<div class="table-media-cell" onclick="viewListingDetails('${l.listing_id}')" title="${isAr ? 'معاينة الصور والكروكيات' : 'Preview media'}">
+                               ${firstImgObj ? `<img class="table-media-mini" src="${resolveMediaUrl(firstImgObj.storage_uri)}" onerror="this.style.display='none'">` : ''}
+                               <span class="badge" style="background:#e0f2fe; color:#0369a1;">🖼️ ${mediaList.length}</span>
+                           </div>`
+                        : `<span style="color:#94a3b8; font-size:0.8em;">0 🖼️</span>`;
+
+                    const specsText = scopeCode === 'UNIT'
+                        ? `${l.bedrooms || 0}B / ${l.bathrooms || 0}Ba • ${l.area_sqm || '--'} m²`
+                        : `${l.units_count || 0} ${isAr ? 'وحدات' : 'Units'} (${l.available_units_count || 0} ${isAr ? 'متاحة' : 'avail.'}) • ${l.total_area_sqm || l.area_sqm || '--'} m²`;
 
                     const toggleAction = l.status === 'PUBLISHED'
-                        ? `<button class="btn btn-outline btn-sm" onclick="pauseListing('${l.listing_id}')">⏸ Pause</button>`
-                        : `<button class="btn btn-success btn-sm" onclick="publishListing('${l.listing_id}')">▶ Publish</button>`;
+                        ? `<button class="btn btn-outline btn-sm" onclick="pauseListing('${l.listing_id}')">⏸ ${isAr ? 'إيقاف' : 'Pause'}</button>`
+                        : `<button class="btn btn-success btn-sm" onclick="publishListing('${l.listing_id}')">▶ ${isAr ? 'نشر' : 'Publish'}</button>`;
                     const expireAction = l.status !== 'EXPIRED'
-                        ? `<button class="btn btn-outline btn-sm" style="color:#b91c1c; border-color:#fecaca;" onclick="expireListing('${l.listing_id}')">⏹ Expire</button>`
+                        ? `<button class="btn btn-outline btn-sm" style="color:#b91c1c; border-color:#fecaca;" onclick="expireListing('${l.listing_id}')">⏹</button>`
                         : '';
 
                     return `
                         <tr>
-                            <td><span class="id-badge">${l.listing_id}</span></td>
-                            <td><strong>${l.unit_number}</strong> <span style="font-size: 0.78em; color: var(--text-muted);">(${propType})</span></td>
-                            <td><span class="cell-truncate" title="${displayTitle}"><strong>${displayTitle}</strong></span></td>
-                            <td>${project} <span style="font-size: 0.78em; color: var(--text-muted);">• ${city}</span></td>
-                            <td><strong>${priceStr}</strong></td>
-                            <td>${l.bedrooms || 0}B / ${l.bathrooms || 0}Ba • ${l.area_sqm || '--'} m²</td>
+                            <td>
+                                <span class="id-badge">${l.listing_id}</span>
+                                <div><span class="scope-badge scope-${scopeCode.toLowerCase()}">${scopeLabel(scopeCode, l.units_count)}</span></div>
+                            </td>
+                            <td>${mediaCellHtml}</td>
+                            <td>
+                                <strong>${l.unit_number || '--'}</strong>
+                                <div style="font-size: 0.76em; color: var(--text-muted);">${propType}${floorTag}</div>
+                            </td>
+                            <td>
+                                <span class="cell-truncate" title="${displayTitle}"><strong>${displayTitle}</strong></span>
+                                ${campBadge}${devBadge}
+                            </td>
+                            <td>${project} <div style="font-size: 0.76em; color: var(--text-muted);">${locText}</div></td>
+                            <td>${formatListingPrice(l)}</td>
+                            <td>${specsText}</td>
                             <td><span class="badge ${channelClass}">${l.listing_source}</span></td>
                             <td><span class="badge ${statusClass}">${l.status}</span></td>
                             <td>${pubDate}</td>
                             <td>
                                 <div style="display: flex; gap: 4px; flex-wrap: wrap;">
-                                    <button class="btn btn-outline btn-sm" onclick="viewListingDetails('${l.listing_id}')">👁 View</button>
+                                    <button class="btn btn-outline btn-sm" onclick="viewListingDetails('${l.listing_id}')">👁 ${isAr ? 'معاينة' : 'View'}</button>
+                                    <button class="btn btn-outline btn-sm" style="border-color:#2563eb; color:#1d4ed8;" onclick="openEditListingModal('${l.listing_id}')">✏️ ${isAr ? 'تعديل' : 'Edit'}</button>
                                     <button class="btn btn-outline btn-sm" style="border-color:#0d9488; color:#0f766e;" onclick="verifyListingFal('${l.listing_id}')">🛡️ FAL</button>
                                     ${toggleAction}
                                     ${expireAction}
@@ -776,162 +985,457 @@
                         </tr>
                     `;
                 }).join('');
-
             } catch (err) {
                 console.error(err);
-                document.getElementById('listings-tbody').innerHTML = '<tr><td colspan="9" style="color: red; text-align: center; padding: 24px;">Failed to load listings.</td></tr>';
+                document.getElementById('listings-tbody').innerHTML = '<tr><td colspan="11" style="color: red; text-align: center; padding: 24px;">Failed to load listings.</td></tr>';
             }
         }
 
-        // View Single Listing Details & Media Gallery
+        function buildMediaCardsHtml(mediaList) {
+            const isAr = currentLang === 'ar';
+            if (!mediaList || mediaList.length === 0) {
+                return `<p style="color: var(--text-muted); font-size: 0.88em; background:#f8fafc; padding:10px; border-radius:6px; border:1px dashed #cbd5e1;">${isAr ? 'لا توجد صور أو كروكيات مرفوعة على هذا العقار أو على المبنى/المشروع الحاضن له حتى الآن.' : 'No photos or floorplans attached to this asset or its parent building/project yet.'}</p>`;
+            }
+            return `<div class="media-gallery">` + mediaList.map(m => {
+                const rawUri = m.storage_uri || '';
+                const fullUri = resolveMediaUrl(rawUri);
+                const isImg = (rawUri.startsWith('/ui/') || /^https?:\/\//i.test(rawUri)) && (m.media_type === 'PHOTO' || /\.(jpg|jpeg|png|webp|gif|svg)(\?.*)?$/i.test(rawUri));
+                const typeBadge = m.media_type === 'FLOORPLAN' ? (isAr ? '📐 مخطط / كروكي' : '📐 Floorplan') : (m.media_type === 'VIDEO' ? (isAr ? '🎥 فيديو' : '🎥 Video') : (isAr ? '📷 صورة' : '📷 Photo'));
+                const srcLbl = m.source_label || (m.is_inherited ? (isAr ? 'موروث' : 'Inherited') : (isAr ? 'مباشر' : 'Direct'));
+                return `
+                    <a href="${fullUri || '#'}" target="_blank" class="media-thumb-card" title="${srcLbl}">
+                        <div class="media-thumb-visual">
+                            ${isImg
+                                ? `<img src="${fullUri}" alt="Media ${m.sort_order}" onerror="this.outerHTML='<span style=&quot;font-size:0.8em;color:#b91c1c;padding:6px;text-align:center;&quot;>⚠️ تعذر تحميل الصورة</span>'">`
+                                : `<span style="font-size: 1.8em;">${m.media_type === 'VIDEO' ? '🎥' : '📐'}</span>`}
+                            <span class="media-type-pill">${typeBadge} #${m.sort_order || ''}</span>
+                        </div>
+                        <div class="media-thumb-meta">${srcLbl}</div>
+                    </a>`;
+            }).join('') + `</div>`;
+        }
+
         async function viewListingDetails(listingId) {
             try {
                 const res = await fetch(`${API_BASE}/api/v1/listings/${listingId}`);
                 if (!res.ok) throw new Error('API fetch error');
-                const json = await res.json();
-                const l = json.data;
+                const l = (await res.json()).data;
+                const isAr = currentLang === 'ar';
 
-                const displayTitle = currentLang === 'ar' ? (l.title_ar || l.title_en) : (l.title_en || l.title_ar);
-                const displayDesc = currentLang === 'ar' ? (l.description_ar || l.description_en) : (l.description_en || l.description_ar);
-                const propType = currentLang === 'ar' ? (l.property_type_ar || 'وحدة') : (l.property_type_en || 'Unit');
-                const project = currentLang === 'ar' ? (l.project_name_ar || '--') : (l.project_name_en || '--');
-                const city = currentLang === 'ar' ? (l.city_name_ar || '') : (l.city_name_en || '');
+                const displayTitle = isAr ? (l.title_ar || l.title_en) : (l.title_en || l.title_ar);
+                const displayDesc = isAr ? (l.description_ar || l.description_en) : (l.description_en || l.description_ar);
+                const propType = isAr ? (l.property_type_ar || 'عقار') : (l.property_type_en || 'Property');
+                const project = isAr ? (l.project_name_ar || l.building_name || 'عقار مستقل') : (l.project_name_en || l.building_name || 'Standalone');
+                const city = isAr ? (l.city_name_ar || '') : (l.city_name_en || '');
+                const locDetail = l.district_name ? `${city} • ${l.district_name}` : city;
+                const scopeCode = (l.target_scope || 'UNIT').toUpperCase();
 
                 document.getElementById('view-title').textContent = displayTitle;
+                const editBtn = document.getElementById('view-edit-btn');
+                editBtn.style.display = 'inline-flex';
+                editBtn.textContent = isAr ? '✏️ تعديل الإعلان' : '✏️ Edit Listing';
+                editBtn.onclick = () => { closeModal('modal-view-listing'); openEditListingModal(listingId); };
 
-                const mediaGalleryHtml = l.media && l.media.length > 0 
-                    ? `<div class="media-gallery">` + l.media.map(m => `
-                        <div class="media-thumb" style="overflow:hidden;">
-                            ${(m.storage_uri && (m.storage_uri.startsWith('/ui/') || m.storage_uri.startsWith('http')))
-                                ? `<img src="${m.storage_uri}" alt="Media ${m.sort_order}" style="width:100%; height:100%; object-fit:cover;">`
-                                : `<span style="font-size: 1.5em;">🖼️</span>`}
-                            <small style="position: absolute; bottom: 2px; background:rgba(255,255,255,0.85); padding:0 4px; border-radius:3px; font-size: 0.7em;">#${m.sort_order}</small>
+                const unitsHtml = (l.units && l.units.length > 0 && (scopeCode !== 'UNIT' || l.units.length > 1))
+                    ? `<div style="margin-bottom: 16px;">
+                        <h4 style="margin: 0 0 8px 0;">${isAr ? `الوحدات المشمولة في الإعلان (${l.units.length} وحدات • المتاح ${l.available_units_count})` : `Included Units (${l.units.length})`}</h4>
+                        <div style="overflow-x:auto; border:1px solid var(--border); border-radius:8px;">
+                            <table style="font-size:0.8em;">
+                                <thead>
+                                    <tr>
+                                        <th>${isAr ? 'رقم الوحدة' : 'Unit #'}</th>
+                                        <th>${isAr ? 'النوع' : 'Type'}</th>
+                                        <th>${isAr ? 'الدور' : 'Floor'}</th>
+                                        <th>${isAr ? 'المساحة' : 'Area'}</th>
+                                        <th>${isAr ? 'الإيجار / السعر' : 'Price'}</th>
+                                        <th>${isAr ? 'الحالة' : 'Status'}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${l.units.map(u => {
+                                        const uPrice = u.rent_price ? `${Number(u.rent_price).toLocaleString()} ر.س/سنة` : (u.asking_price ? `${Number(u.asking_price).toLocaleString()} ر.س` : '--');
+                                        const stCol = u.status === 'AVAILABLE' ? '#16a34a' : (u.status === 'RESERVED' ? '#d97706' : '#dc2626');
+                                        return `<tr>
+                                            <td><strong>${u.unit_number}</strong> <small style="color:#64748b;">(${u.unit_id})</small></td>
+                                            <td>${isAr ? (u.property_type_ar || '--') : (u.property_type_en || '--')}</td>
+                                            <td>${u.floor_label || u.floor_no || '--'}</td>
+                                            <td>${u.area_sqm || '--'} م²</td>
+                                            <td><strong>${uPrice}</strong></td>
+                                            <td><span class="badge" style="background:#f1f5f9; color:${stCol};">${u.status || '--'}</span></td>
+                                        </tr>`;
+                                    }).join('')}
+                                </tbody>
+                            </table>
                         </div>
-                    `).join('') + `</div>`
-                    : `<p style="color: var(--text-muted); font-size: 0.85em;">No photos attached to unit yet.</p>`;
+                       </div>`
+                    : '';
 
                 document.getElementById('view-content').innerHTML = `
                     <div style="background: #f8fafc; padding: 14px; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 16px;">
-                        <div style="font-size: 1.1em; font-weight: 700; margin-bottom: 6px;">
-                            ${displayTitle} 
-                            <span class="badge badge-${(l.listing_source||'website').toLowerCase()}">${l.listing_source}</span>
+                        <div style="font-size: 1.08em; font-weight: 700; margin-bottom: 6px; display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                            <span>${displayTitle}</span>
+                            <span class="scope-badge scope-${scopeCode.toLowerCase()}">${scopeLabel(scopeCode, l.units_count)}</span>
+                            <span class="badge badge-${(l.listing_source || 'website').toLowerCase()}">${l.listing_source}</span>
                             <span class="badge ${l.status === 'PUBLISHED' ? 'badge-published' : 'badge-paused'}">${l.status}</span>
+                            ${l.campaign_name ? `<span class="badge" style="background:#ede9fe; color:#5b21b6;">📣 ${l.campaign_name}</span>` : ''}
                         </div>
-                        <div style="font-size: 0.9em; color: var(--text-muted);">
-                            Unit: <strong>${l.unit_number}</strong> (${propType}) | Project: <strong>${project}</strong> (${city}) | Ext ID: <strong>${l.external_listing_id || '--'}</strong>
+                        <div style="font-size: 0.88em; color: var(--text-muted); line-height:1.7;">
+                            ${isAr ? 'الهدف:' : 'Target:'} <strong>${l.unit_number || '--'}</strong> (${propType}${l.floor_label ? ` • ${l.floor_label}` : ''}) |
+                            ${isAr ? 'المشروع/المبنى:' : 'Project/Bld:'} <strong>${project}</strong> (${locDetail})
+                            ${l.developer_name ? ` | 🏢 <strong>${l.developer_name}</strong>` : ''}
+                            ${l.external_listing_id ? ` | ${isAr ? 'مرجع:' : 'Ref:'} <code>${l.external_listing_id}</code>` : ''}
                         </div>
                     </div>
 
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px;">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px;">
                         <div style="background: white; border: 1px solid var(--border); padding: 12px; border-radius: 6px;">
-                            <div style="font-size: 0.8em; color: var(--text-muted);">Asking Price (Sale)</div>
-                            <div style="font-size: 1.2em; font-weight: 700; color: var(--primary);">${l.asking_price ? Number(l.asking_price).toLocaleString() + ' SAR' : '--'}</div>
+                            <div style="font-size: 0.78em; color: var(--text-muted);">${isAr ? 'قيمة العرض / الإيجار' : 'Listing Price / Rent'}</div>
+                            <div style="font-size: 1.05em; font-weight: 700; color: var(--secondary); margin-top:4px;">${formatListingPrice(l)}</div>
                         </div>
                         <div style="background: white; border: 1px solid var(--border); padding: 12px; border-radius: 6px;">
-                            <div style="font-size: 0.8em; color: var(--text-muted);">Rental Value (Yearly)</div>
-                            <div style="font-size: 1.2em; font-weight: 700; color: var(--secondary);">${l.rent_price ? Number(l.rent_price).toLocaleString() + ' SAR' : '--'}</div>
+                            <div style="font-size: 0.78em; color: var(--text-muted);">${isAr ? 'إجمالي المساحة' : 'Total Area'}</div>
+                            <div style="font-size: 1.15em; font-weight: 700; color: var(--primary); margin-top:4px;">${l.total_area_sqm || l.area_sqm || '--'} م²</div>
+                        </div>
+                        <div style="background: white; border: 1px solid var(--border); padding: 12px; border-radius: 6px;">
+                            <div style="font-size: 0.78em; color: var(--text-muted);">${isAr ? 'الوحدات والمشغولات' : 'Units Count'}</div>
+                            <div style="font-size: 1.15em; font-weight: 700; color: #0f172a; margin-top:4px;">${l.units_count || 0} (${l.available_units_count || 0} ${isAr ? 'متاحة' : 'avail.'})</div>
                         </div>
                     </div>
+
+                    ${unitsHtml}
 
                     <div style="margin-bottom: 16px;">
-                        <h4 style="margin: 0 0 6px 0;">Description</h4>
-                        <p style="font-size: 0.9em; color: var(--text-muted); line-height: 1.5; margin: 0;">${displayDesc || 'No marketing description provided.'}</p>
+                        <h4 style="margin: 0 0 6px 0;">${isAr ? 'الوصف التسويقي' : 'Marketing Description'}</h4>
+                        <p style="font-size: 0.9em; color: var(--text-muted); line-height: 1.6; margin: 0;">${displayDesc || (isAr ? 'لا يوجد وصف مسجل.' : 'No marketing description provided.')}</p>
                     </div>
 
                     <div>
-                        <h4 style="margin: 0 0 6px 0;">Attached Property Media (${l.media ? l.media.length : 0})</h4>
-                        ${mediaGalleryHtml}
+                        <h4 style="margin: 0 0 6px 0;">🖼️ ${isAr ? `الصور والكروكيات المرفقة والموروثة (${(l.media || []).length})` : `Attached & Inherited Media (${(l.media || []).length})`}</h4>
+                        ${buildMediaCardsHtml(l.media || [])}
                     </div>
                 `;
-
                 document.getElementById('modal-view-listing').style.display = 'flex';
             } catch (err) {
                 alert('Failed to load listing details: ' + err.message);
             }
         }
 
-        // Actions: Pause & Publish
         async function pauseListing(listingId) {
             try {
                 const res = await fetch(`${API_BASE}/api/v1/listings/${listingId}/pause`, { method: 'POST' });
                 if (!res.ok) throw new Error('Failed to pause listing');
-                fetchSummary();
-                fetchListings();
-            } catch (err) {
-                alert(err.message);
-            }
+                fetchSummary(); fetchListings();
+            } catch (err) { alert(err.message); }
         }
-
         async function publishListing(listingId) {
             try {
                 const res = await fetch(`${API_BASE}/api/v1/listings/${listingId}/publish`, { method: 'POST' });
                 if (!res.ok) throw new Error('Failed to publish listing');
-                fetchSummary();
-                fetchListings();
-            } catch (err) {
-                alert(err.message);
-            }
+                fetchSummary(); fetchListings();
+            } catch (err) { alert(err.message); }
         }
-
         async function expireListing(listingId) {
             try {
                 const res = await fetch(`${API_BASE}/api/v1/listings/${listingId}/expire`, { method: 'POST' });
                 if (!res.ok) throw new Error('Failed to expire listing');
-                fetchSummary();
-                fetchListings();
-            } catch (err) {
-                alert(err.message);
+                fetchSummary(); fetchListings();
+            } catch (err) { alert(err.message); }
+        }
+
+        async function ensureFormLookupsLoaded() {
+            if (lookupsLoaded && cachedUnits.length > 0) return;
+            const [uRes, bRes, pRes, cRes] = await Promise.all([
+                fetch(`${API_BASE}/api/v1/units?page=1&page_size=250`),
+                fetch(`${API_BASE}/api/v1/buildings?page=1&page_size=200`),
+                fetch(`${API_BASE}/api/v1/projects?page=1&page_size=200`),
+                fetch(`${API_BASE}/api/v1/campaigns?page=1&page_size=100`),
+            ]);
+            cachedUnits = uRes.ok ? ((await uRes.json()).data || []) : [];
+            cachedBuildings = bRes.ok ? ((await bRes.json()).data || []) : [];
+            cachedProjects = pRes.ok ? ((await pRes.json()).data || []) : [];
+            cachedCampaigns = cRes.ok ? ((await cRes.json()).data || []) : [];
+            lookupsLoaded = true;
+        }
+
+        function populateFormDropdowns() {
+            const isAr = currentLang === 'ar';
+            document.getElementById('fl-campaign').innerHTML =
+                `<option value="">-- ${isAr ? 'بدون ربط بحملة تسويقية' : 'No Campaign Linked'} --</option>` +
+                cachedCampaigns.map(c => `<option value="${c.campaign_id}">${c.name} (${c.channel})</option>`).join('');
+
+            document.getElementById('fl-unit').innerHTML =
+                `<option value="">-- ${isAr ? 'اختر الوحدة' : 'Choose Unit'} --</option>` +
+                cachedUnits.map(u => {
+                    const ptName = isAr ? (u.property_type_name_ar || u.property_type_name || '') : (u.property_type_name_en || u.property_type_name || '');
+                    const loc = u.building_name || u.project_name_ar || u.district_name || u.city_name_ar || '';
+                    const fl = u.floor_label ? ` • ${u.floor_label}` : '';
+                    return `<option value="${u.unit_id}">${isAr ? 'الوحدة' : 'Unit'} ${u.unit_number} - ${ptName}${fl}${loc ? ` [${loc}]` : ''} (${u.status})</option>`;
+                }).join('');
+
+            document.getElementById('fl-multi-bld-filter').innerHTML =
+                `<option value="">${isAr ? 'جميع المباني والمشاريع' : 'All Buildings'}</option>` +
+                cachedBuildings.map(b => `<option value="${b.building_id}">${b.name} (${b.project_name_ar || b.building_code || ''})</option>`).join('');
+
+            document.getElementById('fl-building').innerHTML =
+                `<option value="">-- ${isAr ? 'اختر المبنى' : 'Choose Building'} --</option>` +
+                cachedBuildings.map(b => `<option value="${b.building_id}">${b.name} — ${b.project_name_ar || ''} (${b.planned_units_count || 0} ${isAr ? 'وحدات' : 'units'})</option>`).join('');
+
+            document.getElementById('fl-project').innerHTML =
+                `<option value="">-- ${isAr ? 'اختر المشروع' : 'Choose Project'} --</option>` +
+                cachedProjects.map(p => `<option value="${p.project_id}">${isAr ? (p.name_ar || p.name_en) : (p.name_en || p.name_ar)}</option>`).join('');
+        }
+
+        function onScopeChange() {
+            const scope = document.getElementById('fl-scope').value;
+            document.getElementById('fl-unit-group').style.display = scope === 'UNIT' ? 'block' : 'none';
+            document.getElementById('fl-multi-unit-group').style.display = scope === 'MULTI_UNIT' ? 'block' : 'none';
+            document.getElementById('fl-building-group').style.display = scope === 'BUILDING' ? 'block' : 'none';
+            document.getElementById('fl-project-group').style.display = scope === 'PROJECT' ? 'block' : 'none';
+            if (scope === 'MULTI_UNIT') renderMultiUnitsChecklist();
+            refreshFormMediaPreview();
+        }
+
+        function getFilteredMultiUnits() {
+            const bldFilter = document.getElementById('fl-multi-bld-filter').value;
+            const q = (document.getElementById('fl-multi-search').value || '').trim().toLowerCase();
+            return cachedUnits.filter(u => {
+                if (bldFilter && u.building_id !== bldFilter) return false;
+                if (q) {
+                    const hay = `${u.unit_number} ${u.property_type_name_ar || ''} ${u.property_type_name_en || ''} ${u.floor_label || ''} ${u.building_name || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+        }
+
+        function renderMultiUnitsChecklist() {
+            const isAr = currentLang === 'ar';
+            const listEl = document.getElementById('fl-multi-units-list');
+            const filtered = getFilteredMultiUnits();
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<div style="padding:10px; text-align:center; color:#64748b;">${isAr ? 'لا توجد وحدات مطابقة.' : 'No matching units.'}</div>`;
+            } else {
+                listEl.innerHTML = filtered.map(u => {
+                    const checked = selectedMultiUnitIds.has(u.unit_id) ? 'checked' : '';
+                    const ptName = isAr ? (u.property_type_name_ar || '') : (u.property_type_name_en || '');
+                    const price = u.rent_price ? `${Number(u.rent_price).toLocaleString()} ر.س/سنة` : (u.asking_price ? `${Number(u.asking_price).toLocaleString()} ر.س` : '--');
+                    return `
+                        <label class="unit-check-row">
+                            <span style="display:flex; align-items:center; gap:8px;">
+                                <input type="checkbox" value="${u.unit_id}" ${checked} onchange="onToggleMultiUnit('${u.unit_id}', this.checked)">
+                                <strong>${u.unit_number}</strong>
+                                <span style="color:#475569;">${ptName}${u.floor_label ? ` • ${u.floor_label}` : ''}</span>
+                                <span style="color:#64748b;">[${u.building_name || (isAr ? 'مستقل' : 'Standalone')}]</span>
+                            </span>
+                            <span style="white-space:nowrap;">
+                                <span>${u.area_sqm || '--'} م²</span> • <strong>${price}</strong>
+                                <span class="badge" style="background:#e2e8f0; margin-inline-start:4px;">${u.status}</span>
+                            </span>
+                        </label>`;
+                }).join('');
+            }
+            updateMultiUnitsSummary();
+        }
+
+        function onToggleMultiUnit(unitId, isChecked) {
+            if (isChecked) selectedMultiUnitIds.add(unitId);
+            else selectedMultiUnitIds.delete(unitId);
+            updateMultiUnitsSummary();
+            refreshFormMediaPreview();
+        }
+
+        function toggleVisibleMultiUnits(selectAll) {
+            getFilteredMultiUnits().forEach(u => {
+                if (selectAll) selectedMultiUnitIds.add(u.unit_id);
+                else selectedMultiUnitIds.delete(u.unit_id);
+            });
+            renderMultiUnitsChecklist();
+            refreshFormMediaPreview();
+        }
+
+        function updateMultiUnitsSummary() {
+            const isAr = currentLang === 'ar';
+            const selUnits = cachedUnits.filter(u => selectedMultiUnitIds.has(u.unit_id));
+            const areaSum = selUnits.reduce((acc, u) => acc + (Number(u.area_sqm) || 0), 0);
+            const rentSum = selUnits.reduce((acc, u) => acc + (Number(u.rent_price) || 0), 0);
+            const el = document.getElementById('fl-multi-summary');
+            if (selUnits.length === 0) {
+                el.textContent = isAr ? 'لم يتم اختيار أي وحدة بعد.' : 'No units selected yet.';
+            } else {
+                el.textContent = isAr
+                    ? `تم اختيار ${selUnits.length} وحدات • إجمالي المساحة: ${areaSum.toLocaleString()} م²${rentSum > 0 ? ` • إجمالي الإيجار السنوي: ${rentSum.toLocaleString()} ر.س` : ''}`
+                    : `${selUnits.length} unit(s) selected • Total Area: ${areaSum.toLocaleString()} m²${rentSum > 0 ? ` • Total Annual Rent: ${rentSum.toLocaleString()} SAR` : ''}`;
             }
         }
 
-        // Modals & Creation
-        function openNewListingModal() {
-            loadUnitsDropdown();
+        async function refreshFormMediaPreview() {
+            const isAr = currentLang === 'ar';
+            const scope = document.getElementById('fl-scope').value;
+            const strip = document.getElementById('fl-media-preview-strip');
+            const titleEl = document.getElementById('fl-media-preview-title');
+
+            let mediaItems = [];
+            try {
+                if (scope === 'UNIT') {
+                    const uid = document.getElementById('fl-unit').value;
+                    if (uid) {
+                        const r = await fetch(`${API_BASE}/api/v1/units/${uid}/media`);
+                        if (r.ok) mediaItems = (await r.json()).data || [];
+                    }
+                } else if (scope === 'MULTI_UNIT') {
+                    const uids = Array.from(selectedMultiUnitIds);
+                    if (uids.length > 0) {
+                        const responses = await Promise.all(uids.slice(0, 12).map(id => fetch(`${API_BASE}/api/v1/units/${id}/media`).then(r => r.ok ? r.json() : { data: [] })));
+                        const seen = new Set();
+                        responses.forEach(res => (res.data || []).forEach(m => {
+                            if (!seen.has(m.storage_uri)) { seen.add(m.storage_uri); mediaItems.push(m); }
+                        }));
+                    }
+                } else if (scope === 'BUILDING') {
+                    const bid = document.getElementById('fl-building').value;
+                    if (bid) {
+                        const r = await fetch(`${API_BASE}/api/v1/buildings/${bid}/media`);
+                        if (r.ok) mediaItems = (await r.json()).data || [];
+                    }
+                } else if (scope === 'PROJECT') {
+                    const pid = document.getElementById('fl-project').value;
+                    if (pid) {
+                        const r = await fetch(`${API_BASE}/api/v1/projects/${pid}/media`);
+                        if (r.ok) mediaItems = (await r.json()).data || [];
+                    }
+                }
+            } catch (e) { console.error(e); }
+
+            titleEl.textContent = isAr
+                ? `🖼️ الوسائط والصور والكروكيات التي ستظهر تلقائياً في الإعلان (${mediaItems.length})`
+                : `🖼️ Media & Floorplans Included Automatically in This Listing (${mediaItems.length})`;
+
+            if (mediaItems.length === 0) {
+                strip.innerHTML = isAr
+                    ? '<span>لا توجد وسائط محملة للأصل المختار بعد (أو اختر الأصل لعرض صوره ومخططاته).</span>'
+                    : '<span>Select a target asset to preview direct & inherited media.</span>';
+                return;
+            }
+            strip.innerHTML = mediaItems.slice(0, 8).map(m => {
+                const url = resolveMediaUrl(m.storage_uri);
+                const lbl = m.media_type === 'FLOORPLAN' ? (isAr ? 'مخطط' : 'Plan') : (isAr ? 'صورة' : 'Photo');
+                return `<div style="position:relative; width:74px; height:56px; border-radius:6px; overflow:hidden; border:1px solid #cbd5e1; background:#fff;" title="${m.source_label || lbl}">
+                    <img src="${url}" style="width:100%; height:100%; object-fit:cover;">
+                    <small style="position:absolute; bottom:0; left:0; right:0; background:rgba(15,23,42,0.72); color:#fff; font-size:0.65em; text-align:center;">${lbl}</small>
+                </div>`;
+            }).join('') + (mediaItems.length > 8 ? `<span>+${mediaItems.length - 8}</span>` : '');
+        }
+
+        async function openNewListingModal() {
+            editingListingId = null;
+            selectedMultiUnitIds = new Set();
+            await ensureFormLookupsLoaded();
+            populateFormDropdowns();
+
+            const isAr = currentLang === 'ar';
+            document.getElementById('modal-listing-title').textContent = i18nData[currentLang].modal_new_listing_title;
+            document.getElementById('btn-save-listing').textContent = i18nData[currentLang].btn_save_listing;
+            document.getElementById('fl-scope').value = 'UNIT';
+            document.getElementById('fl-campaign').value = document.getElementById('filter-campaign').value || '';
+            document.getElementById('fl-unit').value = '';
+            document.getElementById('fl-building').value = '';
+            document.getElementById('fl-project').value = '';
+            document.getElementById('fl-multi-bld-filter').value = '';
+            document.getElementById('fl-multi-search').value = '';
+            document.getElementById('fl-source').value = 'WEBSITE';
+            document.getElementById('fl-ext-id').value = '';
+            document.getElementById('fl-title-ar').value = '';
+            document.getElementById('fl-title-en').value = '';
+            document.getElementById('fl-desc-ar').value = '';
+            document.getElementById('fl-price-override').value = '';
+            document.getElementById('fl-expires').value = '';
+            document.getElementById('fl-status').value = 'PUBLISHED';
+
+            onScopeChange();
             document.getElementById('modal-listing').style.display = 'flex';
         }
 
-        function closeModal(id) {
-            document.getElementById(id).style.display = 'none';
-        }
+        async function openEditListingModal(listingId) {
+            await ensureFormLookupsLoaded();
+            populateFormDropdowns();
 
-        async function loadUnitsDropdown() {
-            const isAr = currentLang === 'ar';
-            const sel = document.getElementById('fl-unit');
-            sel.innerHTML = `<option value="">${isAr ? 'جاري تحميل الوحدات...' : 'Loading units...'}</option>`;
-            try {
-                const res = await fetch(`${API_BASE}/api/v1/units?page=1&page_size=100`);
-                if (!res.ok) throw new Error('API fetch error');
-                const json = await res.json();
-                sel.innerHTML = `<option value="">-- ${isAr ? 'اختر الوحدة' : 'Choose Unit'} --</option>` +
-                    json.data.map(u => {
-                        const ptName = isAr ? (u.property_type_name_ar || u.property_type_name || '') : (u.property_type_name_en || u.property_type_name || '');
-                        return `<option value="${u.unit_id}">${isAr ? 'الوحدة' : 'Unit'} ${u.unit_number} - ${ptName} (${u.status})</option>`;
-                    }).join('');
-            } catch (err) {
-                sel.innerHTML = `<option value="">${isAr ? 'فشل تحميل الوحدات' : 'Failed to load units'}</option>`;
+            const res = await fetch(`${API_BASE}/api/v1/listings/${listingId}`);
+            if (!res.ok) return alert('Failed to fetch listing');
+            const l = (await res.json()).data;
+
+            editingListingId = listingId;
+            const scope = (l.target_scope || 'UNIT').toUpperCase();
+            selectedMultiUnitIds = new Set((l.units || []).map(u => u.unit_id));
+            if (l.unit_id && selectedMultiUnitIds.size === 0 && (scope === 'UNIT' || scope === 'MULTI_UNIT')) {
+                selectedMultiUnitIds.add(l.unit_id);
             }
+
+            document.getElementById('modal-listing-title').textContent = `${i18nData[currentLang].modal_edit_listing_title} (${listingId})`;
+            document.getElementById('btn-save-listing').textContent = i18nData[currentLang].btn_update_listing;
+            document.getElementById('fl-scope').value = scope;
+            document.getElementById('fl-campaign').value = l.campaign_id || '';
+            document.getElementById('fl-unit').value = l.unit_id || '';
+            document.getElementById('fl-building').value = l.building_id || '';
+            document.getElementById('fl-project').value = l.project_id || '';
+            document.getElementById('fl-multi-bld-filter').value = l.building_id || '';
+            document.getElementById('fl-multi-search').value = '';
+            document.getElementById('fl-source').value = l.listing_source || 'WEBSITE';
+            document.getElementById('fl-ext-id').value = l.external_listing_id || '';
+            document.getElementById('fl-title-ar').value = l.title_ar || '';
+            document.getElementById('fl-title-en').value = l.title_en || '';
+            document.getElementById('fl-desc-ar').value = l.description_ar || '';
+            document.getElementById('fl-price-override').value = l.price_override != null ? l.price_override : '';
+            document.getElementById('fl-expires').value = l.expires_at ? l.expires_at.slice(0, 10) : '';
+            document.getElementById('fl-status').value = l.status || 'PAUSED';
+
+            onScopeChange();
+            document.getElementById('modal-listing').style.display = 'flex';
         }
 
-        async function handleCreateListing(e) {
+        function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+
+        async function handleSaveListing(e) {
             e.preventDefault();
+            const isAr = currentLang === 'ar';
+            const scope = document.getElementById('fl-scope').value;
+            const unitVal = document.getElementById('fl-unit').value || null;
+            const unitIdsArr = Array.from(selectedMultiUnitIds);
+            const bldVal = document.getElementById('fl-building').value || null;
+            const prjVal = document.getElementById('fl-project').value || null;
+
+            if (scope === 'UNIT' && !unitVal) return alert(isAr ? 'يرجى اختيار الوحدة العقارية.' : 'Please select a unit.');
+            if (scope === 'MULTI_UNIT' && unitIdsArr.length === 0) return alert(isAr ? 'يرجى اختيار وحدة واحدة على الأقل.' : 'Please select at least one unit.');
+            if (scope === 'BUILDING' && !bldVal) return alert(isAr ? 'يرجى اختيار المبنى.' : 'Please select a building.');
+            if (scope === 'PROJECT' && !prjVal) return alert(isAr ? 'يرجى اختيار المشروع.' : 'Please select a project.');
+
+            const poRaw = document.getElementById('fl-price-override').value;
             const body = {
-                unit_id: document.getElementById('fl-unit').value,
+                target_scope: scope,
+                unit_id: scope === 'UNIT' ? unitVal : (scope === 'MULTI_UNIT' ? unitIdsArr[0] : null),
+                unit_ids: scope === 'MULTI_UNIT' ? unitIdsArr : (scope === 'UNIT' ? [unitVal] : []),
+                building_id: scope === 'BUILDING' ? bldVal : null,
+                project_id: scope === 'PROJECT' ? prjVal : null,
+                campaign_id: document.getElementById('fl-campaign').value || null,
+                price_override: poRaw !== '' ? parseFloat(poRaw) : null,
                 listing_source: document.getElementById('fl-source').value,
                 external_listing_id: document.getElementById('fl-ext-id').value || null,
                 title_ar: document.getElementById('fl-title-ar').value,
                 title_en: document.getElementById('fl-title-en').value,
                 description_ar: document.getElementById('fl-desc-ar').value || null,
-                expires_at: document.getElementById('fl-expires').value || null,
-                status: document.getElementById('fl-status').value
+                expires_at: document.getElementById('fl-expires').value ? `${document.getElementById('fl-expires').value}T21:00:00Z` : null,
+                status: document.getElementById('fl-status').value,
             };
 
             try {
-                const res = await fetch(`${API_BASE}/api/v1/listings`, {
-                    method: 'POST',
+                const url = editingListingId ? `${API_BASE}/api/v1/listings/${editingListingId}` : `${API_BASE}/api/v1/listings`;
+                const method = editingListingId ? 'PATCH' : 'POST';
+                const res = await fetch(url, {
+                    method,
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
                 });
-                if (!res.ok) throw new Error('Failed to create listing');
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.detail || 'Failed to save listing');
                 closeModal('modal-listing');
                 fetchSummary();
                 fetchListings();
@@ -957,15 +1461,25 @@
             }
         }
 
-        document.addEventListener('DOMContentLoaded', () => {
+        document.addEventListener('DOMContentLoaded', async () => {
             initTypography();
+            await loadCampaignFilter();
+            const urlParams = new URLSearchParams(window.location.search);
+            const campParam = urlParams.get('campaign_id');
+            const searchParam = urlParams.get('search');
+            if (campParam) {
+                const sel = document.getElementById('filter-campaign');
+                if (sel) sel.value = campParam;
+            }
+            if (searchParam) {
+                const sb = document.getElementById('search-box');
+                if (sb) sb.value = searchParam;
+            }
             setLanguage(currentLang);
             fetchSummary();
-            fetchListings();
         });
     </script>
     <script src="common.js"></script>
     <script src="user_session.js?v=20261019_rbac_v2"></script>
 </body>
 </html>
-

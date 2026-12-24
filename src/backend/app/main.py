@@ -40,6 +40,7 @@ async def reservation_expiry_worker():
                         try:
                             from app.services.workflow_engine import WorkflowEngine
                             await WorkflowEngine.process_expired_reservations(conn)
+                            await WorkflowEngine.process_expired_contracts(conn)
                         finally:
                             await conn.execute("SELECT pg_advisory_unlock($1)", ADVISORY_LOCK_RESERVATIONS)
         except asyncio.CancelledError:

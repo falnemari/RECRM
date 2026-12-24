@@ -1954,23 +1954,35 @@
             overlay.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.65); display:flex; align-items:center; justify-content:center; z-index:99998;';
             document.body.appendChild(overlay);
         }
-        const domains = ['leads', 'pipeline', 'inventory', 'sales', 'maintenance', 'collections', 'commissions', 'marketing', 'security', 'integrations/health'];
+        const domains = [
+            { id: 'leads', label: 'العملاء المحتملين (Leads)' },
+            { id: 'pipeline', label: 'مسار الصفقات (Pipeline)' },
+            { id: 'inventory', label: 'المخزون والوحدات (Inventory)' },
+            { id: 'sales', label: 'المبيعات والعقود (Sales)' },
+            { id: 'maintenance', label: 'الصيانة وأوامر العمل (Maintenance)' },
+            { id: 'collections', label: 'التحصيلات الإيجارية (Collections)' },
+            { id: 'commissions', label: 'العمولات والسعي (Commissions)' },
+            { id: 'marketing', label: 'الحملات التسويقية (Marketing)' },
+            { id: 'security', label: 'الأمان وسجلات الدخول (Security)' },
+            { id: 'integrations/health', label: 'صحة التكاملات (Integrations Health)' },
+        ];
         overlay.innerHTML = `
-            <div style="background:#fff; border-radius:12px; max-width:880px; width:95%; max-height:88vh; overflow-y:auto; padding:20px;">
+            <div dir="rtl" style="background:#fff; border-radius:12px; max-width:900px; width:95%; max-height:88vh; overflow-y:auto; padding:20px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                    <h3 style="margin:0;">📊 Enterprise Domain Reports & CSV Export</h3>
+                    <h3 style="margin:0;">📊 مركز التقارير التنفيذية وتصدير Excel / CSV</h3>
                     <button type="button" onclick="document.getElementById('recrm-reports-hub-modal').style.display='none'" style="border:none; background:#e2e8f0; border-radius:6px; padding:4px 10px; cursor:pointer;">✕</button>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
                     <select id="rep-domain-sel" style="padding:6px 10px; border:1px solid #cbd5e1; border-radius:6px;">
-                        ${domains.map(d => `<option value="${d}">${d.toUpperCase()}</option>`).join('')}
+                        ${domains.map(d => `<option value="${d.id}">${d.label}</option>`).join('')}
                     </select>
                     <input type="date" id="rep-from" style="padding:6px; border:1px solid #cbd5e1; border-radius:6px;">
                     <input type="date" id="rep-to" style="padding:6px; border:1px solid #cbd5e1; border-radius:6px;">
-                    <button type="button" id="rep-run-btn" style="background:#2563eb; color:#fff; border:none; border-radius:6px; padding:6px 14px; cursor:pointer; font-weight:700;">Run Report</button>
-                    <button type="button" id="rep-csv-btn" style="background:#0f172a; color:#fff; border:none; border-radius:6px; padding:6px 14px; cursor:pointer; font-weight:700;">⬇ Export CSV</button>
+                    <button type="button" id="rep-run-btn" style="background:#2563eb; color:#fff; border:none; border-radius:6px; padding:6px 14px; cursor:pointer; font-weight:700;">تشغيل التقرير</button>
+                    <button type="button" id="rep-xlsx-btn" style="background:#15803d; color:#fff; border:none; border-radius:6px; padding:6px 14px; cursor:pointer; font-weight:700;">📊 تصدير Excel (.xlsx)</button>
+                    <button type="button" id="rep-csv-btn" style="background:#0f172a; color:#fff; border:none; border-radius:6px; padding:6px 14px; cursor:pointer; font-weight:700;">⬇ تصدير CSV</button>
                 </div>
-                <pre id="rep-summary-box" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; font-size:0.84em; overflow-x:auto;">Select a domain and click Run Report.</pre>
+                <pre id="rep-summary-box" dir="ltr" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; font-size:0.84em; overflow-x:auto;">اختر التقرير ثم اضغط تشغيل التقرير أو التصدير بصيغة Excel / CSV.</pre>
             </div>
         `;
         overlay.style.display = 'flex';
@@ -1986,6 +1998,10 @@
             const dom = document.getElementById('rep-domain-sel').value;
             const res = await apiRequest(`/api/v1/reports/${dom}?${buildParams('json')}`);
             document.getElementById('rep-summary-box').textContent = JSON.stringify(res.data.summary, null, 2) + `\n\nSample Rows (${res.data.count}):\n` + JSON.stringify((res.data.rows || []).slice(0, 5), null, 2);
+        };
+        document.getElementById('rep-xlsx-btn').onclick = () => {
+            const dom = document.getElementById('rep-domain-sel').value;
+            window.open(`${getApiBase()}/api/v1/reports/${dom}?${buildParams('xlsx')}`, '_blank');
         };
         document.getElementById('rep-csv-btn').onclick = () => {
             const dom = document.getElementById('rep-domain-sel').value;
@@ -2005,6 +2021,7 @@
     const RECRM = {
         api,
         apiRequest,
+        showToast,
         ui: {
             toast: showToast,
             confirm: confirmDialog,

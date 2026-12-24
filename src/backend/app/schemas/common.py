@@ -54,3 +54,33 @@ class ErrorDetail(BaseModel):
 class ErrorEnvelope(BaseModel):
     error: ErrorDetail
 
+
+def format_customer_display_name(
+    row: Optional[Any],
+    fallback: Optional[str] = None,
+    include_rep: bool = False,
+) -> Optional[str]:
+    """
+    Resolve display name for a customer record/dict:
+      - For COMPANY: prioritize company_name; optionally append authorized representative if present.
+      - For INDIVIDUAL: prioritize first_name + last_name, falling back to company_name.
+    """
+    if not row:
+        return fallback
+    getter = row.get if isinstance(row, dict) else lambda k, d=None: row[k] if k in row else d
+    c_type = (getter("customer_type") or "").upper()
+    comp = (getter("company_name") or "").strip()
+    fn = (getter("first_name") or "").strip()
+    ln = (getter("last_name") or "").strip()
+    person = f"{fn} {ln}".strip()
+    if person.lower() == "new customer" and (c_type == "COMPANY" or comp):
+        person = ""
+    if c_type == "COMPANY" or (comp and not person):
+        if comp:
+            if include_rep and person:
+                return f"{comp} (المفوض: {person})"
+            return comp
+        return person or fallback
+    return person or comp or fallback
+
+

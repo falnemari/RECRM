@@ -10,6 +10,7 @@ class CustomerOut(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     full_name: Optional[str] = None
+    authorized_person_name: Optional[str] = None
     company_name: Optional[str] = None
     nationality_code: Optional[str] = None
     preferred_language: str

@@ -66,6 +66,8 @@ async def inbound_leads_webhook(
     first_name = body.get("first_name") or body.get("name") or "Web Lead"
     mobile = body.get("mobile") or body.get("phone") or "+966500000001"
     inquiry_type = (body.get("inquiry_type") or "BUY").upper()
+    campaign_id = body.get("campaign_id")
+    listing_id = body.get("listing_id")
 
     async with conn.transaction():
         cust_id, is_dup, _ = await WorkflowEngine.find_or_create_customer(
@@ -76,15 +78,26 @@ async def inbound_leads_webhook(
             mobile=mobile,
             email=body.get("email"),
         )
+        if listing_id and not campaign_id:
+            campaign_id = await conn.fetchval("SELECT campaign_id FROM listings WHERE listing_id = $1", listing_id)
         lead_id = await get_next_id(conn, "leads", "lead")
         await conn.execute(
             """
-            INSERT INTO leads (lead_id, organization_id, customer_id, inquiry_type, status, priority, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, 'NEW', 'HIGH', now(), now())
+            INSERT INTO leads (lead_id, organization_id, customer_id, inquiry_type, status, priority, campaign_id, listing_id, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, 'NEW', 'HIGH', $5, $6, now(), now())
             """,
-            lead_id, org_id, cust_id, inquiry_type,
+            lead_id, org_id, cust_id, inquiry_type, campaign_id, listing_id,
         )
-        await AuditService.record(conn, "LEAD", lead_id, "WEBHOOK_INGEST", new_val={"source": body.get("source", "webhook"), "customer_id": cust_id})
+        await WorkflowEngine.record_lead_event(
+            conn, lead_id=lead_id, event_type="CREATED",
+            metadata={"source": body.get("source", "webhook"), "campaign_id": campaign_id, "listing_id": listing_id},
+        )
+        if campaign_id:
+            await WorkflowEngine.sync_lead_campaign_attribution(
+                conn, lead_id=lead_id, campaign_id=campaign_id, listing_id=listing_id,
+                utm_source=body.get("utm_source"), utm_medium=body.get("utm_medium"), conversion_stage="NEW",
+            )
+        await AuditService.record(conn, "LEAD", lead_id, "WEBHOOK_INGEST", new_val={"source": body.get("source", "webhook"), "customer_id": cust_id, "campaign_id": campaign_id})
 
     result = {"lead_id": lead_id, "customer_id": cust_id, "deduplicated_customer": is_dup, "idempotent_replay": False}
     if cache_key:
@@ -182,6 +195,8 @@ async def inbound_portals_webhook(
 
     portal = (body.get("portal") or "AQAR").upper()
     org_id = await conn.fetchval("SELECT organization_id FROM organizations LIMIT 1")
+    campaign_id = body.get("campaign_id")
+    listing_id = body.get("listing_id")
     async with conn.transaction():
         cust_id, _, _ = await WorkflowEngine.find_or_create_customer(
             conn=conn,
@@ -189,14 +204,25 @@ async def inbound_portals_webhook(
             first_name=body.get("inquirer_name") or f"{portal} Prospect",
             mobile=body.get("mobile") or "+966500000002",
         )
+        if listing_id and not campaign_id:
+            campaign_id = await conn.fetchval("SELECT campaign_id FROM listings WHERE listing_id = $1", listing_id)
         lead_id = await get_next_id(conn, "leads", "lead")
         await conn.execute(
             """
-            INSERT INTO leads (lead_id, organization_id, customer_id, unit_id, inquiry_type, status, priority, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, 'NEW', 'HIGH', now(), now())
+            INSERT INTO leads (lead_id, organization_id, customer_id, unit_id, inquiry_type, status, priority, campaign_id, listing_id, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, 'NEW', 'HIGH', $6, $7, now(), now())
             """,
-            lead_id, org_id, cust_id, body.get("unit_id"), (body.get("inquiry_type") or "BUY").upper(),
+            lead_id, org_id, cust_id, body.get("unit_id"), (body.get("inquiry_type") or "BUY").upper(), campaign_id, listing_id,
         )
+        await WorkflowEngine.record_lead_event(
+            conn, lead_id=lead_id, event_type="CREATED",
+            metadata={"portal": portal, "campaign_id": campaign_id, "listing_id": listing_id},
+        )
+        if campaign_id:
+            await WorkflowEngine.sync_lead_campaign_attribution(
+                conn, lead_id=lead_id, campaign_id=campaign_id, listing_id=listing_id,
+                utm_source=portal.lower(), utm_medium="portal", conversion_stage="NEW",
+            )
 
     result = {"portal": portal, "lead_id": lead_id, "customer_id": cust_id, "idempotent_replay": False}
     if cache_key:

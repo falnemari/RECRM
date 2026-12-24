@@ -26,6 +26,10 @@ class DocumentOut(BaseModel):
     customer_name: Optional[str] = None
     unit_id: Optional[str] = None
     unit_number: Optional[str] = None
+    building_id: Optional[str] = None
+    building_name: Optional[str] = None
+    project_id: Optional[str] = None
+    project_name: Optional[str] = None
     contract_id: Optional[str] = None
     contract_number: Optional[str] = None
     lead_id: Optional[str] = None
@@ -47,6 +51,8 @@ class DocumentOut(BaseModel):
     created_at: datetime
     is_expired: bool = False
     is_expiring_soon: bool = False
+    is_inherited: bool = False
+    source_label: Optional[str] = None
 
 class DocumentCreateIn(BaseModel):
     file_name: str = Field(..., min_length=3)
@@ -54,6 +60,8 @@ class DocumentCreateIn(BaseModel):
     document_type_id: Optional[str] = None
     customer_id: Optional[str] = None
     unit_id: Optional[str] = None
+    building_id: Optional[str] = None
+    project_id: Optional[str] = None
     contract_id: Optional[str] = None
     lead_id: Optional[str] = None
     opportunity_id: Optional[str] = None
@@ -72,6 +80,8 @@ class DocumentUpdateIn(BaseModel):
     document_type_code: Optional[str] = None
     customer_id: Optional[str] = None
     unit_id: Optional[str] = None
+    building_id: Optional[str] = None
+    project_id: Optional[str] = None
     contract_id: Optional[str] = None
     lead_id: Optional[str] = None
     opportunity_id: Optional[str] = None
@@ -90,6 +100,8 @@ class DocumentGenerateIn(BaseModel):
     task_id: Optional[str] = None
     unit_id: Optional[str] = None
     customer_id: Optional[str] = None
+    building_id: Optional[str] = None
+    project_id: Optional[str] = None
     contract_id: Optional[str] = None
     custom_title: Optional[str] = None
     custom_payload: Optional[Dict[str, Any]] = None

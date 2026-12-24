@@ -401,7 +401,7 @@ async def get_funnel_dashboard(
     opp_rows = await conn.fetch(f"""
         SELECT 
             o.opportunity_id, o.lead_id, o.customer_id, o.expected_value, o.stage, o.created_at,
-            COALESCE(NULLIF(TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')), ''), c.company_name, 'Customer') AS customer_name,
+            COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Customer') AS customer_name,
             c.mobile AS customer_mobile,
             u.full_name AS agent_name,
             un.unit_id, un.unit_number, b.name AS building_name, p.name_en AS project_name,
@@ -442,7 +442,7 @@ async def get_funnel_dashboard(
             COALESCE(l.budget_max, l.budget_min, 0) AS expected_value,
             l.status AS stage,
             l.created_at,
-            COALESCE(NULLIF(TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')), ''), c.company_name, 'Customer') AS customer_name,
+            COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Customer') AS customer_name,
             c.mobile AS customer_mobile,
             u.full_name AS agent_name,
             l.unit_id,
@@ -521,7 +521,7 @@ async def get_funnel_dashboard(
             COALESCE(u.branch_id, l.branch_id) AS branch_id,
             a.user_id,
             a.lead_id,
-            COALESCE(NULLIF(TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')), ''), c.company_name, 'Customer') AS customer_name
+            COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Customer') AS customer_name
         FROM activities a
         LEFT JOIN workflow_templates wt ON a.template_id = wt.template_id
         LEFT JOIN activity_types at ON a.activity_type_id = at.activity_type_id
@@ -542,7 +542,7 @@ async def get_funnel_dashboard(
             u.branch_id,
             v.agent_user_id AS user_id,
             NULL AS lead_id,
-            COALESCE(NULLIF(TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')), ''), c.company_name, 'Customer') AS customer_name
+            COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Customer') AS customer_name
         FROM viewings v
         LEFT JOIN units un ON v.unit_id = un.unit_id
         LEFT JOIN users u ON v.agent_user_id = u.user_id
@@ -560,7 +560,7 @@ async def get_funnel_dashboard(
             COALESCE(u.branch_id, l.branch_id) AS branch_id,
             t.assigned_user_id AS user_id,
             t.lead_id,
-            COALESCE(NULLIF(TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')), ''), c.company_name, 'Customer') AS customer_name
+            COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Customer') AS customer_name
         FROM tasks t
         LEFT JOIN workflow_templates wt ON t.template_id = wt.template_id
         LEFT JOIN users u ON t.assigned_user_id = u.user_id
@@ -579,7 +579,7 @@ async def get_funnel_dashboard(
             l.branch_id,
             l.assigned_user_id AS user_id,
             cm.lead_id,
-            COALESCE(NULLIF(TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')), ''), c.company_name, 'Customer') AS customer_name
+            COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Customer') AS customer_name
         FROM communications cm
         LEFT JOIN workflow_templates wt ON cm.template_id = wt.template_id
         LEFT JOIN customers c ON cm.customer_id = c.customer_id
@@ -590,14 +590,14 @@ async def get_funnel_dashboard(
         SELECT 
             l.lead_id AS id,
             'LEAD_UPDATE' AS event_type,
-            ('Inbound Lead: ' || l.inquiry_type || ' — ' || COALESCE(NULLIF(TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')), ''), c.company_name, 'New Customer')) AS title,
+            ('Inbound Lead: ' || l.inquiry_type || ' — ' || COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'New Customer')) AS title,
             ('Priority: ' || l.priority || ' | Status: ' || l.status || CASE WHEN l.assigned_user_id IS NULL THEN ' (Unassigned)' ELSE (' (Agent: ' || COALESCE(u.full_name, 'Assigned') || ')') END) AS description,
             COALESCE(l.created_at, now()) AS occurred_at,
             COALESCE(u.full_name, 'System / Inbound') AS actor_name,
             l.branch_id,
             l.assigned_user_id AS user_id,
             l.lead_id,
-            COALESCE(NULLIF(TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')), ''), c.company_name, 'Customer') AS customer_name
+            COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Customer') AS customer_name
         FROM leads l
         LEFT JOIN users u ON l.assigned_user_id = u.user_id
         LEFT JOIN customers c ON l.customer_id = c.customer_id
@@ -690,16 +690,16 @@ async def get_finance_dashboard(
     elif target_branch_id:
         branch_name = await conn.fetchval("SELECT name FROM branches WHERE branch_id = $1", target_branch_id)
 
-    # 1. 10 Live Direct Financial KPIs from re_db
+    # 1. 10 Live Direct Financial KPIs from re_db (filter direction = 'AR' so AP vendor ad payables do not inflate cash inflows)
     # KPI 1: Actual Collected Cash Inflow
     payments_collected = await conn.fetchval("SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE status != 'CANCELLED'") or 0.0
-    invoices_collected = await conn.fetchval("SELECT COALESCE(SUM(amount_paid), 0) FROM invoices WHERE status != 'CANCELLED'") or 0.0
+    invoices_collected = await conn.fetchval("SELECT COALESCE(SUM(amount_paid), 0) FROM invoices WHERE status != 'CANCELLED' AND COALESCE(direction, 'AR') = 'AR'") or 0.0
     rent_collected = await conn.fetchval("SELECT COALESCE(SUM(amount_paid), 0) FROM rent_collections WHERE status = 'PAID'") or 0.0
     actual_collected_cash = float(payments_collected) + float(invoices_collected) + float(rent_collected)
 
     # KPI 2: Outstanding Receivables
     pending_payments = await conn.fetchval("SELECT COALESCE(SUM(amount_due - amount_paid), 0) FROM payments WHERE status = 'DUE'") or 0.0
-    pending_invoices = await conn.fetchval("SELECT COALESCE(SUM(total_amount - amount_paid), 0) FROM invoices WHERE status = 'PENDING'") or 0.0
+    pending_invoices = await conn.fetchval("SELECT COALESCE(SUM(total_amount - amount_paid), 0) FROM invoices WHERE status = 'PENDING' AND COALESCE(direction, 'AR') = 'AR'") or 0.0
     pending_rent = await conn.fetchval("SELECT COALESCE(SUM(amount_due - amount_paid), 0) FROM rent_collections WHERE status IN ('DUE', 'PENDING')") or 0.0
     pending_receivables = float(pending_payments) + float(pending_invoices) + float(pending_rent)
 
@@ -715,15 +715,16 @@ async def get_finance_dashboard(
     # KPI 4: Brokerage Fees Invoiced
     brokerage_fees_invoiced = float(await conn.fetchval("""
         SELECT COALESCE(SUM(total_amount), 0) FROM invoices 
-        WHERE invoice_type = 'TAX_INVOICE' AND status != 'CANCELLED' 
+        WHERE invoice_type = 'TAX_INVOICE' AND status != 'CANCELLED' AND COALESCE(direction, 'AR') = 'AR'
+          AND COALESCE(transaction_type, 'SALE') != 'MARKETING'
           AND (line_items::text ILIKE '%سعي%' OR line_items::text ILIKE '%brokerage%' OR payer_type = 'CUSTOMER')
     """) or 0.0)
 
     # KPI 5: Rental Inflows
     rental_inflows = float(rent_collected)
 
-    # KPI 6: VAT (15%) Total
-    vat_amount = float(await conn.fetchval("SELECT COALESCE(SUM(vat_amount), 0) FROM invoices WHERE status != 'CANCELLED'") or 0.0)
+    # KPI 6: VAT (15%) Total (Output Tax on AR Tax Invoices)
+    vat_amount = float(await conn.fetchval("SELECT COALESCE(SUM(vat_amount), 0) FROM invoices WHERE status != 'CANCELLED' AND COALESCE(direction, 'AR') = 'AR'") or 0.0)
 
     # KPI 7: Real Estate Transaction Tax RETT (5%)
     rett_amount = float(await conn.fetchval("""
@@ -777,8 +778,8 @@ async def get_finance_dashboard(
     inv_rows = await conn.fetch("""
         SELECT 
             inv.invoice_id, inv.invoice_number, inv.invoice_type, inv.payer_type,
-            COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS payer_name,
-            cust.mobile AS payer_mobile,
+            COALESCE(CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END, v.vendor_name) AS payer_name,
+            COALESCE(cust.mobile, v.phone) AS payer_mobile,
             inv.transaction_type,
             CAST(inv.subtotal AS FLOAT) AS subtotal,
             CAST(inv.vat_amount AS FLOAT) AS vat_amount,
@@ -792,6 +793,7 @@ async def get_finance_dashboard(
             inv.opportunity_id
         FROM invoices inv
         LEFT JOIN customers cust ON inv.payer_customer_id = cust.customer_id
+        LEFT JOIN vendors v ON inv.vendor_id = v.vendor_id
         LEFT JOIN units u ON inv.unit_id = u.unit_id
         LEFT JOIN contracts con ON inv.contract_id = con.contract_id
         ORDER BY CAST(substring(inv.invoice_id from '[0-9]+') AS INTEGER) DESC
@@ -827,7 +829,7 @@ async def get_finance_dashboard(
         FROM (
             SELECT 
                 p.payment_id, p.contract_id, con.contract_number,
-                COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+                CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
                 p.payment_reference,
                 p.due_date::text AS due_date,
                 CAST(p.amount_due AS FLOAT) AS amount_due,
@@ -847,7 +849,7 @@ async def get_finance_dashboard(
                 rc.rent_collection_id AS payment_id,
                 COALESCE(con.contract_id, ten.tenancy_id, rc.tenancy_id) AS contract_id,
                 ten.contract_number,
-                COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+                CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
                 rc.rent_collection_id AS payment_reference,
                 rc.due_date::text AS due_date,
                 CAST(rc.amount_due AS FLOAT) AS amount_due,
@@ -878,7 +880,7 @@ async def get_finance_dashboard(
             a.created_at AS occurred_at,
             u.full_name AS actor_name,
             a.lead_id,
-            COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name
+            CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name
         FROM activities a
         JOIN activity_types at ON a.activity_type_id = at.activity_type_id
         LEFT JOIN users u ON a.user_id = u.user_id
@@ -896,7 +898,7 @@ async def get_finance_dashboard(
                 COALESCE(a.description, at.name, 'العمليات المالية') AS description, 
                 a.created_at AS occurred_at,
                 u.full_name AS actor_name, a.lead_id,
-                COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name
+                CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name
             FROM activities a
             JOIN activity_types at ON a.activity_type_id = at.activity_type_id
             LEFT JOIN users u ON a.user_id = u.user_id
@@ -1406,7 +1408,7 @@ async def get_agenda_calendar(
     task_sql = f"""
         SELECT t.task_id, t.title, t.due_at, t.lead_id, t.opportunity_id, t.priority, t.status,
                t.assigned_user_id, u.full_name AS assigned_user_name, b.name AS branch_name,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name
         FROM tasks t
         LEFT JOIN users u ON t.assigned_user_id = u.user_id
         LEFT JOIN branches b ON u.branch_id = b.branch_id
@@ -1489,7 +1491,7 @@ async def get_agenda_calendar(
         SELECT v.viewing_id, v.lead_id, v.opportunity_id, v.unit_id, un.unit_number,
                v.scheduled_start, v.scheduled_end, v.status, v.agent_user_id,
                u.full_name AS assigned_user_name, b.name AS branch_name,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name
         FROM viewings v
         LEFT JOIN units un ON v.unit_id = un.unit_id
         LEFT JOIN users u ON v.agent_user_id = u.user_id
@@ -1576,7 +1578,7 @@ async def get_agenda_calendar(
         SELECT r.reservation_id, r.reservation_number, r.opportunity_id, opp.lead_id,
                r.unit_id, un.unit_number, r.reserved_at, r.expires_at, r.deposit_amount, r.status,
                opp.assigned_user_id, u.full_name AS assigned_user_name, b.name AS branch_name,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name
         FROM reservations r
         LEFT JOIN opportunities opp ON r.opportunity_id = opp.opportunity_id
         LEFT JOIN units un ON r.unit_id = un.unit_id
@@ -1654,7 +1656,7 @@ async def get_agenda_calendar(
     rc_sql = f"""
         SELECT rc.rent_collection_id, rc.tenancy_id, ten.unit_id, un.unit_number,
                rc.due_date, rc.amount_due, rc.amount_paid, rc.status,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                ten.lead_id, ten.opportunity_id, ten.contract_number
         FROM rent_collections rc
         JOIN tenancies ten ON rc.tenancy_id = ten.tenancy_id
@@ -1966,7 +1968,7 @@ async def get_financial_schedule(
         SELECT inv.invoice_id, inv.invoice_number, inv.invoice_type, inv.lead_id, inv.opportunity_id,
                inv.unit_id, un.unit_number, inv.total_amount, inv.amount_paid, inv.status,
                inv.due_date, inv.paid_at,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                u.full_name AS assigned_user_name, b.name AS branch_name
         FROM invoices inv
         LEFT JOIN units un ON inv.unit_id = un.unit_id
@@ -2064,7 +2066,7 @@ async def get_financial_schedule(
         SELECT r.reservation_id, r.reservation_number, r.opportunity_id, opp.lead_id,
                r.unit_id, un.unit_number, r.deposit_amount, r.status,
                r.reserved_at, r.expires_at,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                u.full_name AS assigned_user_name, b.name AS branch_name
         FROM reservations r
         LEFT JOIN opportunities opp ON r.opportunity_id = opp.opportunity_id
@@ -2168,7 +2170,7 @@ async def get_financial_schedule(
 
     pay_sql = f"""
         SELECT p.payment_id, p.contract_id, c.contract_number,
-               COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+               CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
                p.payment_reference, p.due_date,
                CAST(p.amount_due AS FLOAT) AS amount_due,
                CAST(p.amount_paid AS FLOAT) AS amount_paid,
@@ -2260,7 +2262,7 @@ async def get_financial_schedule(
     rc_sql = f"""
         SELECT rc.rent_collection_id, rc.tenancy_id, ten.unit_id, un.unit_number,
                rc.due_date, rc.amount_due, rc.amount_paid, rc.paid_at, rc.status,
-               COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                ten.lead_id, ten.opportunity_id, ten.contract_number
         FROM rent_collections rc
         JOIN tenancies ten ON rc.tenancy_id = ten.tenancy_id
@@ -2507,27 +2509,222 @@ def _serialize_row(r: Any) -> Dict[str, Any]:
     return d
 
 
+from app.services.xlsx_service import build_report_xlsx
+
+
+REPORT_TITLES_AR: Dict[str, str] = {
+    "leads": "تقرير العملاء المحتملين والفرص الأولية",
+    "pipeline": "تقرير مسار الصفقات وخط المبيعات",
+    "inventory": "تقرير المخزون والوحدات العقارية",
+    "sales": "تقرير المبيعات والعقود المعتمدة",
+    "maintenance": "تقرير الصيانة وأوامر العمل",
+    "collections": "تقرير التحصيلات والدفعات الإيجارية",
+    "commissions": "تقرير العمولات والسعي",
+    "marketing": "تقرير الحملات التسويقية والعائد",
+    "security": "تقرير الأمان وسجلات الدخول والتدقيق",
+    "integrations_health": "تقرير صحة وجاهزية التكاملات",
+}
+
+REPORT_FIELD_LABELS_AR: Dict[str, str] = {
+    # Summary KPIs
+    "total_leads": "إجمالي الطلبات",
+    "qualified_or_converted": "الطلبات المؤهلة أو المحولة",
+    "conversion_rate_pct": "نسبة التحويل (%)",
+    "total_opportunities": "إجمالي الفرص",
+    "total_pipeline_value": "إجمالي قيمة خط الصفقات (ر.س)",
+    "won_count": "عدد الصفقات المربوحة",
+    "total_units": "إجمالي الوحدات",
+    "available_units": "الوحدات المتاحة",
+    "reserved_units": "الوحدات المحجوزة",
+    "rented_or_sold_units": "الوحدات المؤجرة أو المباعة",
+    "total_contracts": "إجمالي العقود",
+    "gross_contract_volume_sar": "إجمالي قيمة العقود (ر.س)",
+    "total_tickets": "إجمالي تذاكر الصيانة",
+    "open_tickets": "التذاكر المفتوحة",
+    "total_work_order_spend_sar": "إجمالي تكاليف أوامر العمل (ر.س)",
+    "installments_count": "عدد الدفعات",
+    "total_due_sar": "إجمالي المستحق (ر.س)",
+    "total_collected_sar": "إجمالي المحصّل (ر.س)",
+    "collection_efficiency_pct": "كفاءة التحصيل (%)",
+    "total_commissions_count": "عدد العمولات",
+    "total_commission_sar": "إجمالي العمولات (ر.س)",
+    "paid_commission_sar": "العمولات المصروفة (ر.س)",
+    "campaigns_count": "عدد الحملات",
+    "total_budget_sar": "إجمالي الميزانيات (ر.س)",
+    "attributed_leads": "الطلبات المنسوبة للحملات",
+    "cost_per_lead_sar": "تكلفة الطلب الواحد (ر.س)",
+    "roas_multiple": "مضاعف العائد الإعلاني (ROAS)",
+    "login_events_sampled": "عدد أحداث الدخول المسجلة",
+    "failed_auth_events": "محاولات الدخول الفاشلة",
+    "total_audit_log_entries": "إجمالي سجلات التدقيق",
+    "total_document_access_events": "إجمالي عمليات الوصول للوثائق",
+    "overall_status": "الحالة العامة للنظام",
+    "adapters_count": "عدد المحولات المراقبة",
+    # Row fields
+    "lead_id": "معرّف الطلب",
+    "opportunity_id": "معرّف الفرصة",
+    "unit_id": "معرّف الوحدة",
+    "unit_number": "رقم الوحدة",
+    "contract_id": "معرّف العقد",
+    "contract_number": "رقم العقد",
+    "contract_type": "نوع العقد",
+    "contract_value": "قيمة العقد (ر.س)",
+    "status": "الحالة",
+    "priority": "الأولوية",
+    "inquiry_type": "نوع الطلب",
+    "source_name": "المصدر",
+    "assigned_agent": "الموظف المسؤول",
+    "agent_name": "الوسيط المسؤول",
+    "branch_name": "الفرع",
+    "budget": "الميزانية (ر.س)",
+    "created_at": "تاريخ الإنشاء",
+    "stage": "المرحلة",
+    "expected_value": "القيمة المتوقعة (ر.س)",
+    "expected_close_date": "تاريخ الإغلاق المتوقع",
+    "property_type": "نوع العقار",
+    "city": "المدينة",
+    "project_name": "المشروع",
+    "building_name": "المبنى",
+    "asking_price": "سعر البيع المطلوب (ر.س)",
+    "rent_price": "قيمة الإيجار (ر.س)",
+    "start_date": "تاريخ البداية",
+    "signed_at": "تاريخ التوقيع",
+    "ticket_id": "معرّف التذكرة",
+    "category": "التصنيف",
+    "opened_at": "تاريخ الفتح",
+    "closed_at": "تاريخ الإغلاق",
+    "work_orders_cost": "تكلفة أوامر العمل (ر.س)",
+    "rent_collection_id": "معرّف الدفعة",
+    "due_date": "تاريخ الاستحقاق",
+    "amount_due": "المبلغ المستحق (ر.س)",
+    "amount_paid": "المبلغ المحصّل (ر.س)",
+    "paid_at": "تاريخ السداد",
+    "commission_id": "معرّف العمولة",
+    "broker_name": "اسم الوسيط",
+    "commission_type": "نوع العمولة",
+    "rate": "النسبة (%)",
+    "amount": "المبلغ (ر.س)",
+    "approved_at": "تاريخ الاعتماد",
+    "campaign_id": "معرّف الحملة",
+    "name": "الاسم",
+    "channel": "القناة",
+    "impressions_count": "مرات الظهور",
+    "clicks_count": "النقرات",
+    "attributed_revenue": "الإيراد المنسوب (ر.س)",
+    "login_event_id": "معرّف حدث الدخول",
+    "user_id": "معرّف المستخدم",
+    "user_name": "اسم المستخدم",
+    "event_type": "نوع الحدث",
+    "ip_address": "عنوان IP",
+    "success": "النجاح",
+    "occurred_at": "وقت الحدوث",
+    "adapter": "اسم المحوّل",
+    "records_tracked": "عدد السجلات المتتبعة",
+}
+
+EXPORT_VALUE_LABELS_AR: Dict[str, str] = {
+    "AVAILABLE": "متاحة",
+    "RESERVED": "محجوزة",
+    "RENTED": "مؤجرة",
+    "SOLD": "مباعة",
+    "UNDER_MAINTENANCE": "تحت الصيانة",
+    "ACTIVE": "نشط",
+    "INACTIVE": "غير نشط",
+    "DRAFT": "مسودة",
+    "PENDING": "معلق",
+    "APPROVED": "معتمد",
+    "PAID": "مسدد",
+    "PARTIAL": "مسدد جزئياً",
+    "OVERDUE": "متأخر",
+    "CANCELLED": "ملغي",
+    "COMPLETED": "مكتمل",
+    "RESOLVED": "محلولة",
+    "CLOSED": "مغلقة",
+    "OPEN": "مفتوحة",
+    "IN_PROGRESS": "قيد التنفيذ",
+    "NEW": "جديد",
+    "QUALIFIED": "مؤهل",
+    "CONVERTED": "محول",
+    "WON": "مربوح",
+    "LOST": "خاسر",
+    "SALE": "بيع",
+    "RENT": "إيجار",
+    "INVESTMENT": "استثمار",
+    "BUY": "شراء",
+    "HIGH": "عالية",
+    "MEDIUM": "متوسطة",
+    "LOW": "منخفضة",
+    "HEALTHY": "سليم",
+    "DEGRADED": "متراجع",
+}
+
+
+def _effective_report_limit(fmt: str, requested_limit: Optional[int]) -> int:
+    if requested_limit is not None:
+        return requested_limit
+    return 50000 if (fmt or "json").lower() in ("csv", "xlsx") else 500
+
+
+def _localize_export_val(val: Any, preserve_numeric: bool = False) -> Any:
+    if isinstance(val, bool):
+        return "نعم" if val else "لا"
+    if isinstance(val, (int, float)):
+        return val if preserve_numeric else val
+    if isinstance(val, str):
+        up = val.strip().upper()
+        if up in EXPORT_VALUE_LABELS_AR:
+            return EXPORT_VALUE_LABELS_AR[up]
+    return val
+
+
 def _format_report_response(report_code: str, summary: Dict[str, Any], rows: List[Dict[str, Any]], fmt: str):
-    if (fmt or "json").lower() == "csv":
-        buf = io.StringIO()
+    fmt_l = (fmt or "json").lower()
+    title_ar = REPORT_TITLES_AR.get(report_code, report_code)
+    summary_items_ar = [
+        (REPORT_FIELD_LABELS_AR.get(k, k), _localize_export_val(v, preserve_numeric=True))
+        for k, v in summary.items()
+    ]
+
+    if fmt_l == "xlsx":
         if rows:
-            fieldnames = list(rows[0].keys())
-            writer = csv.DictWriter(buf, fieldnames=fieldnames)
-            writer.writeheader()
-            for row in rows:
-                writer.writerow(row)
+            raw_keys = list(rows[0].keys())
+            headers_ar = [REPORT_FIELD_LABELS_AR.get(k, k) for k in raw_keys]
+            data_rows = [[_localize_export_val(r.get(k), preserve_numeric=True) for k in raw_keys] for r in rows]
         else:
-            writer = csv.writer(buf)
-            writer.writerow(["metric", "value"])
-            for k, v in summary.items():
-                writer.writerow([k, v])
+            headers_ar = ["المؤشر التنفيذي", "القيمة"]
+            data_rows = [[lbl, val] for lbl, val in summary_items_ar]
+        xlsx_bytes = build_report_xlsx(
+            title_ar=title_ar,
+            summary_items=summary_items_ar,
+            headers=headers_ar,
+            data_rows=data_rows,
+        )
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="recrm_{report_code}_report.xlsx"'},
+        )
+
+    if fmt_l == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        if rows:
+            raw_keys = list(rows[0].keys())
+            writer.writerow([REPORT_FIELD_LABELS_AR.get(k, k) for k in raw_keys])
+            for row in rows:
+                writer.writerow([_localize_export_val(row.get(k), preserve_numeric=False) for k in raw_keys])
+        else:
+            writer.writerow(["المؤشر التنفيذي", "القيمة"])
+            for lbl, val in summary_items_ar:
+                writer.writerow([lbl, val])
         return Response(
             content="\ufeff" + buf.getvalue(),
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="recrm_{report_code}_report.csv"'},
         )
+
     return ResponseEnvelope(
-        data={"report": report_code, "summary": summary, "rows": rows, "count": len(rows)},
+        data={"report": report_code, "title_ar": title_ar, "summary": summary, "rows": rows, "count": len(rows)},
         meta=BaseMeta(),
     )
 
@@ -2540,7 +2737,8 @@ async def report_leads(
     property_type_id: Optional[str] = None,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
-    format: str = Query("json", pattern="^(json|csv)$"),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
     conds, params = ["1=1"], []
@@ -2557,6 +2755,7 @@ async def report_leads(
     if date_to:
         params.append(date_to); conds.append(f"l.created_at::date <= ${len(params)}")
     where = " AND ".join(conds)
+    eff_limit = _effective_report_limit(format, limit)
     rows = await conn.fetch(
         f"""
         SELECT l.lead_id, l.status, l.priority, l.inquiry_type, ls.name AS source_name,
@@ -2566,7 +2765,7 @@ async def report_leads(
         LEFT JOIN lead_sources ls ON l.lead_source_id = ls.lead_source_id
         LEFT JOIN users u ON l.assigned_user_id = u.user_id
         LEFT JOIN branches b ON l.branch_id = b.branch_id
-        WHERE {where} ORDER BY l.created_at DESC LIMIT 500
+        WHERE {where} ORDER BY l.created_at DESC LIMIT {eff_limit}
         """,
         *params,
     )
@@ -2586,7 +2785,8 @@ async def report_pipeline(
     user_id: Optional[str] = None,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
-    format: str = Query("json", pattern="^(json|csv)$"),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
     conds, params = ["1=1"], []
@@ -2599,6 +2799,7 @@ async def report_pipeline(
     if date_to:
         params.append(date_to); conds.append(f"o.created_at::date <= ${len(params)}")
     where = " AND ".join(conds)
+    eff_limit = _effective_report_limit(format, limit)
     rows = await conn.fetch(
         f"""
         SELECT o.opportunity_id, o.lead_id, o.stage, CAST(COALESCE(o.expected_value, 0) AS FLOAT) AS expected_value,
@@ -2606,7 +2807,7 @@ async def report_pipeline(
         FROM opportunities o
         LEFT JOIN users u ON o.assigned_user_id = u.user_id
         LEFT JOIN branches b ON u.branch_id = b.branch_id
-        WHERE {where} ORDER BY o.created_at DESC LIMIT 500
+        WHERE {where} ORDER BY o.created_at DESC LIMIT {eff_limit}
         """,
         *params,
     )
@@ -2623,7 +2824,8 @@ async def report_pipeline(
 async def report_inventory(
     city_id: Optional[str] = None,
     property_type_id: Optional[str] = None,
-    format: str = Query("json", pattern="^(json|csv)$"),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
     conds, params = ["1=1"], []
@@ -2632,6 +2834,7 @@ async def report_inventory(
     if property_type_id:
         params.append(property_type_id); conds.append(f"u.property_type_id = ${len(params)}")
     where = " AND ".join(conds)
+    eff_limit = _effective_report_limit(format, limit)
     rows = await conn.fetch(
         f"""
         SELECT u.unit_id, u.unit_number, u.status, pt.code AS property_type, ci.name_en AS city,
@@ -2643,7 +2846,7 @@ async def report_inventory(
         LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
         LEFT JOIN cities ci ON p.city_id = ci.city_id
         LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
-        WHERE {where} ORDER BY u.unit_id DESC LIMIT 500
+        WHERE {where} ORDER BY u.unit_id DESC LIMIT {eff_limit}
         """,
         *params,
     )
@@ -2663,7 +2866,8 @@ async def report_sales(
     user_id: Optional[str] = None,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
-    format: str = Query("json", pattern="^(json|csv)$"),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
     conds, params = ["1=1"], []
@@ -2676,6 +2880,7 @@ async def report_sales(
     if date_to:
         params.append(date_to); conds.append(f"c.start_date <= ${len(params)}")
     where = " AND ".join(conds)
+    eff_limit = _effective_report_limit(format, limit)
     rows = await conn.fetch(
         f"""
         SELECT c.contract_id, c.contract_number, c.contract_type, c.status,
@@ -2685,7 +2890,7 @@ async def report_sales(
         LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
         LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
         LEFT JOIN users u ON o.assigned_user_id = u.user_id
-        WHERE {where} ORDER BY c.signed_at DESC NULLS LAST LIMIT 500
+        WHERE {where} ORDER BY c.signed_at DESC NULLS LAST LIMIT {eff_limit}
         """,
         *params,
     )
@@ -2701,7 +2906,8 @@ async def report_sales(
 async def report_maintenance(
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
-    format: str = Query("json", pattern="^(json|csv)$"),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
     conds, params = ["1=1"], []
@@ -2710,6 +2916,7 @@ async def report_maintenance(
     if date_to:
         params.append(date_to); conds.append(f"mt.opened_at::date <= ${len(params)}")
     where = " AND ".join(conds)
+    eff_limit = _effective_report_limit(format, limit)
     rows = await conn.fetch(
         f"""
         SELECT mt.ticket_id, u.unit_number, mt.category, mt.priority, mt.status,
@@ -2717,7 +2924,7 @@ async def report_maintenance(
                (SELECT COALESCE(SUM(total_amount), 0) FROM maintenance_work_orders mwo WHERE mwo.ticket_id = mt.ticket_id)::float AS work_orders_cost
         FROM maintenance_tickets mt
         LEFT JOIN units u ON mt.unit_id = u.unit_id
-        WHERE {where} ORDER BY mt.opened_at DESC LIMIT 500
+        WHERE {where} ORDER BY mt.opened_at DESC LIMIT {eff_limit}
         """,
         *params,
     )
@@ -2734,7 +2941,8 @@ async def report_maintenance(
 async def report_collections(
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
-    format: str = Query("json", pattern="^(json|csv)$"),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
     conds, params = ["1=1"], []
@@ -2743,6 +2951,7 @@ async def report_collections(
     if date_to:
         params.append(date_to); conds.append(f"rc.due_date <= ${len(params)}")
     where = " AND ".join(conds)
+    eff_limit = _effective_report_limit(format, limit)
     rows = await conn.fetch(
         f"""
         SELECT rc.rent_collection_id, t.contract_number, u.unit_number,
@@ -2751,7 +2960,7 @@ async def report_collections(
         FROM rent_collections rc
         JOIN tenancies t ON rc.tenancy_id = t.tenancy_id
         LEFT JOIN units u ON t.unit_id = u.unit_id
-        WHERE {where} ORDER BY rc.due_date DESC LIMIT 500
+        WHERE {where} ORDER BY rc.due_date DESC LIMIT {eff_limit}
         """,
         *params,
     )
@@ -2771,7 +2980,8 @@ async def report_collections(
 async def report_commissions(
     branch_id: Optional[str] = None,
     user_id: Optional[str] = None,
-    format: str = Query("json", pattern="^(json|csv)$"),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
     conds, params = ["1=1"], []
@@ -2780,6 +2990,7 @@ async def report_commissions(
     if user_id:
         params.append(user_id); conds.append(f"cm.user_id = ${len(params)}")
     where = " AND ".join(conds)
+    eff_limit = _effective_report_limit(format, limit)
     rows = await conn.fetch(
         f"""
         SELECT cm.commission_id, cm.contract_id, u.full_name AS broker_name, cm.commission_type,
@@ -2787,7 +2998,7 @@ async def report_commissions(
                cm.status, cm.approved_at, cm.paid_at
         FROM commissions cm
         LEFT JOIN users u ON cm.user_id = u.user_id
-        WHERE {where} ORDER BY cm.commission_id DESC LIMIT 500
+        WHERE {where} ORDER BY cm.commission_id DESC LIMIT {eff_limit}
         """,
         *params,
     )
@@ -2802,31 +3013,67 @@ async def report_commissions(
 
 @router.get("/marketing")
 async def report_marketing(
-    format: str = Query("json", pattern="^(json|csv)$"),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
-    rows = await conn.fetch(
-        """
-        SELECT c.campaign_id, c.name, c.channel, c.status,
-               CAST(COALESCE(c.budget, 0) AS FLOAT) AS budget,
-               COALESCE(c.impressions_count, 0) AS impressions_count,
-               COALESCE(c.clicks_count, 0) AS clicks_count,
-               (SELECT count(*) FROM campaign_leads cl WHERE cl.campaign_id = c.campaign_id)::int AS attributed_leads,
-               (SELECT COALESCE(SUM(deal_value), 0) FROM campaign_leads cl WHERE cl.campaign_id = c.campaign_id)::float AS attributed_revenue
-        FROM campaigns c
-        ORDER BY c.created_at DESC
-        """
-    )
-    s_rows = [_serialize_row(r) for r in rows]
+    from app.routers.marketing import compute_campaigns_pnl_rows
+
+    eff_limit = _effective_report_limit(format, limit)
+    pnl_items = await compute_campaigns_pnl_rows(conn, limit=eff_limit)
+    s_rows = []
+    for item in pnl_items:
+        s_rows.append({
+            "campaign_id": item.campaign_id,
+            "name": item.name,
+            "channel": item.channel,
+            "status": item.status,
+            "funding_source": item.funding_source,
+            "budget": item.budget,
+            "actual_spend": item.actual_spend,
+            "effective_ad_cost": item.effective_ad_cost,
+            "impressions_count": item.impressions_count,
+            "clicks_count": item.clicks_count,
+            "ctr_pct": item.ctr_pct,
+            "cpc": item.cpc or 0.0,
+            "attributed_leads": item.leads_count,
+            "qualified_leads": item.qualified_leads_count,
+            "cpql": item.cpql or 0.0,
+            "attributed_revenue": item.won_deals_value,
+            "roas_pct": item.roas,
+            "agency_brokerage_revenue": item.agency_brokerage_revenue,
+            "agency_pmc_revenue": item.agency_pmc_revenue,
+            "owner_ad_revenue": item.owner_ad_revenue,
+            "total_agency_revenue": item.total_agency_revenue,
+            "broker_commissions_cost": item.broker_commissions_cost,
+            "net_agency_profit": item.net_agency_profit,
+            "net_agency_roi_pct": item.net_agency_roi_pct,
+        })
+
     spend = sum(r["budget"] for r in s_rows)
+    eff_cost = sum(r["effective_ad_cost"] for r in s_rows)
+    act_spend = sum(r["actual_spend"] for r in s_rows)
     leads_cnt = sum(r["attributed_leads"] for r in s_rows)
+    qual_cnt = sum(r["qualified_leads"] for r in s_rows)
     rev = sum(r["attributed_revenue"] for r in s_rows)
+    ag_rev = sum(r["total_agency_revenue"] for r in s_rows)
+    comm_cost = sum(r["broker_commissions_cost"] for r in s_rows)
+    net_profit = sum(r["net_agency_profit"] for r in s_rows)
+
     summary = {
         "campaigns_count": len(s_rows),
         "total_budget_sar": round(spend, 2),
+        "total_actual_spend_sar": round(act_spend, 2),
+        "effective_ad_cost_sar": round(eff_cost, 2),
         "attributed_leads": leads_cnt,
-        "cost_per_lead_sar": round(spend / leads_cnt, 2) if leads_cnt > 0 else 0.0,
-        "roas_multiple": round(rev / spend, 2) if spend > 0 else 0.0,
+        "qualified_leads": qual_cnt,
+        "cost_per_lead_sar": round(eff_cost / leads_cnt, 2) if leads_cnt > 0 else 0.0,
+        "cost_per_qualified_lead_sar": round(eff_cost / qual_cnt, 2) if qual_cnt > 0 else 0.0,
+        "roas_multiple": round(rev / eff_cost, 2) if eff_cost > 0 else 0.0,
+        "total_agency_revenue_sar": round(ag_rev, 2),
+        "broker_commissions_cost_sar": round(comm_cost, 2),
+        "net_agency_profit_sar": round(net_profit, 2),
+        "net_agency_roi_pct": round((net_profit / eff_cost) * 100.0, 2) if eff_cost > 0 else 0.0,
     }
     return _format_report_response("marketing", summary, s_rows, format)
 
@@ -2836,7 +3083,8 @@ async def report_security(
     user_id: Optional[str] = None,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
-    format: str = Query("json", pattern="^(json|csv)$"),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
     conds, params = ["1=1"], []
@@ -2847,13 +3095,14 @@ async def report_security(
     if date_to:
         params.append(date_to); conds.append(f"le.occurred_at::date <= ${len(params)}")
     where = " AND ".join(conds)
+    eff_limit = _effective_report_limit(format, limit)
     rows = await conn.fetch(
         f"""
         SELECT le.login_event_id, le.user_id, u.full_name AS user_name,
                le.event_type, le.ip_address, le.success, le.occurred_at
         FROM login_events le
         LEFT JOIN users u ON le.user_id = u.user_id
-        WHERE {where} ORDER BY le.occurred_at DESC LIMIT 200
+        WHERE {where} ORDER BY le.occurred_at DESC LIMIT {eff_limit}
         """,
         *params,
     )
@@ -2871,7 +3120,7 @@ async def report_security(
 
 @router.get("/integrations/health")
 async def report_integrations_health(
-    format: str = Query("json", pattern="^(json|csv)$"),
+    format: str = Query("json", pattern="^(json|csv|xlsx)$"),
     conn: asyncpg.Connection = Depends(get_db),
 ):
     db_ok = bool(await conn.fetchval("SELECT 1"))
@@ -2904,7 +3153,7 @@ async def global_cross_entity_search(
     term = f"%{q.strip()}%"
     customers = await conn.fetch(
         """
-        SELECT customer_id AS id, COALESCE(NULLIF(TRIM(first_name || ' ' || COALESCE(last_name, '')), ''), company_name) AS title,
+        SELECT customer_id AS id, CASE WHEN customer_type = 'COMPANY' AND COALESCE(TRIM(company_name), '') <> '' THEN company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))), ''), company_name) END AS title,
                mobile AS subtitle
         FROM customers
         WHERE customer_id ILIKE $1 OR first_name ILIKE $1 OR last_name ILIKE $1 OR company_name ILIKE $1 OR mobile ILIKE $1

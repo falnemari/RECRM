@@ -655,7 +655,7 @@
                 <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
                     <div>
                         <label style="display: block; font-weight: 600; font-size: 0.85em; margin-bottom: 4px;" data-i18n="lbl_offer_amount">Offer Amount (SAR) *</label>
-                        <input type="number" id="offer-amount-input" required min="1000" step="100" placeholder="e.g. 480000" oninput="calculateOfferSpread()" style="width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88em;">
+                        <input type="number" id="offer-amount-input" required min="1000" step="any" placeholder="e.g. 480000" oninput="calculateOfferSpread()" style="width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88em;">
                         <div id="offer-spread-display" style="font-size: 0.78em; margin-top: 3px; font-weight: 600;"></div>
                     </div>
                     <div>
@@ -698,7 +698,7 @@
                 <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
                     <div>
                         <label style="display: block; font-weight: 600; font-size: 0.85em; margin-bottom: 4px;" data-i18n="lbl_res_deposit">Earnest Deposit (SAR) *</label>
-                        <input type="number" id="res-deposit-input" required min="1000" step="100" placeholder="e.g. 25000" style="width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88em;">
+                        <input type="number" id="res-deposit-input" required min="1000" step="any" placeholder="e.g. 25000" style="width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88em;">
                         <div style="font-size: 0.75em; color: var(--text-muted); margin-top: 2px;">Default: 5% of agreement value</div>
                     </div>
                     <div>
@@ -793,7 +793,7 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label data-i18n="lbl_expected_val">Expected Deal Value (SAR)</label>
-                            <input type="number" id="opp-detail-val" step="5000" placeholder="e.g. 850000" data-i18n-placeholder="placeholder_opp_val">
+                            <input type="number" id="opp-detail-val" step="any" placeholder="e.g. 850000" data-i18n-placeholder="placeholder_opp_val">
                         </div>
                         <div class="form-group">
                             <label data-i18n="lbl_close_date">Expected Close Date</label>
@@ -950,7 +950,7 @@
                         </div>
                         <div class="form-group">
                             <label data-i18n="lbl_expected_val">Expected Deal Value (SAR)</label>
-                            <input type="number" id="new-opp-val" step="5000" placeholder="e.g. 850000" data-i18n-placeholder="placeholder_opp_val">
+                            <input type="number" id="new-opp-val" step="any" placeholder="e.g. 850000" data-i18n-placeholder="placeholder_opp_val">
                         </div>
                     </div>
                     <div class="form-group">
@@ -2188,7 +2188,10 @@
                 const prev = curCust;
                 custEl.innerHTML = `<option value="">${isAr ? '-- اختر العميل * --' : '-- Select Customer * --'}</option>` +
                     validCustomers.map(c => {
-                        const name = ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || c.company_name || c.customer_id;
+                        const isComp = (c.customer_type || '').toUpperCase() === 'COMPANY';
+                        const pName = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
+                        const cleanP = pName.toLowerCase() === 'new customer' ? '' : pName;
+                        const name = isComp ? (c.company_name || cleanP || c.customer_id) : (cleanP || c.company_name || c.customer_id);
                         return `<option value="${c.customer_id}">👥 ${name} (${c.mobile || 'No phone'})</option>`;
                     }).join('');
                 if (validCustomers.some(c => c.customer_id === prev)) {

@@ -1645,7 +1645,7 @@
                             <span>👤</span> <span id="txt-tab-solvency">بيانات التأهيل والطلب</span>
                         </button>
                         <button type="button" class="comp-tab-pill" id="tab-btn-finance" onclick="switchTaskRecordTab('finance')">
-                            <span>🧾</span> <span id="txt-tab-finance">الفواتير والمحاسبة</span> <span class="comp-tab-count" id="count-rec-invoices">0</span>
+                            <span>💳</span> <span id="txt-tab-finance">الدفعات والفواتير والمحاسبة</span> <span class="comp-tab-count" id="count-rec-invoices">0</span>
                         </button>
                     </div>
 
@@ -1663,6 +1663,7 @@
                         <div id="comp-solvency-content"></div>
                     </div>
                     <div id="tab-content-finance" class="task-rec-tab-content" style="display: none; font-size: 0.86em;">
+                        <div id="comp-payments-list" style="margin-bottom: 10px;"></div>
                         <div id="comp-invoices-list"></div>
                     </div>
                 </div>
@@ -1775,11 +1776,11 @@
                         <div class="form-row" style="margin-top: 8px;">
                             <div class="form-group" style="flex: 1;">
                                 <label data-i18n="lbl_budget_min" style="font-size: 0.82em; font-weight: 700; color: #166534; margin-bottom: 4px; display: block;">الحد الأدنى للميزانية (ريال)</label>
-                                <input type="number" id="comp-budget-min" placeholder="مثال: 500000" class="search-input" style="width: 100%;" min="0" step="1000">
+                                <input type="number" id="comp-budget-min" placeholder="مثال: 500000" class="search-input" style="width: 100%;" min="0" step="any">
                             </div>
                             <div class="form-group" style="flex: 1;">
                                 <label data-i18n="lbl_budget_max" style="font-size: 0.82em; font-weight: 700; color: #166534; margin-bottom: 4px; display: block;">الحد الأقصى للميزانية (ريال) *</label>
-                                <input type="number" id="comp-budget-max" placeholder="مثال: 1500000" class="search-input" style="width: 100%;" min="0" step="1000">
+                                <input type="number" id="comp-budget-max" placeholder="مثال: 1500000" class="search-input" style="width: 100%;" min="0" step="any">
                             </div>
                         </div>
 
@@ -2664,6 +2665,145 @@
                     </div>
                 </div>
 
+                <!-- Stage 5: Earnest Deposit Receipt & Payment Method Verification (TASK_RESERVATION_DEPOSIT_FOLLOWUP) -->
+                <div id="comp-deposit-verify-fields" style="display:none; background:#f0fdf4; border:1.5px solid #86efac; border-radius:8px; padding:14px; margin-bottom:16px;">
+                    <div style="font-weight:800; color:#166534; font-size:0.92em; margin-bottom:10px; display:flex; align-items:center; gap:6px;">
+                        <span>💰</span>
+                        <span>توثيق سداد العربون وطريقة وسند الدفع البنكي</span>
+                    </div>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#14532d;">طريقة سداد العربون *</label>
+                            <select id="comp-deposit-pay-method" class="search-input" style="width:100%; background:#fff; font-weight:700;">
+                                <option value="BANK_DEPOSIT" selected>إيداع بنكي (Bank Deposit)</option>
+                                <option value="BANK_TRANSFER">تحويل بنكي (Bank Wire Transfer)</option>
+                                <option value="CASHIER_CHECK">شيك مصرفي مصدق (Certified Cheque)</option>
+                                <option value="SADAD">نظام سداد (SADAD)</option>
+                                <option value="POS">نقاط بيع مدى / بطاقة (POS)</option>
+                                <option value="CASH">نقدي (Cash)</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#14532d;">مبلغ العربون المستلم (ريال)</label>
+                            <input type="number" id="comp-deposit-amount-rec" step="0.01" min="0" class="search-input" style="width:100%; background:#fff; font-weight:700; color:#15803d;" placeholder="المبلغ المستلم بالريال">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#14532d;">رقم المرجع البنكي / سند الإيداع</label>
+                            <input type="text" id="comp-deposit-pay-ref" class="search-input" style="width:100%; background:#fff; font-family:monospace;" placeholder="مثال: DEP-2026-8812 / مصرف الراجحي">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Stage 7: Official Contract Draft Authoring & Pre-Submission Preview Workspace (TASK_CONTRACT_DRAFT) -->
+                <div id="comp-contract-draft-fields" style="display:none; background:linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%); border:1.5px solid #93c5fd; border-radius:10px; padding:16px; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px; padding-bottom:10px; border-bottom:1px dashed #bfdbfe;">
+                        <div>
+                            <div style="font-weight:800; color:#1e3a8a; font-size:0.96em; display:flex; align-items:center; gap:6px;">
+                                <span>📜</span>
+                                <span>منصة صياغة وإعداد مسودة العقد الرسمي (قبل الإرسال للمراجعة القانونية)</span>
+                            </div>
+                            <div id="comp-cdraft-parties-hint" style="font-size:0.8em; color:#475569; margin-top:3px;">
+                                قم بمراجعة وضبط بنود المسودة وجدول الدفعات والشروط الخاصة، ثم عاين المسودة الرسمية الكاملة قبل الإرسال.
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-sm" onclick="previewContractDraftBeforeSubmit()" style="background:#1d4ed8; color:#ffffff; border:none; font-weight:800; padding:8px 14px; border-radius:7px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; box-shadow:0 2px 6px rgba(29,78,216,0.25);">
+                            <span>👁️</span>
+                            <span>معاينة ومراجعة مسودة العقد الكاملة</span>
+                        </button>
+                    </div>
+
+                    <input type="hidden" id="comp-cdraft-reservation-id">
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:12px;">
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.8em; font-weight:700; color:#1e3a8a;">نوع العقد الرسمي *</label>
+                            <select id="comp-cdraft-type" class="search-input" style="width:100%; background:#fff; font-weight:700;">
+                                <option value="SALE">عقد بيع وتمليك عقاري موحد (SALE)</option>
+                                <option value="LEASE">عقد إيجار موحد — شبكة إيجار (LEASE)</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.8em; font-weight:700; color:#1e3a8a;">القيمة الإجمالية للعقد (ريال) *</label>
+                            <input type="number" id="comp-cdraft-value" step="0.01" min="1" class="search-input" style="width:100%; background:#fff; font-weight:800; color:#0f172a;" oninput="recalcContractDraftInstallments()">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.8em; font-weight:700; color:#1e3a8a;">تاريخ تحرير العقد / البداية</label>
+                            <input type="date" id="comp-cdraft-start-date" class="search-input" style="width:100%; background:#fff;">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.8em; font-weight:700; color:#1e3a8a;">مهلة الإفراغ / نهاية العقد</label>
+                            <input type="date" id="comp-cdraft-end-date" class="search-input" style="width:100%; background:#fff;">
+                        </div>
+                    </div>
+
+                    <!-- Structured Contract Installments Table -->
+                    <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:12px; margin-bottom:12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                            <div style="font-weight:700; color:#0f172a; font-size:0.88em;">📅 جدول الدفعات والأقساط التعاقدية المعتمد بالعقد والمالية</div>
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <span id="comp-cdraft-inst-badge" style="font-size:0.78em; font-weight:700; padding:2px 8px; border-radius:12px; background:#f8fafc; border:1px solid #cbd5e1;">--</span>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="addContractDraftInstallmentRow()" style="padding:3px 10px; font-size:0.78em; font-weight:700; color:#1d4ed8; border-color:#93c5fd;">+ إضافة دفعة</button>
+                            </div>
+                        </div>
+                        <div style="overflow-x:auto;">
+                            <table style="width:100%; border-collapse:collapse; font-size:0.82em;">
+                                <thead>
+                                    <tr style="background:#f8fafc; color:#475569; text-align:right;">
+                                        <th style="padding:6px 8px; border-bottom:1px solid #e2e8f0; width:36px;">#</th>
+                                        <th style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">بيان الدفعة</th>
+                                        <th style="padding:6px 8px; border-bottom:1px solid #e2e8f0; width:130px;">النوع</th>
+                                        <th style="padding:6px 8px; border-bottom:1px solid #e2e8f0; width:145px;">وسيلة السداد</th>
+                                        <th style="padding:6px 8px; border-bottom:1px solid #e2e8f0; width:175px;">الاستحقاق</th>
+                                        <th style="padding:6px 8px; border-bottom:1px solid #e2e8f0; width:135px;">المبلغ (ريال)</th>
+                                        <th style="padding:6px 8px; border-bottom:1px solid #e2e8f0; width:42px;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="comp-cdraft-installments-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Special Contractual Clauses -->
+                    <div class="form-group" style="margin:0;">
+                        <label style="font-size:0.82em; font-weight:700; color:#1e3a8a;">⚖️ الشروط الخاصة والبنود التعاقدية الإضافية (تُدرج رسمياً في مسودة العقد)</label>
+                        <textarea id="comp-cdraft-special-conditions" rows="3" class="search-input" style="width:100%; background:#fff; resize:vertical; font-size:0.86em;" placeholder="اكتب أي شروط خاصة متفق عليها بين الطرفين (مثل: آلية الإفراغ، التزامات الصيانة أو التسليم، الشيكات المؤجلة، الضمانات...)"></textarea>
+                    </div>
+                </div>
+
+                <!-- Marketing Campaign Guided Sequential Workflow Fields (Shown for TASK_MKT_*) -->
+                <div id="comp-marketing-campaign-fields" style="display:none; background:#faf5ff; border:1.5px solid #d8b4fe; border-radius:10px; padding:14px; margin-bottom:16px;">
+                    <div style="font-weight:800; color:#6b21a8; font-size:0.92em; margin-bottom:10px;">📣 بيانات ومعطيات مرحلة الحملة التسويقية</div>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+                        <div class="form-group" id="comp-mkt-fal-wrap" style="margin:0; display:none;">
+                            <label style="font-size:0.82em; font-weight:700;">🪪 رقم ترخيص الإعلان العقاري (فال)</label>
+                            <input type="text" id="comp-mkt-fal" class="search-input" style="width:100%; background:#fff;" placeholder="مثال: 7200394810">
+                        </div>
+                        <div class="form-group" id="comp-mkt-funding-wrap" style="margin:0; display:none;">
+                            <label style="font-size:0.82em; font-weight:700;">مصدر التمويل</label>
+                            <select id="comp-mkt-funding" class="search-input" style="width:100%; background:#fff;">
+                                <option value="AGENCY">تمويل المكتب (AGENCY)</option>
+                                <option value="OWNER">تمويل المالك (OWNER)</option>
+                                <option value="SHARED">مشترك (SHARED)</option>
+                            </select>
+                        </div>
+                        <div class="form-group" id="comp-mkt-owner-pct-wrap" style="margin:0; display:none;">
+                            <label style="font-size:0.82em; font-weight:700;">نسبة مساهمة المالك (%)</label>
+                            <input type="number" id="comp-mkt-owner-pct" step="any" min="0" max="100" class="search-input" style="width:100%; background:#fff;">
+                        </div>
+                        <div class="form-group" id="comp-mkt-budget-wrap" style="margin:0; display:none;">
+                            <label style="font-size:0.82em; font-weight:700;">الميزانية المعتمدة (ريال)</label>
+                            <input type="number" id="comp-mkt-budget" step="any" min="0" class="search-input" style="width:100%; background:#fff;">
+                        </div>
+                        <div class="form-group" id="comp-mkt-impressions-wrap" style="margin:0; display:none;">
+                            <label style="font-size:0.82em; font-weight:700;">👁️ إجمالي المشاهدات (Impressions)</label>
+                            <input type="number" id="comp-mkt-impressions" step="1" min="0" class="search-input" style="width:100%; background:#fff;">
+                        </div>
+                        <div class="form-group" id="comp-mkt-clicks-wrap" style="margin:0; display:none;">
+                            <label style="font-size:0.82em; font-weight:700;">🖱️ إجمالي النقرات (Clicks)</label>
+                            <input type="number" id="comp-mkt-clicks" step="1" min="0" class="search-input" style="width:100%; background:#fff;">
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Notes -->
                 <div class="form-group" style="margin-bottom: 16px;">
                     <label data-i18n="lbl_comp_notes">Additional Notes & Attempt Details</label>
@@ -2738,11 +2878,11 @@
                     <div class="form-row" style="margin-top: 10px;">
                         <div class="form-group" style="flex: 1;">
                             <label style="font-weight: 700; font-size: 0.84em; margin-bottom: 4px; display: block;">الحد الأدنى للميزانية (ريال)</label>
-                            <input type="number" id="tasks-edit-lead-budget-min" placeholder="مثال: 500000" class="search-input" style="width: 100%;" min="0" step="1000">
+                            <input type="number" id="tasks-edit-lead-budget-min" placeholder="مثال: 500000" class="search-input" style="width: 100%;" min="0" step="any">
                         </div>
                         <div class="form-group" style="flex: 1;">
                             <label style="font-weight: 700; font-size: 0.84em; margin-bottom: 4px; display: block;">الحد الأقصى للميزانية (ريال)</label>
-                            <input type="number" id="tasks-edit-lead-budget-max" placeholder="مثال: 1500000" class="search-input" style="width: 100%;" min="0" step="1000">
+                            <input type="number" id="tasks-edit-lead-budget-max" placeholder="مثال: 1500000" class="search-input" style="width: 100%;" min="0" step="any">
                         </div>
                     </div>
 
@@ -2853,7 +2993,7 @@
     </div>
 
     <!-- Modal: Document Live HTML & Print Preview -->
-    <div id="modal-doc-preview" class="modal-overlay" onclick="if(event.target === this) closeModal('modal-doc-preview')">
+    <div id="modal-doc-preview" class="modal-overlay" style="z-index: 2000;" onclick="if(event.target === this) closeModal('modal-doc-preview')">
         <div class="modal" style="max-width: 1000px; width: 95%; height: 92vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 12px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.35);">
             <div class="modal-header" style="background: #1e3a8a; color: white; padding: 12px 20px; margin-bottom: 0; display: flex; justify-content: space-between; align-items: center; border-radius: 12px 12px 0 0; gap: 16px; flex-shrink: 0;">
                 <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; overflow: hidden;">
@@ -2864,6 +3004,7 @@
                     </div>
                 </div>
                 <div style="display: flex; gap: 10px; align-items: center; flex-shrink: 0;">
+                    <button type="button" class="btn btn-sm" style="background: #0f766e; color: white; border: none; font-weight: bold; padding: 6px 14px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;" onclick="downloadCurrentPreviewPdf()">⬇️ تحميل PDF الرسمي</button>
                     <button type="button" class="btn btn-sm" style="background: #2563eb; color: white; border: none; font-weight: bold; padding: 6px 14px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;" onclick="printCurrentPreviewDoc()">🖨️ طباعة المستند</button>
                     <button type="button" class="close-btn" style="color: white; font-size: 1.4em; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;" onclick="closeModal('modal-doc-preview')" title="إغلاق">&times;</button>
                 </div>
@@ -2884,24 +3025,47 @@
             <div style="padding:14px 0; font-size:0.88em;">
                 <label style="font-weight:700; display:block; margin-bottom:6px;">نوع المستند المطلوب إصداره وتوثيقه:</label>
                 <select id="gen-doc-type" class="select-filter" style="width:100%; margin-bottom:12px; font-size:0.9em;">
-                    <option value="DUE_DILIGENCE_REPORT">تقرير الفحص الفني والاستثماري (Due Diligence)</option>
-                    <option value="COUNTER_OFFER_LETTER">خطاب التفاوض وتعديل السعر مقابل عيوب CapEx</option>
-                    <option value="COMMERCIAL_OFFER">خطاب عرض الاستحواذ / الشراء الرسمي</option>
-                    <option value="OFFER_DECISION">وثيقة قرار واعتماد العرض المالي</option>
-                    <option value="RESERVATION">سند حجز الوحدة العقارية وإيداع العربون</option>
-                    <option value="BASELINE_FINANCIAL_SHEET">ورقة خط الأساس المالي والاستثماري للأصل</option>
-                    <option value="TAQEEM_VALUATION">تقرير التقييم العقاري المعتمد (مقيم)</option>
-                    <option value="TAX_ZAKAT_CLEARANCE">إشعار ضريبة التصرفات العقارية (RETT)</option>
-                    <option value="TITLE_DEED_AUDIT">تقرير التدقيق القانوني للصك والسجل العقاري</option>
-                    <option value="DEFECTS_DISCLOSURE">إقرار البائع بالإفصاح عن عيوب العقار</option>
-                    <option value="SOIL_ENVIRONMENTAL_REPORT">تقرير جسات التربة والسلامة الإنشائية SBC</option>
-                    <option value="MORTGAGE_PREAPPROVAL">خطاب التأهيل والترشيح للتمويل البنكي</option>
-                    <option value="SALE_CONTRACT">عقد بيع نهائي موحد</option>
-                    <option value="LEASE">عقد إيجار موحد موثق (إيجار)</option>
-                    <option value="INVOICE">فاتورة ضريبية رسمية (سداد / سعي الوساطة)</option>
-                    <option value="PAYMENT_RECEIPT">سند قبض مالي معتمد</option>
-                    <option value="COMMISSION_SETTLEMENT">سند صرف واعتماد عمولة الوسيط فال</option>
-                    <option value="HANDOVER_PROTOCOL">محضر الفحص والاستلام والتسليم النهائي</option>
+                    <optgroup label="🏠 عقود ووثائق البيع والوساطة العقارية">
+                        <option value="BROKERAGE_MARKETING_CONTRACT">عقد وساطة وتسويق عقاري معتمد (رخصة فال)</option>
+                        <option value="SALE_CONTRACT">عقد بيع وتمليك عقاري رسمي موثق</option>
+                        <option value="RESERVATION">سند حجز وحدة عقارية واتفاقية إيداع العربون (المادة 15)</option>
+                        <option value="COMMERCIAL_OFFER">خطاب العرض المالي والتجاري الرسمي</option>
+                        <option value="COUNTER_OFFER_LETTER">خطاب العرض المالي المقابل ومحضر التفاوض السعري</option>
+                        <option value="OFFER_DECISION">إشعار القرار الرسمي باعتماد / رفض العرض المالي</option>
+                        <option value="TITLE_DEED_AUDIT">تقرير التدقيق القانوني لصك الملكية والسجل العقاري (واثق)</option>
+                        <option value="DEFECTS_DISCLOSURE">إقرار الإفصاح النظامي عن حالة العقار والعيوب الخفية</option>
+                        <option value="MORTGAGE_PREAPPROVAL">خطاب التأهيل والترشيح المبدئي للتمويل العقاري البنكي</option>
+                        <option value="HANDOVER_PROTOCOL">محضر الفحص والاستلام والتسليم النهائي للعقار ونقل الخدمات</option>
+                    </optgroup>
+                    <optgroup label="🔑 عقود ووثائق الإيجار السكني والتجاري (إيجار)">
+                        <option value="LEASE">عقد الإيجار السكني الموحد الموثق (سند تنفيذي — إيجار)</option>
+                        <option value="COMMERCIAL_LEASE">عقد الإيجار التجاري الموحد الموثق (سند تنفيذي — إيجار)</option>
+                        <option value="SECURITY_DEPOSIT_SETTLEMENT">محضر فحص الإخلاء وتصفية مبلغ الضمان التأميني (المادة 14)</option>
+                    </optgroup>
+                    <optgroup label="📈 عقود ودراسات الاستثمار العقاري">
+                        <option value="INVESTMENT_MASTER_AGREEMENT">عقد الاستثمار والتشغيل العقاري طويل الأجل (Master Lease / BOT)</option>
+                        <option value="INVESTMENT_COMPARATIVE_REPORT">دراسة الجدوى الاستثمارية والمقارنة متعددة الأصول</option>
+                        <option value="DUE_DILIGENCE_REPORT">تقرير الفحص الفني والهندسي والمالي النافي للجهالة</option>
+                        <option value="BASELINE_FINANCIAL_SHEET">صحيفة خط الأساس المالي ومؤشرات العائد التشغيلي NOI & Cap Rate</option>
+                        <option value="TAQEEM_VALUATION">تقرير التقييم العقاري المعتمد وفق معايير تقييم</option>
+                        <option value="SOIL_ENVIRONMENTAL_REPORT">تقرير فحص التربة والسلامة الإنشائية والبيئية SBC</option>
+                    </optgroup>
+                    <optgroup label="🏢 عقود ووثائق إدارة الأملاك والصيانة">
+                        <option value="MANAGEMENT_CONTRACT">عقد إدارة وتشغيل الأملاك العقارية الشامل</option>
+                        <option value="OWNER_STATEMENT">كشف حساب المالك الدوري ومطابقة وتوزيع صافي العوائد</option>
+                        <option value="MAINTENANCE_WORK_ORDER">عقد وأمر عمل صيانة وتشغيل عقاري لمقاول معتمد</option>
+                    </optgroup>
+                    <optgroup label="📢 أنظمة وعقود الدعاية والإعلان والتسويق العقاري">
+                        <option value="ADVERTISING_MEDIA_CONTRACT">عقد تقديم خدمات الدعاية والإعلان والتسويق العقاري المرخص</option>
+                        <option value="REGA_AD_AUTHORIZATION">تفويض وتصريح نشر إعلان عقاري مرخص (ضوابط الهيئة العامة للعقار)</option>
+                        <option value="CAMPAIGN_EXECUTION_ORDER">أمر تشغيل واعتماد حملة إعلانية وتسويقية وميزانيتها</option>
+                    </optgroup>
+                    <optgroup label="💰 المالية والضرائب والعمولات">
+                        <option value="INVOICE">فاتورة ضريبية إلكترونية معتمدة متوافقة مع ZATCA</option>
+                        <option value="TAX_ZAKAT_CLEARANCE">إشعار سداد ضريبة التصرفات العقارية RETT 5% والمخالصة الضريبية</option>
+                        <option value="PAYMENT_RECEIPT">سند قبض مالي رسمي معتمد</option>
+                        <option value="COMMISSION_SETTLEMENT">سند تسوية واعتماد وصرف عمولة الوساطة العقارية (المادة 19)</option>
+                    </optgroup>
                 </select>
                 <label style="font-weight:700; display:block; margin-bottom:6px;">ملاحظات أو بنود إضافية (اختياري):</label>
                 <textarea id="gen-doc-notes" class="search-input" style="width:100%; height:60px;" placeholder="أدخل أي ملاحظات ترغب في تضمينها في الوثيقة..."></textarea>
@@ -3739,12 +3903,14 @@
             const agent = document.getElementById('task-agent-filter')?.value || '';
             const sortBy = document.getElementById('task-sort-by')?.value || 'created_desc';
             const search = (document.getElementById('task-search')?.value || '').trim();
+            const urlCamp = new URLSearchParams(window.location.search).get('campaign_id');
 
             let url = `${API_BASE}/api/v1/tasks?page=${currentTasksPage}&page_size=${currentTasksPageSize}&sort_by=${encodeURIComponent(sortBy)}`;
             if (status) url += `&status=${encodeURIComponent(status)}`;
             if (priority) url += `&priority=${encodeURIComponent(priority)}`;
             if (overdue) url += `&is_overdue=true`;
             if (agent) url += `&assigned_user_id=${encodeURIComponent(agent)}`;
+            if (urlCamp) url += `&campaign_id=${encodeURIComponent(urlCamp)}`;
             if (search) url += `&search=${encodeURIComponent(search)}`;
 
             const tbody = document.getElementById('tasks-tbody');
@@ -4913,6 +5079,16 @@
                 toggleTenancyTermsFields(false);
             }
 
+            // Earnest deposit verification fields toggle (Stage 5 TASK_RESERVATION_DEPOSIT_FOLLOWUP)
+            const depFieldsEl = document.getElementById('comp-deposit-verify-fields');
+            if (depFieldsEl) {
+                if (templateId === 'TASK_RESERVATION_DEPOSIT_FOLLOWUP' && (outcome === 'DEPOSIT_VERIFIED' || outcome === 'PAID' || outcome === 'CONFIRMED')) {
+                    depFieldsEl.style.display = 'block';
+                } else {
+                    depFieldsEl.style.display = 'none';
+                }
+            }
+
             // Investment discount update
             if (templateId === 'TASK_INVEST_NEGOTIATE_PRICE_DISCOUNT' && window.updateNegotiatedPriceFields) {
                 window.updateNegotiatedPriceFields(outcome);
@@ -4932,6 +5108,7 @@
             if (t && t.customer_name) chipsHtml.push(`<span class="comp-context-chip"><span>👤</span> <span>${isAr ? 'العميل: ' : 'Customer: '}</span><strong>${t.customer_name}</strong></span>`);
             if (t && t.lead_id) chipsHtml.push(`<span class="comp-context-chip"><span>📋</span> <span>${isAr ? 'طلب: ' : 'Lead: '}</span><strong>#${t.lead_id}</strong></span>`);
             if (t && t.opportunity_id) chipsHtml.push(`<span class="comp-context-chip"><span>💼</span> <span>${isAr ? 'فرصة: ' : 'Opp: '}</span><strong>#${t.opportunity_id}</strong></span>`);
+            if (t && t.campaign_id) chipsHtml.push(`<span class="comp-context-chip"><span>📣</span> <span>${isAr ? 'حملة: ' : 'Campaign: '}</span><strong>${t.campaign_name || ('#' + t.campaign_id)}</strong></span>`);
             if (t && t.assigned_user_name) chipsHtml.push(`<span class="comp-context-chip"><span>🎖️</span> <span>${isAr ? 'المسؤول: ' : 'Assigned: '}</span><strong>${t.assigned_user_name}</strong></span>`);
             document.getElementById('comp-task-context').innerHTML = chipsHtml.length > 0 ? chipsHtml.join('') : (isAr ? 'سجل المهمة التشغيلي' : 'Operational Task Context');
 
@@ -4982,6 +5159,55 @@
             const tTbody = document.getElementById('comp-installments-tbody');
             if (tTbody) tTbody.innerHTML = '';
             toggleTenancyTermsFields(false);
+
+            // Reset Earnest Deposit Verification Fields
+            const depMethodEl = document.getElementById('comp-deposit-pay-method');
+            if (depMethodEl) depMethodEl.value = 'BANK_DEPOSIT';
+            const depAmtEl = document.getElementById('comp-deposit-amount-rec');
+            if (depAmtEl) depAmtEl.value = '';
+            const depRefEl = document.getElementById('comp-deposit-pay-ref');
+            if (depRefEl) depRefEl.value = '';
+            const depVerifyWrap = document.getElementById('comp-deposit-verify-fields');
+            if (depVerifyWrap) depVerifyWrap.style.display = 'none';
+
+            // Reset Contract Draft Builder Fields
+            const cdraftWrap = document.getElementById('comp-contract-draft-fields');
+            if (cdraftWrap) cdraftWrap.style.display = 'none';
+            const mktWrap = document.getElementById('comp-marketing-campaign-fields');
+            if (mktWrap) {
+                const isMkt = (templateId || '').startsWith('TASK_MKT_');
+                mktWrap.style.display = isMkt && templateId !== 'TASK_MKT_LAUNCH_LISTINGS' ? 'block' : 'none';
+                ['fal', 'funding', 'owner-pct', 'budget', 'impressions', 'clicks'].forEach(k => {
+                    const el = document.getElementById(`comp-mkt-${k}-wrap`);
+                    if (el) el.style.display = 'none';
+                });
+                if (templateId === 'TASK_MKT_OWNER_AD_AUTH') {
+                    document.getElementById('comp-mkt-fal-wrap').style.display = 'block';
+                } else if (templateId === 'TASK_MKT_BUDGET_APPROVAL') {
+                    document.getElementById('comp-mkt-funding-wrap').style.display = 'block';
+                    document.getElementById('comp-mkt-owner-pct-wrap').style.display = 'block';
+                    document.getElementById('comp-mkt-budget-wrap').style.display = 'block';
+                } else if (templateId === 'TASK_MKT_MID_REVIEW' || templateId === 'TASK_MKT_CLOSE_SETTLE') {
+                    document.getElementById('comp-mkt-impressions-wrap').style.display = 'block';
+                    document.getElementById('comp-mkt-clicks-wrap').style.display = 'block';
+                }
+                if (isMkt && t && t.campaign_id) {
+                    apiRequest(`${API_BASE}/api/v1/campaigns/${encodeURIComponent(t.campaign_id)}`).then(cRes => {
+                        const cd = cRes && cRes.data;
+                        if (!cd) return;
+                        if (document.getElementById('comp-mkt-fal')) document.getElementById('comp-mkt-fal').value = cd.rega_ad_license_number || '';
+                        if (document.getElementById('comp-mkt-funding')) document.getElementById('comp-mkt-funding').value = cd.funding_source || 'AGENCY';
+                        if (document.getElementById('comp-mkt-owner-pct')) document.getElementById('comp-mkt-owner-pct').value = cd.owner_share_percent || 0;
+                        if (document.getElementById('comp-mkt-budget')) document.getElementById('comp-mkt-budget').value = cd.budget || 0;
+                        if (document.getElementById('comp-mkt-impressions')) document.getElementById('comp-mkt-impressions').value = cd.impressions_count || 0;
+                        if (document.getElementById('comp-mkt-clicks')) document.getElementById('comp-mkt-clicks').value = cd.clicks_count || 0;
+                    }).catch(() => {});
+                }
+            }
+            const cdraftTbody = document.getElementById('comp-cdraft-installments-tbody');
+            if (cdraftTbody) cdraftTbody.innerHTML = '';
+            const cdraftSpec = document.getElementById('comp-cdraft-special-conditions');
+            if (cdraftSpec) cdraftSpec.value = '';
 
             const compNotes = document.getElementById('comp-notes');
             if (compNotes) compNotes.placeholder = isAr ? 'أدخل تفاصيل التجاوب وملاحظات العميل...' : 'Enter customer feedback and attempt details...';
@@ -5296,6 +5522,32 @@
                 setupInvestDiscountNegotiationFields(t, taskLead, taskOpp);
             } else if (templateId === "TASK_INVEST_PREPARE_ACQUISITION_OFFER") {
                 setupInvestAcquisitionOfferFields(t, taskLead, taskOpp);
+            } else if (templateId === "TASK_RESERVATION_DEPOSIT_FOLLOWUP") {
+                const qParam = (t && t.opportunity_id) ? `opportunity_id=${encodeURIComponent(t.opportunity_id)}` : ((t && t.lead_id) ? `lead_id=${encodeURIComponent(t.lead_id)}` : '');
+                if (qParam) {
+                    apiRequest(`${API_BASE}/api/v1/reservations?${qParam}`).then(rRes => {
+                        const rList = (rRes && rRes.data) || [];
+                        const activeRes = rList.find(x => x.status === 'ACTIVE' || x.status === 'CONFIRMED') || rList[0];
+                        if (activeRes) {
+                            const depAmtEl = document.getElementById('comp-deposit-amount-rec');
+                            if (depAmtEl && !depAmtEl.value && activeRes.deposit_amount) {
+                                depAmtEl.value = activeRes.deposit_amount;
+                            }
+                            const depMethodEl = document.getElementById('comp-deposit-pay-method');
+                            if (depMethodEl && activeRes.payment_method) {
+                                depMethodEl.value = activeRes.payment_method;
+                            }
+                            const depRefEl = document.getElementById('comp-deposit-pay-ref');
+                            if (depRefEl && !depRefEl.value && activeRes.payment_ref) {
+                                depRefEl.value = activeRes.payment_ref;
+                            }
+                        }
+                    }).catch(() => {});
+                }
+            } else if (templateId === "TASK_CONTRACT_DRAFT") {
+                const cdraftWrap = document.getElementById('comp-contract-draft-fields');
+                if (cdraftWrap) cdraftWrap.style.display = 'block';
+                populateContractDraftBuilderFields(t, taskLead, taskOpp);
             }
 
             // Auto-populate Financial Settlement & Fee Collection Fields
@@ -6880,7 +7132,8 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                             <span>🛏️ ${beds} ${isAr ? 'غرف نوم' : 'Bedrooms'}</span>
                             <span>🚿 ${baths} ${isAr ? 'دورات مياه' : 'Baths'}</span>
                             <span>📐 ${area}</span>
-                            <span>🏢 ${isAr ? 'الطابق:' : 'Floor:'} ${unit.floor_no != null ? unit.floor_no : '--'}</span>
+                            <span>🏢 ${isAr ? 'الطابق:' : 'Floor:'} ${unit.floor_label || (unit.floor_no != null ? (unit.floor_no < 0 ? (isAr ? `البدروم (B${Math.abs(unit.floor_no)})` : `B${Math.abs(unit.floor_no)}`) : (unit.floor_no === 0 ? (isAr ? 'الدور الأرضي (G)' : 'Ground') : unit.floor_no)) : '--')}</span>
+                            ${unit.developer_name ? `<span>🏗️ ${isAr ? 'المطور:' : 'Developer:'} <strong>${unit.developer_name}</strong></span>` : ''}
                         </div>
                     `;
                 } else if (inq === 'INVESTMENT' || inq === 'INVEST') {
@@ -6924,14 +7177,15 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                             ${unit.orientation ? `<span>🧭 ${isAr ? 'الواجهة:' : 'Facing:'} ${unit.orientation}</span>` : ''}
                         `;
                     } else {
-                        const floorText = unit.floor_no != null 
-                            ? (unit.floor_no === 0 ? (isAr ? 'الأرضي' : 'Ground') : unit.floor_no)
-                            : '--';
+                        const floorText = unit.floor_label || (unit.floor_no != null 
+                            ? (unit.floor_no < 0 ? (isAr ? `البدروم (B${Math.abs(unit.floor_no)})` : `B${Math.abs(unit.floor_no)}`) : (unit.floor_no === 0 ? (isAr ? 'الدور الأرضي (G)' : 'Ground') : unit.floor_no))
+                            : '--');
                         buyPills = `
                             <span>🛏️ ${beds} ${isAr ? 'غرف نوم' : 'Bedrooms'}</span>
                             <span>🚿 ${baths} ${isAr ? 'دورات مياه' : 'Baths'}</span>
                             <span>📐 ${area}</span>
                             <span>🏢 ${isAr ? 'الطابق:' : 'Floor:'} ${floorText}</span>
+                            ${unit.developer_name ? `<span>🏗️ ${isAr ? 'المطور:' : 'Developer:'} <strong>${unit.developer_name}</strong></span>` : ''}
                         `;
                     }
 
@@ -6966,147 +7220,6 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                             ${cityMatchBadge}
                         </div>
                         <div style="display: flex; align-items: center; gap: 6px;">
-                            <span style="font-weight: 600; color: var(--navy);">🏷️ ${isAr ? 'طرح الوحدة:' : 'Offering:'}</span>
-                            <strong>${purposeLabel}</strong>
-                            ${purposeBadge}
-                        </div>
-                    </div>
-                    <div style="margin-top: 8px; font-size: 0.9em; display: flex; align-items: center; gap: 6px;">
-                        <span style="font-weight: 600; color: var(--navy);">👤 ${isAr ? 'مالك الوحدة العقارية:' : 'Property Owner:'}</span>
-                        <strong style="color: #0f172a;">${ownerName}</strong>
-                        ${ownerMobile ? `<span style="color: var(--text-muted); direction: ltr; font-size: 0.85em; margin-inline-start: 6px;">(${ownerMobile})</span>` : ''}
-                    </div>
-                    ${inquirySpecificDetailsHtml}
-                `;
-                previewEl.style.display = 'block';
-            }
-        }
-
-        async function submitAssignUnitToOpp(e, oppId, encOppTitle) {
-            e.preventDefault();
-            const oppTitle = decodeURIComponent(encOppTitle);
-            const unitId = document.getElementById('assign-unit-select').value;
-            const price = parseFloat(document.getElementById('assign-unit-price').value) || null;
-            const isPrimary = document.getElementById('assign-unit-primary').checked;
-
-            if (!unitId) {
-                showOppUnitNotice(currentLang === 'ar' ? 'يرجى اختيار الوحدة المطابقة أولاً' : 'Please select a matching unit first', 'error');
-                return;
-            }
-
-            try {
-                const res = await fetch(`${API_BASE}/api/v1/opportunities/${oppId}/units`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ unit_id: unitId, is_primary: isPrimary, offered_price: price })
-                });
-
-                if (!res.ok) {
-                    const err = await res.json();
-                    throw new Error(err.detail || 'Failed to assign unit');
-                }
-
-                // Update assigned units list
-                const unitsRes = await fetch(`${API_BASE}/api/v1/sales/opportunities/${oppId}/units`);
-                if (unitsRes.ok) {
-                    const json = await unitsRes.json();
-                    currentModalOppUnits = json.data || [];
-                }
-
-                // Re-render table without touching search filters or inputs
-                renderAssignedUnitsTable(oppId, oppTitle);
-
-                // Uncheck primary for next unit selection if any
-                const primaryCb = document.getElementById('assign-unit-primary');
-                if (primaryCb) primaryCb.checked = false;
-
-                const successMsg = currentLang === 'ar' ? 'تم ربط وتعيين الوحدة بالفرصة بنجاح!' : 'Unit linked to opportunity successfully!';
-                showOppUnitNotice(successMsg, 'success');
-                showToast(successMsg, 'success');
-
-                // IMMEDIATELY synchronize task completion window
-                if (window.currentExecutingTask) {
-                    populateMatchingUnits(window.currentExecutingTask);
-                }
-            } catch (err) {
-                showOppUnitNotice('Error: ' + err.message, 'error');
-            }
-        }
-
-        async function removeOpportunityUnit(oppId, unitId, encOppTitle) {
-            const oppTitle = decodeURIComponent(encOppTitle);
-            if (!confirm(currentLang === 'ar' ? 'هل أنت متأكد من فك ارتباط هذه الوحدة بالفرصة؟' : 'Are you sure you want to unlink this unit from this opportunity?')) return;
-
-            try {
-                const res = await fetch(`${API_BASE}/api/v1/opportunities/${oppId}/units/${unitId}`, {
-                    method: 'DELETE'
-                });
-                if (!res.ok) throw new Error('Failed to unlink unit');
-
-                const unitsRes = await fetch(`${API_BASE}/api/v1/sales/opportunities/${oppId}/units`);
-                if (unitsRes.ok) {
-                    const json = await unitsRes.json();
-                    currentModalOppUnits = json.data || [];
-                }
-
-                renderAssignedUnitsTable(oppId, oppTitle);
-
-                const unlinkedMsg = currentLang === 'ar' ? 'تم فك ارتباط الوحدة بنجاح' : 'Unit unlinked successfully';
-                showOppUnitNotice(unlinkedMsg, 'info');
-                showToast(unlinkedMsg, 'info');
-
-                // IMMEDIATELY synchronize task completion window
-                if (window.currentExecutingTask) {
-                    populateMatchingUnits(window.currentExecutingTask);
-                }
-            } catch (err) {
-                showOppUnitNotice('Error: ' + err.message, 'error');
-            }
-        }
-
-        async function sendMatchedPropertiesRecommendations(oppId) {
-            const isAr = currentLang === 'ar';
-            if (!confirm(isAr ? 'هل تود توثيق إرسال مقترحات هذه الوحدات للعميل عبر الواتساب وتوليد مهمة جدولة المعاينة الميدانية؟' : 'Send WhatsApp recommendations for these units and spawn a site visit scheduling task?')) {
-                return;
-            }
-            try {
-                const activeUserId = localStorage.getItem('recrm_user_id') || 'user-51';
-                const currentTaskId = window.currentExecutingTask?.task_id || null;
-                const res = await fetch(`${API_BASE}/api/v1/opportunities/${oppId}/present-units`, {
-                    method: 'POST',
-                    headers: { 
-                        'Content-Type': 'application/json',
-                        'X-User-ID': activeUserId
-                    },
-                    body: JSON.stringify({ task_id: currentTaskId })
-                });
-                if (res.ok) {
-                    alert(isAr ? '✓ تم إرسال توصيات الوحدات للعميل بنجاح عبر الواتساب وتوليد مهمة جدولة المعاينة الميدانية!' : 'Properties recommendations sent via WhatsApp and viewing schedule task generated!');
-                    closeOppUnitsModal();
-                    closeModal('modal-complete-task');
-                    if (typeof fetchTasks === 'function') fetchTasks();
-                } else {
-                    const err = await res.json();
-                    alert('Error: ' + (err.detail || JSON.stringify(err)));
-                }
-            } catch (e) {
-                alert('Network Error: ' + e.message);
-            }
-        }
-
-        async function populateMatchingUnits(task) {
-            const listEl = document.getElementById('comp-matching-units-list');
-            const summaryBadge = document.getElementById('comp-matching-summary-badge');
-            const btnText = document.getElementById('btn-open-opp-units-matching-text');
-            if (!listEl) return;
-            const isAr = currentLang === 'ar';
-
-            const oppId = task.opportunity_id || window.currentExecutingOpp?.opportunity_id || window.currentExecutingLead?.opportunity_id;
-            const oppTitle = (window.currentExecutingOpp && window.currentExecutingOpp.customer_name) || task.customer_name || (window.currentExecutingLead && window.currentExecutingLead.customer_name) || 'الصفقة';
-
-            // Set button label
-            if (btnText) {
-                if (oppId) {
                     btnText.innerHTML = `${isAr ? '🏢 تخصيص ومطابقة الوحدات للصفقة: ' : '🏢 Match Units for Deal: '}<strong>${oppTitle}</strong> <span style="opacity:0.85; font-size:0.9em;">(${oppId})</span>`;
                 } else {
                     btnText.textContent = isAr ? '🏢 تخصيص ومطابقة الوحدات للصفقة' : '🏢 Match Units for Deal';
@@ -7162,196 +7275,6 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
 
                 // 1. Assigned units section
                 if (assignedUnits.length > 0) {
-                    html += `
-                        <div style="margin-bottom: 8px; font-weight: 700; color: #166534; font-size: 0.88em; display: flex; align-items: center; justify-content: space-between;">
-                            <span>★ ${isAr ? 'الوحدات المخصصة والمرتبطة بالصفقة حالياً (المقترح إرسالها):' : 'Units Assigned to Deal (Recommended for Client):'}</span>
-                            <span style="font-size: 0.8em; color: #0284c7; cursor: pointer; text-decoration: underline;" onclick="openOppUnitsMatchingModalFromTask()">${isAr ? 'تعديل الوحدات ↗' : 'Edit Units ↗'}</span>
-                        </div>
-                    `;
-                    assignedUnits.forEach(u => {
-                        const ownerName = u.unit_owner_name || u.owner_name || (isAr ? 'الوكالة / الإدارة' : 'Direct Agency');
-                        const isPrimary = u.is_primary;
-                        const city = isAr ? (u.city_name_ar || u.city_name_en || '') : (u.city_name_en || u.city_name_ar || '');
-                        const propType = isAr ? (u.property_type_name_ar || u.property_type_name || '') : (u.property_type_name || u.property_type_name_ar || '');
-
-                        let priceTag = '';
-                        if (inq === 'RENT') {
-                            const val = u.offered_price != null ? u.offered_price : u.rent_price;
-                            priceTag = `🔑 ${isAr ? 'إيجار:' : 'Rent:'} ${val != null ? Number(val).toLocaleString() + ' SAR/yr' : '--'}`;
-                        } else {
-                            const val = u.offered_price != null ? u.offered_price : u.asking_price;
-                            priceTag = `🏠 ${isAr ? 'سعر البيع:' : 'Price:'} ${val != null ? Number(val).toLocaleString() + ' SAR' : '--'}`;
-                        }
-
-                        html += `
-                            <label style="display:flex; align-items:center; gap:10px; padding:8px 10px; background:#f0fdf4; border:1.5px solid #86efac; border-radius:6px; margin-bottom:6px; cursor:pointer;">
-                                <input type="checkbox" name="comp_match_unit" value="${u.unit_id}" checked style="width:16px; height:16px; cursor:pointer;">
-                                <div style="flex:1;">
-                                    <div style="font-weight:700; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                                        <span style="color:#166534;">🏢 #${u.unit_number || u.unit_id}</span>
-                                        <span class="id-badge">${u.unit_id}</span>
-                                        <span style="background:#dcfce7; color:#15803d; font-size:0.75em; padding:1px 6px; border-radius:4px; font-weight:700;">★ ${isAr ? 'مخصصة بالصفقة' : 'Assigned'}</span>
-                                        ${isPrimary ? `<span style="background:#fef08a; color:#854d0e; font-size:0.75em; padding:1px 6px; border-radius:4px; font-weight:700;">★ ${isAr ? 'رئيسية' : 'Primary'}</span>` : ''}
-                                        ${city ? `<span style="color:#0369a1; font-size:0.8em;">📍 ${city}</span>` : ''}
-                                        <span style="color:var(--text-muted); font-size:0.82em;">(${propType})</span>
-                                    </div>
-                                    <div style="font-size:0.8em; color:var(--text-muted); margin-top:3px; display:flex; gap:10px; flex-wrap:wrap;">
-                                        <strong style="color:#16a34a;">${priceTag}</strong>
-                                        <span>👤 ${ownerName}</span>
-                                    </div>
-                                </div>
-                            </label>
-                        `;
-                    });
-                } else {
-                    html += `
-                        <div style="background:#fffbeb; border:1px dashed #fcd34d; border-radius:6px; padding:10px 12px; margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-                            <div style="font-size:0.85em; color:#92400e;">
-                                ⚠️ <strong>${isAr ? 'تنبيه:' : 'Notice:'}</strong> ${isAr ? 'لم يتم ربط وحدات مخصصة بهذه الصفقة حتى الآن. اضغط الزر لمطابقة الوحدات وتعيينها للصفقة.' : 'No units assigned to this deal yet. Click the button to match & assign units.'}
-                            </div>
-                            <button type="button" class="btn-sm" onclick="openOppUnitsMatchingModalFromTask()" style="background:#0284c7; color:#fff; border:none; padding:4px 10px; border-radius:5px; font-weight:700; cursor:pointer;">
-                                ⚡ ${isAr ? 'مطابقة وتخصيص الوحدات الآن' : 'Match Units Now'}
-                            </button>
-                        </div>
-                    `;
-                }
-
-                // 2. Additional available inventory units (excluding already assigned)
-                let otherUnits = (invUnits || []).filter(u => {
-                    if (assignedIds.includes(u.unit_id)) return false;
-                    const st = (u.status || 'AVAILABLE').toUpperCase();
-                    if (st === 'SOLD' || st === 'RENTED' || st === 'RESERVED') return false;
-                    const lp = (u.listing_purpose || 'ALL').toUpperCase();
-                    if (lp !== 'ALL' && lp !== 'UNSPECIFIED' && lp !== '') {
-                        if (inq === 'RENT' && lp !== 'RENT') return false;
-                        if (inq === 'BUY' && lp !== 'SALE') return false;
-                        if ((inq === 'INVESTMENT' || inq === 'INVEST') && lp !== 'INVESTMENT' && lp !== 'SALE') return false;
-                    }
-                    return true;
-                });
-
-                if (otherUnits.length > 0) {
-                    html += `
-                        <div style="margin-top: 10px; margin-bottom: 6px; font-weight: 600; color: var(--navy); font-size: 0.83em;">
-                            🌐 ${isAr ? 'وحدات إضافية متوافقة بالمخزون يمكن ترشيحها:' : 'Additional compatible inventory units:'}
-                        </div>
-                    `;
-                    html += otherUnits.slice(0, assignedUnits.length === 0 ? 5 : 3).map((u, idx) => {
-                        const isChecked = assignedUnits.length === 0 && idx < 2;
-                        const ownerName = u.owner_name || u.unit_owner_name || (isAr ? 'الوكالة / الإدارة' : 'Direct Agency');
-                        const city = isAr ? (u.city_name_ar || u.city_name_en || '') : (u.city_name_en || u.city_name_ar || '');
-                        const propType = isAr ? (u.property_type_name_ar || u.property_type_name || '') : (u.property_type_name || u.property_type_name_ar || '');
-
-                        let priceTag = '';
-                        if (inq === 'RENT') {
-                            const r = u.rent_price != null ? `${Number(u.rent_price).toLocaleString()} SAR/yr` : '--';
-                            priceTag = `🔑 ${isAr ? 'إيجار:' : 'Rent:'} ${r}`;
-                        } else {
-                            const b = u.asking_price != null ? `${Number(u.asking_price).toLocaleString()} SAR` : '--';
-                            priceTag = `🏠 ${isAr ? 'سعر الشراء:' : 'Buy:'} ${b}`;
-                        }
-
-                        return `
-                        <label style="display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid #f1f5f9; cursor:pointer;">
-                            <input type="checkbox" name="comp_match_unit" value="${u.unit_id}" ${isChecked ? 'checked' : ''}>
-                            <div style="flex:1;">
-                                <div style="font-weight:600; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                                    <span>🏢 #${u.unit_number || u.unit_id}</span>
-                                    <span class="id-badge" style="font-size:0.75em;">${u.unit_id}</span>
-                                    ${city ? `<span style="color:#0369a1; font-size:0.8em;">📍 ${city}</span>` : ''}
-                                    <span style="color:var(--text-muted); font-size:0.82em;">(${propType})</span>
-                                </div>
-                                <div style="font-size:0.78em; color:var(--text-muted); display:flex; gap:8px; flex-wrap:wrap;">
-                                    <span>${priceTag}</span> | <span>👤 ${ownerName}</span>
-                                </div>
-                            </div>
-                        </label>
-                        `;
-                    }).join('');
-                }
-
-                listEl.innerHTML = html;
-            } catch (err) {
-                console.error(err);
-                listEl.innerHTML = `<span style="color:#ef4444;">${isAr ? 'خطأ في تحميل وتحديث الوحدات: ' : 'Error loading units: '} ${err.message}</span>`;
-            }
-        }
-
-        async function populateViewingModalUnits(task) {
-            const unitSel = document.getElementById('comp-viewing-unit');
-            const dtInput = document.getElementById('comp-viewing-datetime');
-            const isAr = currentLang === 'ar';
-            const inq = (task.inquiry_type || (task.template_id && task.template_id.includes('RENT') ? 'RENT' : (task.template_id && task.template_id.includes('INVEST') ? 'INVESTMENT' : 'BUY'))).toUpperCase();
-
-            // Set default date/time to tomorrow at 16:00 (4:00 PM)
-            const tomorrow = new Date();
-            tomorrow.setDate(tomorrow.getDate() + 1);
-            tomorrow.setHours(16, 0, 0, 0);
-            const pad = (n) => String(n).padStart(2, '0');
-            const defaultDt = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth()+1)}-${pad(tomorrow.getDate())}T${pad(tomorrow.getHours())}:${pad(tomorrow.getMinutes())}`;
-            if (dtInput) dtInput.value = defaultDt;
-
-            if (!unitSel) return;
-            unitSel.innerHTML = `<option value="">-- ${isAr ? 'جاري تحميل الوحدات العقارية...' : 'Loading units...'} --</option>`;
-
-            try {
-                const res = await fetch(`${API_BASE}/api/v1/units?page_size=100`);
-                const json = await res.json();
-                const invUnits = (json.data || []).filter(u => {
-                    const st = (u.status || 'AVAILABLE').toUpperCase();
-                    return st !== 'SOLD' && st !== 'RENTED';
-                });
-
-                let shortlisted = [];
-                if (task.opportunity_id) {
-                    try {
-                        const oppUnitsRes = await fetch(`${API_BASE}/api/v1/sales/opportunities/${task.opportunity_id}/units`);
-                        if (oppUnitsRes.ok) {
-                            const oppUnitsJson = await oppUnitsRes.json();
-                            shortlisted = oppUnitsJson.data || [];
-                        }
-                    } catch (_) {}
-                }
-                if (shortlisted.length === 0 && task.lead_id) {
-                    try {
-                        const leadRes = await fetch(`${API_BASE}/api/v1/leads/${task.lead_id}`);
-                        if (leadRes.ok) {
-                            const ld = (await leadRes.json()).data;
-                            if (ld && ld.units && ld.units.length > 0) {
-                                shortlisted = ld.units;
-                            } else if (ld && ld.unit_id) {
-                                const found = invUnits.find(u => u.unit_id === ld.unit_id);
-                                if (found) shortlisted = [found];
-                            }
-                        }
-                    } catch (_) {}
-                }
-
-                function formatViewingUnitOpt(u, isDealUnit) {
-                    const ownerName = u.owner_name || u.unit_owner_name || (isAr ? 'الوكالة' : 'Agency');
-                    let priceTag = '';
-                    if (inq === 'RENT') {
-                        const r = u.rent_price != null ? `${Number(u.rent_price).toLocaleString()} SAR/yr` : '--';
-                        priceTag = `🔑 ${isAr ? 'إيجار:' : 'Rent:'} ${r}`;
-                    } else if (inq === 'INVESTMENT' || inq === 'INVEST') {
-                        const s = u.asking_price != null ? `${Number(u.asking_price).toLocaleString()} SAR` : '--';
-                        let roi = '';
-                        if (u.asking_price && u.rent_price && u.asking_price > 0) {
-                            roi = ` (ROI: ${((u.rent_price / u.asking_price) * 100).toFixed(1)}%)`;
-                        }
-                        priceTag = `💼 ${isAr ? 'بيع:' : 'Sell:'} ${s}${roi}`;
-                    } else {
-                        const b = u.asking_price != null ? `${Number(u.asking_price).toLocaleString()} SAR` : '--';
-                        priceTag = `🏠 ${isAr ? 'شراء:' : 'Buy:'} ${b}`;
-                    }
-                    const prefix = isDealUnit ? '★ ' : '';
-                    return `<option value="${u.unit_id}">${prefix}[${u.unit_id}] #${u.unit_number || u.unit_id} (${isAr ? 'المالك:' : 'Owner:'} ${ownerName}) | ${priceTag}</option>`;
-                }
-
-                let optionsHtml = '';
-                if (shortlisted.length > 0) {
-                    optionsHtml += `<optgroup label="${isAr ? '⭐ الوحدات المرشحة للطلب / الصفقة' : '⭐ Shortlisted Deal Units'}">` +
-                        shortlisted.map(u => formatViewingUnitOpt(u, true)).join('') + `</optgroup>`;
                 }
 
                 const remaining = invUnits.filter(u => !shortlisted.some(su => su.unit_id === u.unit_id));
@@ -7413,6 +7336,8 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
             let viewings = [];
             let invoices = [];
             let oppUnits = [];
+            let contractsList = [];
+            let contractDetailData = null;
 
             const paramParts = [];
             if (oppId) paramParts.push(`opportunity_id=${encodeURIComponent(oppId)}`);
@@ -7424,7 +7349,8 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                     apiRequest(`${API_BASE}/api/v1/documents?page_size=50&${param}`),
                     apiRequest(`${API_BASE}/api/v1/reservations?page_size=10&${param}`),
                     apiRequest(`${API_BASE}/api/v1/viewings?page_size=10&${param}`),
-                    apiRequest(`${API_BASE}/api/v1/invoices?limit=10&${param}`)
+                    apiRequest(`${API_BASE}/api/v1/invoices?limit=10&${param}`),
+                    apiRequest(`${API_BASE}/api/v1/contracts?page_size=5&${param}`)
                 ];
                 if (oppId) {
                     fetchPromises.push(apiRequest(`${API_BASE}/api/v1/sales/opportunities/${encodeURIComponent(oppId)}/units`));
@@ -7435,8 +7361,16 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                 if (results[1].status === 'fulfilled' && results[1].value?.data) reservations = results[1].value.data;
                 if (results[2].status === 'fulfilled' && results[2].value?.data) viewings = results[2].value.data;
                 if (results[3].status === 'fulfilled' && results[3].value?.data) invoices = results[3].value.data;
-                if (oppId && results[4] && results[4].status === 'fulfilled' && results[4].value?.data) {
-                    oppUnits = results[4].value.data;
+                if (results[4].status === 'fulfilled' && results[4].value?.data) contractsList = results[4].value.data;
+                if (oppId && results[5] && results[5].status === 'fulfilled' && results[5].value?.data) {
+                    oppUnits = results[5].value.data;
+                }
+                if (contractsList.length > 0) {
+                    const activeCon = contractsList.find(c => c.status !== 'CANCELLED') || contractsList[0];
+                    if (activeCon && activeCon.contract_id) {
+                        const cdRes = await apiRequest(`${API_BASE}/api/v1/contracts/${encodeURIComponent(activeCon.contract_id)}`);
+                        if (cdRes && cdRes.data) contractDetailData = cdRes.data;
+                    }
                 }
             } catch (e) {
                 console.warn("Parallel fetch error in decision records:", e);
@@ -7460,11 +7394,13 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                 } catch (_) {}
             }
 
+            const contractPayments = (contractDetailData && Array.isArray(contractDetailData.payments)) ? contractDetailData.payments : [];
+
             // Update badge counters
             if (countDocs) countDocs.textContent = docs.length;
             if (countDep) countDep.textContent = reservations.length;
             if (countView) countView.textContent = viewings.length;
-            if (countInv) countInv.textContent = invoices.length;
+            if (countInv) countInv.textContent = contractPayments.length + invoices.length;
 
             // 1. Render Documents
             if (docs.length === 0) {
@@ -7498,6 +7434,7 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                             </div>
                             <div style="display:flex; gap:6px; flex-shrink:0;">
                                 <button type="button" class="btn btn-sm" style="background:#1e3a8a; color:#fff; font-weight:700; font-size:0.78em; padding:4px 10px;" onclick="openDocumentPreview('${d.document_id}', '${d.file_name.replace(/'/g, "\\'")}')">👁️ ${isAr ? 'معاينة' : 'View'}</button>
+                                <a href="${API_BASE}/api/v1/documents/${d.document_id}/pdf?download=1" target="_blank" class="btn btn-sm" style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; font-weight:700; font-size:0.78em; padding:4px 8px; text-decoration:none;">⬇️ PDF</a>
                                 <button type="button" class="btn btn-sm btn-outline" style="font-size:0.78em; padding:4px 8px;" onclick="printDocument('${d.document_id}')">🖨️ ${isAr ? 'طباعة' : 'Print'}</button>
                             </div>
                         </div>
@@ -7549,11 +7486,17 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                         const expiryDate = r.expires_at ? String(r.expires_at).substring(0, 10) : null;
 
                         const payMethodMap = {
-                            'BANK_TRANSFER': isAr ? 'تحويل بنكي' : 'Bank Transfer',
-                            'CASH': isAr ? 'نقدي' : 'Cash',
-                            'CHEQUE': isAr ? 'شيك مصرفي' : 'Bank Cheque',
+                            'BANK_DEPOSIT': isAr ? 'إيداع بنكي' : 'Bank Deposit',
+                            'BANK_TRANSFER': isAr ? 'تحويل بنكي' : 'Bank Wire Transfer',
+                            'CASHIER_CHECK': isAr ? 'شيك مصرفي مصدق' : 'Certified Bank Cheque',
+                            'CERTIFIED_CHECK': isAr ? 'شيك مصرفي مصدق' : 'Certified Bank Cheque',
+                            'CHEQUE': isAr ? 'شيك مصرفي مصدق' : 'Bank Cheque',
+                            'SADAD': isAr ? 'نظام سداد' : 'SADAD',
+                            'CARD': isAr ? 'نقاط بيع مدى' : 'POS / Card',
+                            'MADA': isAr ? 'نقاط بيع مدى' : 'Mada / POS',
                             'POS': isAr ? 'نقاط بيع مدى' : 'POS / Mada',
-                            'ONLINE': isAr ? 'دفع إلكتروني' : 'Online Payment'
+                            'ONLINE': isAr ? 'دفع إلكتروني' : 'Online Payment',
+                            'CASH': isAr ? 'نقدي' : 'Cash'
                         };
                         const methodLabel = r.payment_method ? (payMethodMap[r.payment_method] || r.payment_method) : '';
 
@@ -7906,13 +7849,17 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
 
                     // Spatial formatting for Unit Profile Card
                     const isWholeBuilding = (unitPtRaw && (unitPtRaw.includes('عمارة') || unitPtRaw.includes('مبنى') || unitPtRaw.toLowerCase().includes('building')));
+                    const isStandaloneMulti = !unitData.building_id && (unitPtRaw && (unitPtRaw.includes('فيلا') || unitPtRaw.includes('دوبلكس') || unitPtRaw.toLowerCase().includes('villa') || unitPtRaw.toLowerCase().includes('duplex')));
                     let unitFloorInfo = '';
                     if (!isLand) {
-                        if (unitData.floor_no != null && unitData.total_floors != null && Number(unitData.total_floors) > 1) {
-                            unitFloorInfo = `${unitData.total_floors} ${isAr ? 'أدوار (تبدأ من الدور' : 'floors (from fl.'} ${unitData.floor_no})`;
+                        if (unitData.floor_label) {
+                            unitFloorInfo = unitData.floor_label;
+                        } else if (isStandaloneMulti && unitData.total_floors != null && Number(unitData.total_floors) > 1) {
+                            unitFloorInfo = `${unitData.total_floors} ${isAr ? 'أدوار' : 'floors'}`;
                         } else if (unitData.floor_no != null) {
-                            const floorName = unitData.floor_no === 0 ? (isAr ? 'الأرضي' : 'Ground') : unitData.floor_no;
-                            unitFloorInfo = `${isAr ? 'الدور:' : 'Floor:'} ${floorName}`;
+                            const fno = Number(unitData.floor_no);
+                            const floorName = fno < 0 ? (isAr ? `البدروم (B${Math.abs(fno)})` : `Basement B${Math.abs(fno)}`) : (fno === 0 ? (isAr ? 'الدور الأرضي (G)' : 'Ground') : fno);
+                            unitFloorInfo = `${isAr ? 'الطابق:' : 'Floor:'} ${floorName}`;
                         } else if (unitData.total_floors) {
                             unitFloorInfo = `${isAr ? 'إجمالي الأدوار:' : 'Total Floors:'} ${unitData.total_floors}`;
                         }
@@ -7920,6 +7867,20 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
 
                     const showBuilding = !isLand && !isWholeBuilding && unitData.building_name;
                     const cardIcon = isLand ? '🏞️' : (isWholeBuilding ? '🏢' : '🏠');
+
+                    const rawUnitStatus = String(unitData.status || 'AVAILABLE').toUpperCase();
+                    const unitStatusMetaMap = {
+                        'AVAILABLE': { icon: '🟢', ar: 'متاحة (AVAILABLE)', en: 'Available (AVAILABLE)', bg: '#dcfce7', clr: '#15803d', brd: '#86efac' },
+                        'RESERVED': { icon: '🟡', ar: 'محجوزة (RESERVED)', en: 'Reserved (RESERVED)', bg: '#fef3c7', clr: '#b45309', brd: '#fcd34d' },
+                        'SOLD': { icon: '🔴', ar: 'مباعة (SOLD)', en: 'Sold (SOLD)', bg: '#fee2e2', clr: '#b91c1c', brd: '#fca5a5' },
+                        'RENTED': { icon: '🔵', ar: 'مؤجرة (RENTED)', en: 'Rented (RENTED)', bg: '#e0f2fe', clr: '#0369a1', brd: '#7dd3fc' },
+                        'MAINTENANCE': { icon: '🟠', ar: 'تحت الصيانة (MAINTENANCE)', en: 'Maintenance (MAINTENANCE)', bg: '#ffedd5', clr: '#c2410c', brd: '#fdba74' },
+                        'INACTIVE': { icon: '⚪', ar: 'موقوفة (INACTIVE)', en: 'Inactive (INACTIVE)', bg: '#f1f5f9', clr: '#475569', brd: '#cbd5e1' }
+                    };
+                    const uStInfo = unitStatusMetaMap[rawUnitStatus] || {
+                        icon: '🏷️', ar: rawUnitStatus, en: rawUnitStatus, bg: '#f1f5f9', clr: '#334155', brd: '#cbd5e1'
+                    };
+                    const unitStatusBadgeHtml = `<span class="comp-pill" data-unit-status="${rawUnitStatus}" style="background:${uStInfo.bg}; color:${uStInfo.clr}; border:1px solid ${uStInfo.brd}; font-weight:800;">${uStInfo.icon} ${isAr ? uStInfo.ar : uStInfo.en}</span>`;
 
                     unitCardHtml = `
                         <!-- Left Card: Unit & Opportunity Profile Card (بطاقة بيانات الوحدة العقارية والصفقة) -->
@@ -7931,6 +7892,7 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                                     <span class="comp-pill green">#${unitData.unit_number || unitData.unit_id}</span>
                                 </div>
                                 <div class="comp-profile-badges">
+                                    ${unitStatusBadgeHtml}
                                     <span class="comp-pill green">${unitPt}</span>
                                 </div>
                             </div>
@@ -7938,9 +7900,15 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                                 <div>
                                     <span>👤 ${isAr ? 'المالك:' : 'Owner:'} <strong style="color:#0f172a;">${ownerDisplay}</strong>${ownerMobileDisplay}</span>
                                 </div>
+                                ${unitData.developer_name ? `<span style="opacity:0.35;">|</span><div><span>🏢 ${isAr ? 'المطور:' : 'Developer:'} <strong style="color:#0369a1;">${unitData.developer_name}</strong></span></div>` : ''}
+                                <span style="opacity:0.35;">|</span>
+                                <div>
+                                    <span>📌 ${isAr ? 'حالة الوحدة:' : 'Unit Status:'} <strong style="color:${uStInfo.clr};">${isAr ? uStInfo.ar : uStInfo.en}</strong></span>
+                                </div>
                             </div>
                             <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; font-size:0.86em; color:#1e293b; padding:2px 0;">
-                                ${unitData.project_name ? `<span>🏗️ <strong>${unitData.project_name}</strong></span>` : ''}
+                                ${(unitData.city_name_ar || unitData.city_name || unitData.district_name) ? `<span>📍 <strong>${[isAr ? (unitData.city_name_ar || unitData.city_name) : (unitData.city_name_en || unitData.city_name), unitData.district_name].filter(Boolean).join(' • ')}</strong></span>` : ''}
+                                ${(unitData.project_name || unitData.project_name_ar) ? `<span>🏗️ <strong>${unitData.project_name || unitData.project_name_ar}</strong></span>` : ''}
                                 ${showBuilding ? `<span>• 🏢 <strong>${unitData.building_name}</strong></span>` : ''}
                                 ${unitFloorInfo ? `<span class="comp-pill">🪜 ${unitFloorInfo}</span>` : ''}
                             </div>
@@ -7960,7 +7928,68 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                 `;
             }
 
-            // 5. Render Invoices & Accounting
+            // 5. Render Contract Installments & Payments + Invoices & Accounting
+            const payListEl = document.getElementById('comp-payments-list');
+            if (payListEl) {
+                if (contractPayments.length === 0) {
+                    payListEl.innerHTML = '';
+                } else {
+                    const conObj = contractDetailData.contract || {};
+                    const totalVal = Number(conObj.contract_value || 0);
+                    const totalPaid = contractPayments.reduce((s, p) => s + Number(p.amount_paid || 0), 0);
+                    const totalRem = Math.max(0, totalVal - totalPaid);
+                    const methodLabelMap = {
+                        'BANK_DEPOSIT': isAr ? 'إيداع بنكي' : 'Bank Deposit',
+                        'BANK_TRANSFER': isAr ? 'تحويل بنكي' : 'Bank Transfer',
+                        'CASHIER_CHECK': isAr ? 'شيك مصرفي مصدق' : 'Cashier Cheque',
+                        'CHEQUE': isAr ? 'شيك مصرفي مصدق' : 'Bank Cheque',
+                        'SADAD': isAr ? 'نظام سداد' : 'SADAD',
+                        'POS': isAr ? 'نقاط بيع مدى' : 'POS',
+                        'CASH': isAr ? 'نقدي' : 'Cash'
+                    };
+                    const payRowsHtml = contractPayments.map((p, idx) => {
+                        const isP = p.status === 'PAID';
+                        const isPart = p.status === 'PARTIAL';
+                        const stBg = isP ? '#dcfce7' : (isPart ? '#e0f2fe' : '#fef3c7');
+                        const stClr = isP ? '#15803d' : (isPart ? '#0369a1' : '#b45309');
+                        const stTxt = isP ? (isAr ? '✓ مسدد' : 'PAID') : (isPart ? (isAr ? 'جزئي' : 'PARTIAL') : (isAr ? '⏳ مستحق' : p.status));
+                        const mLabel = p.method ? (methodLabelMap[p.method] || p.method) : '--';
+                        const pDate = p.paid_at ? String(p.paid_at).substring(0, 10) : null;
+                        return `
+                            <div style="background:#fff; border:1px solid ${isP ? '#86efac' : '#fde68a'}; border-radius:6px; padding:9px 12px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                                <div style="flex:1; min-width:220px;">
+                                    <div style="font-weight:700; color:#0f172a; font-size:0.9em;">
+                                        #${idx + 1} ${p.notes || p.payment_reference || 'دفعة تعاقدية'}
+                                        <span style="font-family:monospace; font-size:0.82em; color:#64748b; margin-inline-start:4px;">(${p.payment_reference || p.payment_id})</span>
+                                    </div>
+                                    <div style="font-size:0.8em; color:#475569; margin-top:3px;">
+                                        المستحق: <strong>${Number(p.amount_due || 0).toLocaleString()} ر.س</strong>
+                                        &bull; المسدد: <strong style="color:${isP ? '#15803d' : '#0f172a'};">${Number(p.amount_paid || 0).toLocaleString()} ر.س</strong>
+                                        &bull; الاستحقاق: <span>${p.due_date || '--'}</span>
+                                        ${pDate ? `&bull; تاريخ السداد: <strong style="color:#15803d;">${pDate}</strong>` : ''}
+                                        &bull; الوسيلة: <span>${mLabel}</span>
+                                    </div>
+                                </div>
+                                <span style="background:${stBg}; color:${stClr}; font-weight:800; font-size:0.8em; padding:3px 10px; border-radius:12px;">${stTxt}</span>
+                            </div>
+                        `;
+                    }).join('');
+                    payListEl.innerHTML = `
+                        <div style="background:#f8fafc; border:1.5px solid #bfdbfe; border-radius:8px; padding:10px 12px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding-bottom:6px; border-bottom:1px dashed #cbd5e1;">
+                                <strong style="color:#1e3a8a; font-size:0.92em;">💳 جدول دفعات العقد (${conObj.contract_number || ''}) وحالة التحصيل</strong>
+                                <div style="font-size:0.8em; display:flex; gap:10px; flex-wrap:wrap;">
+                                    <span>إجمالي العقد: <strong>${totalVal.toLocaleString()} ر.س</strong></span>
+                                    <span style="color:#15803d;">المسدد: <strong>${totalPaid.toLocaleString()} ر.س</strong></span>
+                                    <span style="color:#b45309;">المتبقي: <strong>${totalRem.toLocaleString()} ر.س</strong></span>
+                                </div>
+                            </div>
+                            ${payRowsHtml}
+                        </div>
+                    `;
+                }
+            }
+
             const invListEl = document.getElementById('comp-invoices-list');
             if (invListEl) {
                 if (invoices.length === 0) {
@@ -7996,6 +8025,10 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
 
             if (upperTitle.includes('عرض') || upperTpl.includes('OFFER')) {
                 switchTaskRecordTab('solvency');
+            } else if (upperTpl === 'TASK_CONTRACT_HANDOVER' || upperTpl === 'TASK_CONTRACT_RECONCILIATION') {
+                if (contractPayments.length > 0 || invoices.length > 0) switchTaskRecordTab('finance');
+                else if (reservations.length > 0) switchTaskRecordTab('deposits');
+                else switchTaskRecordTab('docs');
             } else if (upperTitle.includes('عقد') || upperTitle.includes('حجز') || upperTitle.includes('عربون') || upperTpl.includes('CONTRACT') || upperTpl.includes('RESERVATION')) {
                 if (reservations.length > 0) switchTaskRecordTab('deposits');
                 else switchTaskRecordTab('docs');
@@ -8012,14 +8045,236 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
         function openDocumentPreview(docId, fileName) {
             document.getElementById('doc-preview-title').textContent = fileName || 'معاينة المستند الرسمي';
             const iframe = document.getElementById('doc-preview-iframe');
+            iframe.removeAttribute('srcdoc');
             iframe.src = `${API_BASE}/api/v1/documents/${docId}/html`;
             window.currentPreviewDocId = docId;
+            window.currentPreviewHtml = null;
             openModal('modal-doc-preview');
         }
 
         function printCurrentPreviewDoc() {
             if (window.currentPreviewDocId) {
                 printDocument(window.currentPreviewDocId);
+            } else if (window.currentPreviewHtml) {
+                const iframe = document.getElementById('doc-preview-iframe');
+                if (iframe && iframe.contentWindow) {
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+                }
+            }
+        }
+
+        function downloadCurrentPreviewPdf() {
+            if (window.currentPreviewDocId) {
+                window.open(`${API_BASE}/api/v1/documents/${encodeURIComponent(window.currentPreviewDocId)}/pdf?download=1`, '_blank');
+            }
+        }
+
+        async function populateContractDraftBuilderFields(t, taskLead, taskOpp) {
+            const oppId = (t && t.opportunity_id) || (taskOpp && taskOpp.opportunity_id) || '';
+            const leadId = (t && t.lead_id) || (taskLead && taskLead.lead_id) || '';
+            const qs = [];
+            if (oppId) qs.push(`opportunity_id=${encodeURIComponent(oppId)}`);
+            if (leadId) qs.push(`lead_id=${encodeURIComponent(leadId)}`);
+            try {
+                const ctxRes = await apiRequest(`${API_BASE}/api/v1/contracts/draft-context?${qs.join('&')}`);
+                const ctx = (ctxRes && ctxRes.data) || {};
+                const resIdEl = document.getElementById('comp-cdraft-reservation-id');
+                if (resIdEl) resIdEl.value = ctx.reservation_id || '';
+                const typeEl = document.getElementById('comp-cdraft-type');
+                if (typeEl && ctx.contract_type) typeEl.value = ctx.contract_type;
+                const valEl = document.getElementById('comp-cdraft-value');
+                if (valEl && ctx.contract_value) valEl.value = ctx.contract_value;
+                const sEl = document.getElementById('comp-cdraft-start-date');
+                if (sEl && ctx.start_date) sEl.value = ctx.start_date;
+                const eEl = document.getElementById('comp-cdraft-end-date');
+                if (eEl && ctx.end_date) eEl.value = ctx.end_date;
+                const specEl = document.getElementById('comp-cdraft-special-conditions');
+                if (specEl && ctx.special_conditions && !specEl.value) specEl.value = ctx.special_conditions;
+                const hintEl = document.getElementById('comp-cdraft-parties-hint');
+                if (hintEl && (ctx.owner_name || ctx.customer_name || ctx.property_name)) {
+                    hintEl.innerHTML = `الطرف الأول (المالك): <strong>${ctx.owner_name || 'المالك'}</strong> &bull; الطرف الثاني: <strong>${ctx.customer_name || 'العميل'}</strong> &bull; العقار: <strong>${ctx.property_name || ctx.unit_number || '--'}</strong>`;
+                }
+                const tbody = document.getElementById('comp-cdraft-installments-tbody');
+                if (tbody) {
+                    tbody.innerHTML = '';
+                    const sched = Array.isArray(ctx.installments_schedule) ? ctx.installments_schedule : [];
+                    sched.forEach(item => {
+                        addContractDraftInstallmentRow(
+                            item.name || 'دفعة تعاقدية',
+                            item.type || 'CONVEYANCE_CHECK',
+                            item.method || 'CASHIER_CHECK',
+                            item.timing_type || (item.type === 'DEPOSIT' ? 'IMMEDIATE' : 'AT_CONVEYANCE'),
+                            item.days_after || 0,
+                            item.amount || 0
+                        );
+                    });
+                    recalcContractDraftInstallments();
+                }
+            } catch (err) {
+                console.warn('Could not load contract draft context:', err);
+            }
+        }
+
+        function addContractDraftInstallmentRow(name = '', instType = 'CONVEYANCE_CHECK', method = 'CASHIER_CHECK', timingType = 'AT_CONVEYANCE', daysAfter = 0, amount = 0) {
+            const tbody = document.getElementById('comp-cdraft-installments-tbody');
+            if (!tbody) return;
+            const rowNum = tbody.children.length + 1;
+            const tr = document.createElement('tr');
+            tr.className = 'comp-cdraft-inst-row';
+            const isDep = instType === 'DEPOSIT';
+            tr.innerHTML = `
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0; font-weight:700; color:#475569;">#${rowNum}</td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">
+                    <input type="text" class="search-input cdraft-inst-name" value="${name || (isDep ? 'العربون المبدئي (تثبيت الحجز)' : `الدفعة التعاقدية #${rowNum}`)}" style="width:100%; font-size:0.84em; font-weight:600; padding:4px 8px;">
+                </td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">
+                    <select class="search-input cdraft-inst-type" style="width:100%; font-size:0.82em; padding:4px 6px;">
+                        <option value="DEPOSIT" ${instType === 'DEPOSIT' ? 'selected' : ''}>عربون مسدد</option>
+                        <option value="CONVEYANCE_CHECK" ${instType === 'CONVEYANCE_CHECK' ? 'selected' : ''}>دفعة إفراغ / تعاقد</option>
+                        <option value="DEFERRED_CHECK" ${instType === 'DEFERRED_CHECK' ? 'selected' : ''}>دفعة مؤجلة</option>
+                        <option value="CUSTOM" ${instType === 'CUSTOM' ? 'selected' : ''}>قسط مجدول</option>
+                    </select>
+                </td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">
+                    <select class="search-input cdraft-inst-method" style="width:100%; font-size:0.82em; padding:4px 6px;">
+                        <option value="BANK_DEPOSIT" ${method === 'BANK_DEPOSIT' ? 'selected' : ''}>إيداع بنكي</option>
+                        <option value="BANK_TRANSFER" ${method === 'BANK_TRANSFER' ? 'selected' : ''}>تحويل بنكي</option>
+                        <option value="CASHIER_CHECK" ${method === 'CASHIER_CHECK' ? 'selected' : ''}>شيك مصرفي مصدق</option>
+                        <option value="SADAD" ${method === 'SADAD' ? 'selected' : ''}>نظام سداد</option>
+                        <option value="POS" ${method === 'POS' ? 'selected' : ''}>نقاط بيع مدى</option>
+                        <option value="CASH" ${method === 'CASH' ? 'selected' : ''}>نقدي</option>
+                    </select>
+                </td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">
+                    <div style="display:flex; gap:4px; align-items:center;">
+                        <select class="search-input cdraft-inst-timing" style="flex:1; font-size:0.8em; padding:4px 4px;" onchange="const d=this.parentElement.querySelector('.cdraft-inst-days'); if(d) d.style.display=(this.value==='DAYS_AFTER'?'block':'none');">
+                            <option value="IMMEDIATE" ${timingType === 'IMMEDIATE' ? 'selected' : ''}>فوري / مسدد بالحجز</option>
+                            <option value="AT_CONVEYANCE" ${timingType === 'AT_CONVEYANCE' ? 'selected' : ''}>لدى مجلس الإفراغ</option>
+                            <option value="DAYS_AFTER" ${timingType === 'DAYS_AFTER' ? 'selected' : ''}>بعد مهلة (أيام)</option>
+                        </select>
+                        <input type="number" class="search-input cdraft-inst-days" value="${daysAfter || 45}" min="1" style="width:52px; font-size:0.8em; padding:4px; display:${timingType === 'DAYS_AFTER' ? 'block' : 'none'};" title="عدد الأيام">
+                    </div>
+                </td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">
+                    <input type="number" class="search-input cdraft-inst-amount" step="0.01" min="0" value="${amount || 0}" style="width:100%; font-size:0.85em; font-weight:700; padding:4px 8px;" oninput="recalcContractDraftInstallments()">
+                </td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0; text-align:center;">
+                    <button type="button" class="btn btn-outline" style="color:#ef4444; border-color:#fca5a5; padding:2px 6px; font-size:0.75em; height:auto;" onclick="removeContractDraftInstallmentRow(this)">✕</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+            recalcContractDraftInstallments();
+        }
+
+        function removeContractDraftInstallmentRow(btn) {
+            const tr = btn.closest('tr');
+            if (tr) tr.remove();
+            const rows = document.querySelectorAll('.comp-cdraft-inst-row');
+            rows.forEach((r, idx) => {
+                if (r.children[0]) r.children[0].textContent = `#${idx + 1}`;
+            });
+            recalcContractDraftInstallments();
+        }
+
+        function extractContractDraftScheduleFromUI() {
+            const cVal = parseFloat(document.getElementById('comp-cdraft-value')?.value || '0');
+            const rows = Array.from(document.querySelectorAll('.comp-cdraft-inst-row'));
+            return rows.map((r, idx) => {
+                const name = r.querySelector('.cdraft-inst-name')?.value?.trim() || `الدفعة #${idx + 1}`;
+                const instType = r.querySelector('.cdraft-inst-type')?.value || 'CONVEYANCE_CHECK';
+                const method = r.querySelector('.cdraft-inst-method')?.value || 'CASHIER_CHECK';
+                const timingType = r.querySelector('.cdraft-inst-timing')?.value || 'AT_CONVEYANCE';
+                const daysAfter = parseInt(r.querySelector('.cdraft-inst-days')?.value || '0', 10);
+                const amount = parseFloat(r.querySelector('.cdraft-inst-amount')?.value || '0');
+                let timingDesc = 'لدى مجلس الإفراغ العقاري (يوم الإفراغ)';
+                if (timingType === 'IMMEDIATE' || instType === 'DEPOSIT') {
+                    timingDesc = 'مسدد ومثبت بموجب سند الحجز';
+                } else if (timingType === 'DAYS_AFTER') {
+                    timingDesc = `مؤجل يستحق بعد (${daysAfter}) يوماً من تاريخ الإفراغ`;
+                }
+                return {
+                    seq: idx + 1,
+                    name,
+                    type: instType,
+                    method,
+                    timing_type: timingType,
+                    days_after: timingType === 'DAYS_AFTER' ? daysAfter : 0,
+                    timing_desc: timingDesc,
+                    amount,
+                    pct: cVal > 0 ? Number(((amount / cVal) * 100).toFixed(2)) : 0
+                };
+            }).filter(x => x.amount > 0);
+        }
+
+        function recalcContractDraftInstallments() {
+            const cVal = parseFloat(document.getElementById('comp-cdraft-value')?.value || '0');
+            const badge = document.getElementById('comp-cdraft-inst-badge');
+            if (!badge) return;
+            const sched = extractContractDraftScheduleFromUI();
+            const sum = sched.reduce((acc, x) => acc + x.amount, 0);
+            const diff = cVal - sum;
+            if (cVal > 0 && Math.abs(diff) <= 1) {
+                badge.textContent = `✓ مطابق لإجمالي العقد (${sched.length} دفعات — ${cVal.toLocaleString()} ر.س)`;
+                badge.style.background = '#dcfce7';
+                badge.style.color = '#15803d';
+                badge.style.borderColor = '#86efac';
+            } else if (diff > 1) {
+                badge.textContent = `⚠️ متبقي غير موزع: ${diff.toLocaleString()} ر.س`;
+                badge.style.background = '#fef3c7';
+                badge.style.color = '#b45309';
+                badge.style.borderColor = '#fde68a';
+            } else if (cVal > 0) {
+                badge.textContent = `❌ يتجاوز قيمة العقد بـ ${Math.abs(diff).toLocaleString()} ر.س`;
+                badge.style.background = '#fee2e2';
+                badge.style.color = '#b91c1c';
+                badge.style.borderColor = '#fca5a5';
+            }
+        }
+
+        async function previewContractDraftBeforeSubmit() {
+            const t = window.currentExecutingTask || {};
+            const lead = window.currentExecutingLead || {};
+            const opp = window.currentExecutingOpp || {};
+            const cType = document.getElementById('comp-cdraft-type')?.value || 'SALE';
+            const cVal = parseFloat(document.getElementById('comp-cdraft-value')?.value || '0');
+            const sDate = document.getElementById('comp-cdraft-start-date')?.value || null;
+            const eDate = document.getElementById('comp-cdraft-end-date')?.value || null;
+            const resId = document.getElementById('comp-cdraft-reservation-id')?.value || null;
+            const spec = document.getElementById('comp-cdraft-special-conditions')?.value?.trim() || document.getElementById('comp-notes')?.value?.trim() || '';
+            const sched = extractContractDraftScheduleFromUI();
+
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/contracts/draft-preview-html`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        opportunity_id: t.opportunity_id || opp.opportunity_id || null,
+                        lead_id: t.lead_id || lead.lead_id || null,
+                        reservation_id: resId,
+                        unit_id: t.unit_id || lead.unit_id || null,
+                        customer_id: t.customer_id || lead.customer_id || null,
+                        contract_type: cType,
+                        contract_value: cVal > 0 ? cVal : null,
+                        start_date: sDate,
+                        end_date: eDate,
+                        installments_schedule: sched,
+                        special_conditions: spec
+                    })
+                });
+                if (!res.ok) {
+                    throw new Error('تعذر توليد معاينة مسودة العقد');
+                }
+                const html = await res.text();
+                document.getElementById('doc-preview-title').textContent = 'معاينة ومراجعة مسودة العقد الرسمي قبل الإرسال للاعتماد القانوني';
+                const iframe = document.getElementById('doc-preview-iframe');
+                iframe.removeAttribute('src');
+                iframe.srcdoc = html;
+                window.currentPreviewDocId = null;
+                window.currentPreviewHtml = html;
+                openModal('modal-doc-preview');
+            } catch (err) {
+                alert('خطأ أثناء عرض مسودة العقد: ' + err.message);
             }
         }
 
@@ -8527,11 +8782,68 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                 if (vat) payload.vat_amount = parseFloat(vat);
             }
 
+            if ((templateId || '').startsWith('TASK_MKT_')) {
+                const tRow = tasksData.find(x => x.task_id === taskId);
+                if (tRow && tRow.campaign_id) payload.campaign_id = tRow.campaign_id;
+                if (templateId === 'TASK_MKT_OWNER_AD_AUTH') {
+                    const fal = document.getElementById('comp-mkt-fal')?.value?.trim();
+                    if (fal) payload.rega_ad_license_number = fal;
+                } else if (templateId === 'TASK_MKT_BUDGET_APPROVAL') {
+                    const fs = document.getElementById('comp-mkt-funding')?.value;
+                    const pct = document.getElementById('comp-mkt-owner-pct')?.value;
+                    const bdg = document.getElementById('comp-mkt-budget')?.value;
+                    if (fs) payload.funding_source = fs;
+                    if (pct !== undefined && pct !== '') payload.owner_share_percent = parseFloat(pct);
+                    if (bdg !== undefined && bdg !== '') payload.budget = parseFloat(bdg);
+                } else if (templateId === 'TASK_MKT_MID_REVIEW' || templateId === 'TASK_MKT_CLOSE_SETTLE') {
+                    const imp = document.getElementById('comp-mkt-impressions')?.value;
+                    const clk = document.getElementById('comp-mkt-clicks')?.value;
+                    if (imp !== undefined && imp !== '') payload.impressions_count = parseInt(imp, 10);
+                    if (clk !== undefined && clk !== '') payload.clicks_count = parseInt(clk, 10);
+                }
+            }
+
             if (templateId === 'TASK_RESERVATION_EXPIRY_REVIEW') {
                 const ext = document.getElementById('comp-exp-ext-hours')?.value;
                 const rsn = document.getElementById('comp-exp-reason')?.value;
                 if (ext) payload.extension_hours = parseInt(ext, 10);
                 if (rsn) payload.review_reason = rsn;
+            }
+
+            if (templateId === 'TASK_RESERVATION_DEPOSIT_FOLLOWUP' && (outcome === 'DEPOSIT_VERIFIED' || outcome === 'PAID' || outcome === 'CONFIRMED')) {
+                const depMethod = document.getElementById('comp-deposit-pay-method')?.value || 'BANK_DEPOSIT';
+                const depAmt = document.getElementById('comp-deposit-amount-rec')?.value;
+                const depRef = document.getElementById('comp-deposit-pay-ref')?.value?.trim();
+                payload.payment_method = depMethod;
+                if (depAmt && parseFloat(depAmt) > 0) payload.amount_received = parseFloat(depAmt);
+                if (depRef) payload.payment_reference = depRef;
+            }
+
+            if (templateId === 'TASK_CONTRACT_DRAFT') {
+                const resId = document.getElementById('comp-cdraft-reservation-id')?.value;
+                const cType = document.getElementById('comp-cdraft-type')?.value || 'SALE';
+                const cVal = parseFloat(document.getElementById('comp-cdraft-value')?.value || '0');
+                const sDate = document.getElementById('comp-cdraft-start-date')?.value;
+                const eDate = document.getElementById('comp-cdraft-end-date')?.value;
+                const spec = document.getElementById('comp-cdraft-special-conditions')?.value?.trim();
+                const sched = extractContractDraftScheduleFromUI();
+
+                if (cVal > 0 && sched.length > 0) {
+                    const sum = sched.reduce((acc, x) => acc + x.amount, 0);
+                    if (Math.abs(cVal - sum) > 1.0) {
+                        alert(currentLang === 'ar'
+                            ? `⚠️ مجموع جدول الدفعات (${sum.toLocaleString()} ريال) لا يطابق القيمة الإجمالية للعقد (${cVal.toLocaleString()} ريال). يرجى مطابقة المبالغ قبل إرسال المسودة للمراجعة القانونية.`
+                            : `Installment schedule total (${sum}) does not match contract value (${cVal}).`);
+                        return;
+                    }
+                }
+                if (resId) payload.reservation_id = resId;
+                payload.contract_type = cType;
+                if (cVal > 0) payload.contract_value = cVal;
+                if (sDate) payload.start_date = sDate;
+                if (eDate) payload.end_date = eDate;
+                if (sched.length > 0) payload.installments_schedule = sched;
+                if (spec) payload.special_conditions = spec;
             }
 
             if (templateId === 'TASK_INVEST_VALIDATE_FINANCIALS') {
@@ -8649,7 +8961,7 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                         showToast(isAr ? "✓ تمت معالجة قرار المدير على العرض المالي بنجاح!" : "✓ Manager offer decision recorded successfully!", "success");
                     } else if (templateId === 'TASK_OFFER_FOLLOWUP') {
                         if (outcome === 'OFFER_ACCEPTED' || outcome === 'ACCEPTED') {
-                            showToast(isAr ? "🎉 تم تأكيد قبول العرض المالي بنجاح، وترقية الصفقة لمرحلة الحجز (RESERVATION) وتوليد مهمة التحقق من جاهزية الوحدة وسداد العربون!" : "🎉 Offer accepted! Deal moved to RESERVATION and availability verification task spawned!", "success");
+                            showToast(isAr ? "🎉 تم تأكيد قبول العرض المالي وتثبيت القيمة المتفق عليها، وتوليد مهمة التحقق من جاهزية وتوفر الوحدة لإصدار الحجز الرسمي!" : "🎉 Offer accepted! Agreed value locked and unit availability verification task spawned!", "success");
                         } else if (outcome === 'COUNTER_OFFER' || outcome === 'COUNTERED') {
                             showToast(isAr ? "⚖️ تم توثيق العرض المالي المضاد من المالك وتوليد مهمة التفاوض على التخفيض وشروط السداد!" : "⚖️ Counter offer recorded and negotiation task spawned!", "warning");
                         } else if (outcome === 'REJECTED') {
@@ -10587,8 +10899,11 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                 const prev = curCust;
                 custEl.innerHTML = `<option value="">${isAr ? '-- اختر العميل المعني --' : '-- Select Related Customer --'}</option>` +
                     validCustomers.map(c => {
-                        const name = ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || c.company_name || c.customer_id;
-                        const extra = c.company_name && c.first_name ? ` [${c.company_name}]` : '';
+                        const isComp = (c.customer_type || '').toUpperCase() === 'COMPANY';
+                        const pName = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
+                        const cleanP = pName.toLowerCase() === 'new customer' ? '' : pName;
+                        const name = isComp ? (c.company_name || cleanP || c.customer_id) : (cleanP || c.company_name || c.customer_id);
+                        const extra = (isComp && c.company_name && cleanP) ? ` (المفوض: ${cleanP})` : (!isComp && c.company_name && cleanP ? ` [${c.company_name}]` : '');
                         return `<option value="${c.customer_id}">👥 ${name}${extra} (${c.mobile || c.customer_id})</option>`;
                     }).join('');
                 if (validCustomers.some(c => c.customer_id === prev)) {
@@ -10728,7 +11043,11 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
             items.push(`<div>👤 <b>${isAr ? 'المسؤول المكلف: ' : 'Assigned Agent: '}</b><span style="color:#0369a1; font-weight:600;">${agentName}${ownerRole}</span></div>`);
 
             // Related Customer
-            const custName = custObj ? (((custObj.first_name || '') + ' ' + (custObj.last_name || '')).trim() || custObj.company_name) : (leadObj?.customer_name || (isAr ? 'غير محدد' : 'None'));
+            const custName = custObj
+                ? ((custObj.customer_type === 'COMPANY' && custObj.company_name)
+                    ? custObj.company_name
+                    : ((((custObj.first_name || '') + ' ' + (custObj.last_name || '')).trim()) || custObj.company_name))
+                : (leadObj?.customer_name || (isAr ? 'غير محدد' : 'None'));
             items.push(`<div>👥 <b>${isAr ? 'العميل: ' : 'Customer: '}</b><span>${custName}</span></div>`);
 
             // Priority & Due
@@ -11841,7 +12160,11 @@ ${instSummary.length > 0 ? instSummary.join('\n') : '- دفعة واحدة عن�
                                 const oVal = oppObj?.expected_value ? `${Number(oppObj.expected_value).toLocaleString()} SAR` : '';
                                 items.push(`<div>📊 <b>Opp: </b><span style="color:#16a34a; font-weight:700;">${prefill.opportunityId}</span> ${oVal ? `(${oVal})` : ''} [${oppObj?.stage || ''}]</div>`);
                             }
-                            const custName = custObj ? (((custObj.first_name || '') + ' ' + (custObj.last_name || '')).trim() || custObj.company_name) : (sourceTask?.customer_name || '');
+                            const custName = custObj
+                                ? ((custObj.customer_type === 'COMPANY' && custObj.company_name)
+                                    ? custObj.company_name
+                                    : ((((custObj.first_name || '') + ' ' + (custObj.last_name || '')).trim()) || custObj.company_name))
+                                : (sourceTask?.customer_name || '');
                             if (custName) {
                                 items.push(`<div>👥 <b>${isAr ? 'العميل: ' : 'Customer: '}</b>${custName}</div>`);
                             }

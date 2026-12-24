@@ -323,8 +323,9 @@ class TestStage2Operations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(preview.gross_rent_collected, 50000.0)
         self.assertEqual(preview.management_fee_rate, 5.0)
         self.assertEqual(preview.management_fee_amount, 2500.0) # 5% of 50000
+        self.assertEqual(preview.management_fee_vat_amount, 375.0) # 15% VAT on 2500
         self.assertEqual(preview.maintenance_expenses_deducted, 2000.0) # approved amount
-        self.assertEqual(preview.net_yield_amount, 45500.0) # 50000 - 2500 - 2000
+        self.assertEqual(preview.net_yield_amount, 45125.0) # 50000 - 2500 - 375 (VAT) - 2000
 
     async def test_04_owner_yield_distribution_draft_approve_payout_and_statement(self):
         """

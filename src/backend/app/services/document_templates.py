@@ -9,10 +9,20 @@ ZATCA e-invoicing, Taqeem, and Saudi Building Code standards.
 from typing import Dict, Any, Optional, List
 from datetime import datetime, date
 import json
+from app.services.qr_svg import generate_qr_svg
+from app.integrations.saudi import _encode_zatca_tlv, ZatcaFatooraAdapter
 
 
-def get_base_html_wrapper(title: str, content: str, doc_ref: str, doc_date: str) -> str:
-    """Wraps document content in a unified official document container with print styling and security seals."""
+def get_base_html_wrapper(
+    title: str,
+    content: str,
+    doc_ref: str,
+    doc_date: str,
+    qr_payload: Optional[str] = None,
+    qr_caption: str = "رمز التحقق المعتمد",
+) -> str:
+    """Wraps document content in a unified official document container with print styling, security seals, and scannable SVG QR code."""
+    qr_svg = generate_qr_svg(qr_payload or f"https://recrm.local/verify/{doc_ref}?fal=1200050420&cr=7038078296&date={doc_date}", size_px=82)
     return f"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -294,19 +304,19 @@ def get_base_html_wrapper(title: str, content: str, doc_ref: str, doc_date: str)
         }}
 
         .qr-placeholder {{
-            width: 75px;
-            height: 75px;
+            width: 96px;
+            padding: 5px;
             border: 1px solid #cbd5e1;
-            padding: 4px;
             background: #ffffff;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             font-size: 0.65em;
-            color: #64748b;
+            color: #475569;
             text-align: center;
-            border-radius: 4px;
+            border-radius: 6px;
+            gap: 3px;
         }}
 
         .doc-footer {{
@@ -369,9 +379,8 @@ def get_base_html_wrapper(title: str, content: str, doc_ref: str, doc_date: str)
             </div>
             <div style="display: flex; gap: 14px; align-items: center;">
                 <div class="qr-placeholder">
-                    <div style="font-weight: 800; color: #0f172a; font-size: 1.1em;">RECRM</div>
-                    <div style="font-size: 0.8em; margin-top:2px;">موثق رسمياً</div>
-                    <div style="font-size: 0.6em; color: #16a34a;">✓ معتمد</div>
+                    {qr_svg}
+                    <div style="font-size: 0.85em; font-weight: 700; color: #0f172a; line-height: 1.2;">{qr_caption}</div>
                 </div>
                 <div class="header-meta">
                     <div><strong>الرقم المرجعي:</strong> {doc_ref}</div>
@@ -1763,18 +1772,37 @@ def render_invoice_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
     subtotal = float(doc.get("subtotal") or meta.get("subtotal") or (base_deal_val * 0.025 if base_deal_val > 0 else 0.0))
     vat = float(doc.get("vat_amount") or meta.get("vat_amount") or (subtotal * 0.15))
     total = float(doc.get("total_amount") or meta.get("total_amount") or (subtotal + vat))
-    cust_name = doc.get("payer_customer_name") or doc.get("payer_name") or meta.get("customer_name") or doc.get("customer_name") or "الطرف الملزم بالسداد"
+    direction = (doc.get("direction") or meta.get("direction") or "AR").upper()
+    vendor_name = doc.get("vendor_name") or meta.get("vendor_name")
+    cust_name = (
+        vendor_name if direction == "AP" and vendor_name
+        else (doc.get("payer_customer_name") or doc.get("payer_name") or meta.get("customer_name") or doc.get("customer_name") or vendor_name or "الطرف الملزم بالسداد")
+    )
     inv_num = doc.get("invoice_number") or doc.get("file_name") or "INV-2026-001"
     payer_type = doc.get("payer_type") or meta.get("payer_type") or "CUSTOMER"
-    payer_role = "المشتري / المستأجر" if payer_type == "CUSTOMER" else "البائع / المؤجر (المالك)"
+    if direction == "AP":
+        payer_role = "المستفيد (مورد خدمات الدعاية والمنصة الإعلانية)"
+    elif payer_type == "CUSTOMER":
+        payer_role = "المشتري / المستأجر"
+    else:
+        payer_role = "البائع / المؤجر (المالك)"
     tx_type = doc.get("transaction_type") or meta.get("transaction_type") or "SALE"
-    unit_num = doc.get("unit_number") or meta.get("unit_number") or "--"
+    unit_num = doc.get("unit_number") or meta.get("unit_number") or doc.get("campaign_name") or meta.get("campaign_name") or "--"
     due_date = str(doc.get("due_date") or meta.get("due_date") or date.today())[:10]
     inv_status = doc.get("status") or meta.get("status") or "PENDING"
-    status_label = "✅ تم التحصيل والتوريد (PAID)" if inv_status == "PAID" else "⏳ بانتظار السداد والتحصيل (PENDING)"
+    if direction == "AP":
+        status_label = "✅ تم الصرف والسداد للمورد (PAID)" if inv_status == "PAID" else "⏳ مستحق السداد للمورد الإعلاني (PENDING AP)"
+    else:
+        status_label = "✅ تم التحصيل والتوريد (PAID)" if inv_status == "PAID" else "⏳ بانتظار السداد والتحصيل (PENDING)"
 
-    # Determine dynamic title based on transaction type and payer
-    if tx_type == "RENT" and payer_type == "OWNER":
+    # Determine dynamic title based on transaction type, direction, and payer
+    if direction == "AP":
+        main_title = "مستند استحقاق ومطالبة سداد مورد خدمات دعاية وإعلان"
+        sub_title = "Advertising & Media Platform Vendor Payable Voucher (Accounts Payable)"
+    elif tx_type == "MARKETING":
+        main_title = "فاتورة ضريبية رسمية — خدمات التسويق والدعاية والإعلان العقاري"
+        sub_title = "Official ZATCA Tax Invoice — Real Estate Marketing & Advertising Services"
+    elif tx_type == "RENT" and payer_type == "OWNER":
         main_title = "فاتورة رسوم توثيق العقد عبر شبكة إيجار الوطنية"
         sub_title = "National Ejar Network Contract Documentation Fee Invoice"
     elif tx_type == "SALE" and payer_type == "OWNER":
@@ -1888,11 +1916,26 @@ def render_invoice_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
 
 
 def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
-    """Renders Official Sale / Lease Agreement (عقد البيع أو الإيجار الموحد المعتمد)."""
-    is_lease = "LEASE" in (doc.get("document_type_code") or "").upper() or (str(meta.get("inquiry_type", "")).upper() == "RENT")
-    c_type = str(meta.get("contract_type") or "RESIDENTIAL").upper()
-    c_type_label = "عقد إيجار تجاري موحد" if c_type == "COMMERCIAL" else "عقد إيجار سكني موحد"
-    doc_title = c_type_label if is_lease else "عقد بيع وتمليك عقاري نهائي موثق"
+    """Renders Official Sale / Residential Lease / Commercial Lease Agreement (عقد البيع أو الإيجار الموحد المعتمد)."""
+    raw_code = (doc.get("document_type_code") or "").upper()
+    is_commercial_lease_code = raw_code == "COMMERCIAL_LEASE"
+    is_lease = is_commercial_lease_code or ("LEASE" in raw_code) or (str(meta.get("inquiry_type", "")).upper() == "RENT")
+    c_type = "COMMERCIAL" if is_commercial_lease_code else str(meta.get("contract_type") or "RESIDENTIAL").upper()
+    c_type_label = (
+        "عقد الإيجار التجاري الموحد الموثق (سند تنفيذي — شبكة إيجار)"
+        if c_type == "COMMERCIAL"
+        else "عقد الإيجار السكني الموحد الموثق (سند تنفيذي — شبكة إيجار)"
+    )
+    doc_title = c_type_label if is_lease else "عقد بيع وتمليك عقاري رسمي موثق"
+    doc_subtitle = (
+        "Unified Commercial Tenancy Executive Contract — Saudi Ejar Network"
+        if (is_lease and c_type == "COMMERCIAL")
+        else (
+            "Unified Residential Tenancy Executive Contract — Saudi Ejar Network"
+            if is_lease
+            else "Official Real Estate Sale & Conveyance Agreement — REGA & MoJ Compliant"
+        )
+    )
     price = float(meta.get("contract_amount") or meta.get("offer_amount") or meta.get("asking_price") or meta.get("rent_price") or 0.0)
     party_a_title = "الطرف الأول (المؤجر):" if is_lease else "الطرف الأول (البائع):"
     party_b_title = "الطرف الثاني (المستأجر):" if is_lease else "الطرف الثاني (المشتري):"
@@ -2048,15 +2091,29 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
             except Exception:
                 raw_s = None
         if raw_s and isinstance(raw_s, list) and len(raw_s) > 0:
+            def _inst_status_badge(inst_item: Dict[str, Any]) -> str:
+                st = str(inst_item.get("status") or ("PAID" if inst_item.get("type") == "DEPOSIT" else "DUE")).upper()
+                paid_dt = str(inst_item.get("paid_at") or "")[:10]
+                if st == "PAID":
+                    lbl = "مسدد (عربون)" if inst_item.get("type") == "DEPOSIT" else (f"مسدد ✓ ({paid_dt})" if paid_dt else "مسدد ✓")
+                    return f'<span style="background:#dcfce7; color:#15803d; padding:2px 8px; border-radius:4px; font-weight:700; font-size:0.85em;">{lbl}</span>'
+                if st == "PARTIAL":
+                    return '<span style="background:#e0f2fe; color:#0369a1; padding:2px 8px; border-radius:4px; font-weight:700; font-size:0.85em;">مسدد جزئياً</span>'
+                if st == "OVERDUE":
+                    return '<span style="background:#fee2e2; color:#b91c1c; padding:2px 8px; border-radius:4px; font-weight:700; font-size:0.85em;">متأخر</span>'
+                if st == "CANCELLED":
+                    return '<span style="background:#f1f5f9; color:#64748b; padding:2px 8px; border-radius:4px; font-weight:700; font-size:0.85em;">ملغى</span>'
+                return '<span style="background:#fffbeb; color:#b45309; padding:2px 8px; border-radius:4px; font-weight:700; font-size:0.85em;">مستحق</span>'
+
             inst_rows = "".join([
                 f"""
                 <tr>
                     <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-family:monospace; font-weight:700;">#{inst.get('seq', idx+1)}</td>
                     <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700;">{inst.get('name', f'الدفعة {idx+1}')}</td>
-                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; color:#0369a1; font-weight:600;">{('شيك مصرفي مصدق' if inst.get('method') == 'CASHIER_CHECK' else ('تحويل بنكي' if inst.get('method') == 'BANK_TRANSFER' else inst.get('method', 'حوالة')))}</td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; color:#0369a1; font-weight:600;">{('إيداع بنكي' if inst.get('method') == 'BANK_DEPOSIT' else ('شيك مصرفي مصدق' if inst.get('method') in ('CASHIER_CHECK', 'CERTIFIED_CHECK', 'CHEQUE') else ('تحويل بنكي' if inst.get('method') == 'BANK_TRANSFER' else ('نظام سداد' if inst.get('method') == 'SADAD' else ('نقدي' if inst.get('method') == 'CASH' else inst.get('method', 'حوالة بنكية'))))))}</td>
                     <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0;">{inst.get('timing_desc') or inst.get('due_date', '--')}</td>
                     <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700; text-align:left;">{float(inst.get('amount') or 0.0):,.2f} ر.س</td>
-                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; text-align:center;"><span style="background:{'#dcfce7' if inst.get('type') == 'DEPOSIT' else '#fffbeb'}; color:{'#15803d' if inst.get('type') == 'DEPOSIT' else '#b45309'}; padding:2px 8px; border-radius:4px; font-weight:700; font-size:0.85em;">{'مسدد (عربون)' if inst.get('type') == 'DEPOSIT' else 'مستحق'}</span></td>
+                    <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; text-align:center;">{_inst_status_badge(inst)}</td>
                 </tr>
                 """
                 for idx, inst in enumerate(raw_s)
@@ -2086,18 +2143,49 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
             </div>
             """
 
+    if is_lease:
+        general_terms_html = f"""
+        <div class="section-title" style="margin-top:18px;">الشروط والأحكام العامة النظامية (طبقاً لضوابط شبكة إيجار ونظام المعاملات المدنية)</div>
+        <div style="font-size:0.86em; color:#334155; line-height:1.8; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:14px;">
+            <ol style="margin:0; padding-right:20px;">
+                <li><strong>الحجية التنفيذية وتوثيق شبكة إيجار:</strong> يُعد هذا العقد الموحد بعد توثيقه في الشبكة الإلكترونية لخدمات الإيجار (إيجار) سنداً تنفيذياً واجب النفاذ أمام محاكم التنفيذ بالمملكة بموجب قرار مجلس الوزراء رقم (405).</li>
+                <li><strong>الغرض من الانتفاع وحظر التأجير من الباطن:</strong> يلتزم المستأجر بالانتفاع بالعين المؤجرة في الغرض المحدد بالعقد ({'مزاولة نشاط تجاري مرخص نظاماً مع الالتزام باشتراطات رخصة بلدي والدفاع المدني' if c_type == 'COMMERCIAL' else 'السكن العائلي/الشخصي فقط وفق الأنظمة المرعية'})، ولا يجوز التنازل عن العقد أو التأجير من الباطن إلا بموافقة خطية صريحة وموثقة من المؤجر.</li>
+                <li><strong>سداد الأجرة والضرائب والضمان التأميني:</strong> يلتزم المستأجر بسداد الدفعات الإيجارية في مواعيد استحقاقها عبر قنوات الدفع الإلكترونية المعتمدة؛ وتُعفى الإيجارات السكنية من ضريبة القيمة المضافة بينما تخضع الإيجارات التجارية لضريبة القيمة المضافة (15%) وفق أنظمة هيئة الزكاة والضريبة والجمارك (ZATCA). ويُرد مبلغ الضمان التأميني عند انتهاء العقد بعد معاينة الوحدة وحسم تكاليف أي تلفيات غير ناتجة عن الاستعمال المعتاد طبقاً للمادة (14) من نظام الوساطة العقارية.</li>
+                <li><strong>التزامات الصيانة والمرافق:</strong> يتحمل المؤجر الصيانة الأساسية والإنشائية والعيوب الخفية التي تخل بالانتفاع، بينما يتحمل المستأجر الصيانة التشغيلية والاستهلاكية الدورية وسداد فواتير المرافق المستقلة (الكهرباء، المياه، الاتصالات) طوال مدة السريان.</li>
+                <li><strong>الإخلاء والتسليم وفض المنازعات:</strong> عند انتهاء العقد وعدم تجديده يلتزم المستأجر بإخلاء العين وتسليمها بالحالة التي تسلمها عليها بموجب محضر استلام وتصفية رسمي، وتختص المحاكم المختصة بالمملكة العربية السعودية بالفصل في أي نزاع ينشأ عن تنفيذ هذا العقد.</li>
+            </ol>
+        </div>
+        """
+    else:
+        rett_val = price * 0.05
+        comm_val = price * 0.025
+        comm_vat = comm_val * 0.15
+        general_terms_html = f"""
+        <div class="section-title" style="margin-top:18px;">الشروط والأحكام العامة النظامية لعقد البيع والتمليك العقاري</div>
+        <div style="font-size:0.86em; color:#334155; line-height:1.8; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:14px;">
+            <ol style="margin:0; padding-right:20px;">
+                <li><strong>الأهلية وسلامة الملكية وخلو العقار من الموانع:</strong> يقر الطرف الأول (البائع) بملكيته الشرعية والنظامية التامة للعقار بموجب الصك الإلكتروني الساري، وخلوه من أي رهن أو حجز تنفيذي أو نزاع قضائي أو حقوق للغير غير مفصح عنها، طبقاً لنظام المعاملات المدنية ونظام التسجيل العيني للعقار.</li>
+                <li><strong>أحكام العربون وجدول سداد الثمن والإفراغ:</strong> يخضع العربون المسدد لأحكام المادة (15) من نظام الوساطة العقارية الصادر بالمرسوم الملكي رقم (م/130) بسقف لا يتجاوز (5%) من قيمة الصفقة ويُعد جزءاً من الثمن الإجمالي، ويلتزم الطرفان بإتمام إجراءات الإفراغ العقاري ونقل الملكية عبر البورصة العقارية أو منصة ناجز بوزارة العدل وفق جدول الدفعات والشيكات المصرفية المصدقة المعتمد أعلاه.</li>
+                <li><strong>ضريبة التصرفات العقارية (RETT 5%):</strong> طبقاً للائحة التنفيذية لضريبة التصرفات العقارية الصادرة عن هيئة الزكاة والضريبة والجمارك (ZATCA)، تُحتسب ضريبة التصرفات العقارية بنسبة (5%) بمقدار <strong>({rett_val:,.2f} ر.س)</strong> على البائع وتُوثق برقم طلب وفاتورة سداد رسمية قبل الإفراغ، ما لم يثبت استحقاق إعفاء ضريبي نظامي معتمد.</li>
+                <li><strong>سعي الوساطة العقارية وضريبة القيمة المضافة:</strong> طبقاً للمادة (19) من نظام الوساطة العقارية، تستحق المنشأة العقارية المرخصة برخصة (فال) عمولة سعي بحد أقصى (2.5%) بمقدار <strong>({comm_val:,.2f} ر.س)</strong> مضافاً إليها ضريبة القيمة المضافة (15%) بمقدار <strong>({comm_vat:,.2f} ر.س)</strong> بموجب فاتورة ضريبية إلكترونية معتمدة.</li>
+                <li><strong>الإفصاح وضمان العيوب الخفية والتسليم:</strong> يلتزم البائع بضمان عدم التعرض والاستحقاق والإفصاح الكامل عن أي عيوب خفية مؤثرة، وتسليم العقار خالياً من الشواغل مع تصفية كافة فواتير الكهرباء والمياه والرسوم السابقة لتاريخ الإفراغ بموجب محضر تسليم نهائي.</li>
+                <li><strong>النظام الواجب التطبيق والاختصاص القضائي:</strong> يخضع هذا العقد وتفسيره وتنفيذه لأنظمة المملكة العربية السعودية، وتختص المحاكم المختصة بالمملكة بالفصل في أي نزاع ينشأ عنه.</li>
+            </ol>
+        </div>
+        """
+
     return f"""
     {ejar_top_badge}
     <div class="doc-title-block">
         <h3>{doc_title}</h3>
-        <div class="doc-subtitle">Standard Real Estate Unified Agreement (REGA Compliant)</div>
+        <div class="doc-subtitle">{doc_subtitle}</div>
     </div>
     <div class="info-grid">
         <div class="info-item"><span class="info-label">رقم العقد الموحد:</span><span class="info-val">{meta.get("contract_number") or doc.get("contract_number") or "--"}</span></div>
-        <div class="info-item"><span class="info-label">تاريخ توثيق العقد:</span><span class="info-val">{doc.get("issued_at", date.today().isoformat())}</span></div>
+        <div class="info-item"><span class="info-label">تاريخ تحرير وتوثيق العقد:</span><span class="info-val">{meta.get("start_date") or doc.get("issued_at") or date.today().isoformat()}</span></div>
         <div class="info-item"><span class="info-label">{party_a_title}</span><span class="info-val">{party_a}</span></div>
         <div class="info-item"><span class="info-label">{party_b_title}</span><span class="info-val">{party_b}</span></div>
-        <div class="info-item"><span class="info-label">العين العقارية:</span><span class="info-val">{prop_name}</span></div>
+        <div class="info-item"><span class="info-label">العين العقارية محل التعاقد:</span><span class="info-val">{prop_name}</span></div>
         <div class="info-item"><span class="info-label">القيمة المالية الإجمالية للعقد:</span><span class="info-val">{price:,.2f} ريال سعودي</span></div>
         <div class="info-item" style="grid-column: 1 / -1;"><span class="info-label">الوسيط العقاري المعتمد والمسوق:</span><span class="info-val">مكتب معاذ خضر النمري للخدمات العقارية (ترخيص فال: 1200050420 &bull; س.ت: 7038078296 &bull; رخصة بلدية: 480325607096)</span></div>
         {lease_extra}
@@ -2108,8 +2196,26 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
     {maintenance_info}
     {notes_info}
     {installments_table}
+    {general_terms_html}
     <div class="notice-box" style="margin-top:16px;">
-        <strong>حجية العقد:</strong> يعتبر هذا العقد سنداً تنفيذياً ملزماً لطرفيه طبقاً للأنظمة واللوائح الصادرة عن الهيئة العامة للعقار ومنصة إيجار ووزارة العدل بالمملكة العربية السعودية.
+        <strong>حجية العقد والاعتماد النظامي:</strong> يعتبر هذا العقد ملزماً لطرفيه ومحرراً وفق الأنظمة واللوائح الصادرة عن الهيئة العامة للعقار ووزارة العدل ونظام المعاملات المدنية بالمملكة العربية السعودية.
+    </div>
+    <div class="signatures-area">
+        <div class="signature-box">
+            <div class="signature-role">{party_a_title.rstrip(':')}</div>
+            <div class="signature-space">{party_a}</div>
+            <div style="font-size:0.75em; color:#64748b;">الإقرار والتوقيع الرسمي</div>
+        </div>
+        <div class="signature-box">
+            <div class="signature-role">توثيق وختم الوسيط العقاري المرخص (فال)</div>
+            <div class="signature-stamp">موثق نظاماً</div>
+            <div style="font-size:0.75em; color:#64748b; margin-top:4px;">رخصة فال رقم: 1200050420</div>
+        </div>
+        <div class="signature-box">
+            <div class="signature-role">{party_b_title.rstrip(':')}</div>
+            <div class="signature-space">{party_b}</div>
+            <div style="font-size:0.75em; color:#64748b;">الإقرار والتوقيع الرسمي</div>
+        </div>
     </div>
     """
 
@@ -2587,8 +2693,1224 @@ def render_reservation_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> st
     return content
 
 
+OFFICIAL_SAUDI_DOCUMENT_TYPES: Dict[str, Dict[str, Any]] = {
+    # 1. Sales & Real Estate Brokerage (البيع والوساطة العقارية)
+    "BROKERAGE_MARKETING_CONTRACT": {
+        "name": "عقد وساطة وتسويق عقاري معتمد — رخصة فال (REGA Brokerage & Marketing Agreement)",
+        "expiry_required": True,
+    },
+    "SALE_CONTRACT": {
+        "name": "عقد بيع وتمليك عقاري رسمي موثق (Official Real Estate Sale & Conveyance Contract)",
+        "expiry_required": False,
+    },
+    "RESERVATION": {
+        "name": "سند حجز وحدة عقارية واتفاقية إيداع العربون — المادة 15 (Earnest Deposit & Reservation Certificate)",
+        "expiry_required": False,
+    },
+    "COMMERCIAL_OFFER": {
+        "name": "خطاب العرض المالي والتجاري الرسمي لشراء أو استئجار عقار (Official Commercial Offer Letter)",
+        "expiry_required": False,
+    },
+    "COUNTER_OFFER_LETTER": {
+        "name": "خطاب العرض المالي المقابل ومحضر التفاوض السعري (Counter-Offer & Price Negotiation Notice)",
+        "expiry_required": False,
+    },
+    "OFFER_DECISION": {
+        "name": "إشعار القرار الرسمي باعتماد أو رفض العرض المالي (Official Offer Decision Notice)",
+        "expiry_required": False,
+    },
+    "TITLE_DEED": {
+        "name": "صك الملكية العقارية الإلكتروني المحدث (Electronic Real Estate Title Deed)",
+        "expiry_required": False,
+    },
+    "TITLE_DEED_AUDIT": {
+        "name": "تقرير التدقيق القانوني لصك الملكية والسجل العقاري — واثق (Title Deed Legal Audit Report)",
+        "expiry_required": False,
+    },
+    "REAL_ESTATE_REGISTRY_DEED": {
+        "name": "وثيقة التسجيل العيني للعقار — السجل العقاري RER (Real Estate Registry Deed)",
+        "expiry_required": False,
+    },
+    "SHARIA_POWER_OF_ATTORNEY": {
+        "name": "الوكالة الشرعية الموثقة والتمثيل النظامي — ناجز / كتابة العدل (Notarized Sharia Power of Attorney)",
+        "expiry_required": True,
+    },
+    "BUILDING_PERMIT": {
+        "name": "رخصة البناء المعتمدة — منصة بلدي (Municipal Building Permit)",
+        "expiry_required": True,
+    },
+    "OCCUPANCY_CERTIFICATE": {
+        "name": "شهادة الإشغال وإتمام البناء — منصة بلدي (Occupancy & Building Completion Certificate)",
+        "expiry_required": False,
+    },
+    "ARCHITECTURAL_PLANS": {
+        "name": "المخططات المعمارية والإنشائية المعتمدة (Approved Architectural & Structural Plans)",
+        "expiry_required": False,
+    },
+    "MEP_PLANS": {
+        "name": "المخططات الكهربائية والميكانيكية والسباكة MEP (Mechanical, Electrical & Plumbing Plans)",
+        "expiry_required": False,
+    },
+    "UNIT_SUBDIVISION_DOC": {
+        "name": "وثيقة فرز وتقسيم الوحدات العقارية — محضر الفرز (Unit Subdivision & Farz Document)",
+        "expiry_required": False,
+    },
+    "SITE_SURVEY_SKETCH": {
+        "name": "الكروكي التنظيمي والرفع المساحي المعتمد (Cadastral Survey Sketch / Krooki)",
+        "expiry_required": False,
+    },
+    "INSURANCE_POLICY": {
+        "name": "وثيقة التأمين العقاري وتأمين العيوب الخفية (Property & Latent Defects Insurance Policy)",
+        "expiry_required": True,
+    },
+    "SERVICE_MAINTENANCE_CONTRACT": {
+        "name": "عقد خدمات الصيانة والتشغيل والمرافق (Facility Service & Maintenance Contract)",
+        "expiry_required": True,
+    },
+    "ENCUMBRANCE_LIEN_CERT": {
+        "name": "مستندات الرهن والقيود والحقوق العقارية والإفصاح (Mortgage, Liens & Encumbrance Certificate)",
+        "expiry_required": False,
+    },
+    "DEFECTS_DISCLOSURE": {
+        "name": "إقرار الإفصاح النظامي عن حالة العقار والعيوب الخفية (Statutory Property Defects Disclosure)",
+        "expiry_required": False,
+    },
+    "MORTGAGE_PREAPPROVAL": {
+        "name": "خطاب التأهيل والترشيح المبدئي للتمويل العقاري البنكي (Mortgage Pre-Approval Certificate)",
+        "expiry_required": True,
+    },
+    "HANDOVER_PROTOCOL": {
+        "name": "محضر الفحص والاستلام والتسليم النهائي للعقار ونقل الخدمات (Final Property Handover Protocol)",
+        "expiry_required": False,
+    },
+    # 2. Leasing & Ejar Network (الإيجار السكني والتجاري — شبكة إيجار)
+    "LEASE": {
+        "name": "عقد الإيجار السكني الموحد الموثق — سند تنفيذي شبكة إيجار (Unified Residential Lease Contract)",
+        "expiry_required": False,
+    },
+    "COMMERCIAL_LEASE": {
+        "name": "عقد الإيجار التجاري الموحد الموثق — سند تنفيذي شبكة إيجار (Unified Commercial Lease Contract)",
+        "expiry_required": True,
+    },
+    "SECURITY_DEPOSIT_SETTLEMENT": {
+        "name": "محضر فحص الإخلاء وتصفية مبلغ الضمان التأميني — المادة 14 (Security Deposit Settlement Protocol)",
+        "expiry_required": False,
+    },
+    # 3. Real Estate Investment (الاستثمار العقاري)
+    "INVESTMENT_MASTER_AGREEMENT": {
+        "name": "عقد الاستثمار والتشغيل العقاري طويل الأجل — Master Lease / BOT (Long-Term Investment Agreement)",
+        "expiry_required": True,
+    },
+    "INVESTMENT_COMPARATIVE_REPORT": {
+        "name": "دراسة الجدوى الاستثمارية والمقارنة متعددة الأصول العقارية (Comparative Investment Feasibility Study)",
+        "expiry_required": False,
+    },
+    "INVEST_COMPARATIVE_REPORT": {
+        "name": "دراسة المقارنة المالية وتحليل العوائد الاستثمارية للأصول (Comparative Yield Analysis Report)",
+        "expiry_required": False,
+    },
+    "DUE_DILIGENCE_REPORT": {
+        "name": "تقرير الفحص الفني والهندسي والمالي النافي للجهالة (Technical & Financial Due Diligence Report)",
+        "expiry_required": False,
+    },
+    "BASELINE_FINANCIAL_SHEET": {
+        "name": "صحيفة خط الأساس المالي ومؤشرات العائد التشغيلي NOI & Cap Rate (Baseline Financial Performance Sheet)",
+        "expiry_required": False,
+    },
+    "TAQEEM_VALUATION": {
+        "name": "تقرير التقييم العقاري المعتمد وفق معايير تقييم (Taqeem Accredited Valuation Report)",
+        "expiry_required": True,
+    },
+    "SOIL_ENVIRONMENTAL_REPORT": {
+        "name": "تقرير فحص التربة والسلامة الإنشائية والبيئية وفق كود البناء السعودي (SBC Soil & Structural Report)",
+        "expiry_required": False,
+    },
+    # 4. Property & Facility Management (إدارة الأملاك والمرافق والصيانة)
+    "MANAGEMENT_CONTRACT": {
+        "name": "عقد إدارة وتشغيل الأملاك العقارية الشامل (Comprehensive Property Management Agreement)",
+        "expiry_required": True,
+    },
+    "OWNER_STATEMENT": {
+        "name": "كشف حساب المالك الدوري ومطابقة وتوزيع صافي العوائد (Periodic Owner Yield & Account Statement)",
+        "expiry_required": False,
+    },
+    "MAINTENANCE_WORK_ORDER": {
+        "name": "عقد وأمر عمل صيانة وتشغيل عقاري لمقاول معتمد (Contractor Maintenance Work Order Agreement)",
+        "expiry_required": False,
+    },
+    # 5. Real Estate Advertising & Marketing Contracting Systems (أنظمة التعاقد على الدعاية والإعلان والتسويق)
+    "ADVERTISING_MEDIA_CONTRACT": {
+        "name": "عقد تقديم خدمات الدعاية والإعلان والتسويق العقاري المرخص (Real Estate Advertising & Media Contract)",
+        "expiry_required": True,
+    },
+    "REGA_AD_AUTHORIZATION": {
+        "name": "تفويض وتصريح نشر إعلان عقاري مرخص وفق ضوابط الهيئة العامة للعقار (REGA Real Estate Ad Authorization)",
+        "expiry_required": True,
+    },
+    "CAMPAIGN_EXECUTION_ORDER": {
+        "name": "أمر تشغيل واعتماد حملة إعلانية وتسويقية وميزانيتها (Marketing Campaign Execution & Budget Order)",
+        "expiry_required": False,
+    },
+    # 6. Finance, ZATCA Taxes, Commissions & KYC (المالية والضرائب والعمولات والثبوتيات)
+    "INVOICE": {
+        "name": "فاتورة ضريبية إلكترونية معتمدة متوافقة مع هيئة الزكاة والضريبة والجمارك (ZATCA Electronic Tax Invoice)",
+        "expiry_required": False,
+    },
+    "TAX_ZAKAT_CLEARANCE": {
+        "name": "إشعار سداد ضريبة التصرفات العقارية RETT 5% والمخالصة الضريبية (RETT & ZATCA Tax Clearance)",
+        "expiry_required": True,
+    },
+    "PAYMENT_RECEIPT": {
+        "name": "سند قبض مالي رسمي معتمد (Official Financial Payment Receipt Voucher)",
+        "expiry_required": False,
+    },
+    "COMMISSION_SETTLEMENT": {
+        "name": "سند تسوية واعتماد وصرف عمولة الوساطة العقارية — المادة 19 (Brokerage Commission Settlement Voucher)",
+        "expiry_required": False,
+    },
+    "NATIONAL_ID": {
+        "name": "وثيقة الهوية الوطنية أو هوية مقيم أو السجل التجاري للعميل (Verified Identity / CR Document)",
+        "expiry_required": True,
+    },
+    "PASSPORT": {
+        "name": "وثيقة جواز السفر الرسمي ساري المفعول (Valid Official Passport Document)",
+        "expiry_required": True,
+    },
+    "PROPERTY_PHOTO": {
+        "name": "المخطط الهندسي والتوثيق المصور المعتمد للعقار (Approved Architectural Plan & Property Media)",
+        "expiry_required": False,
+    },
+    "COMMERCIAL_REGISTER": {
+        "name": "شهادة السجل التجاري والرقم الوطني الموحد للمنشأة (Commercial Registration Certificate)",
+        "expiry_required": False,
+    },
+    "FAL_LICENSE": {
+        "name": "رخصة فال العقارية للوساطة والتسويق وإدارة الأملاك — الهيئة العامة للعقار (REGA Fal License)",
+        "expiry_required": True,
+    },
+    "MUNICIPAL_LICENSE": {
+        "name": "رخصة البلدية لممارسة النشاط التجاري — منصة بلدي (Municipal Commercial License)",
+        "expiry_required": True,
+    },
+    "CIVIL_DEFENSE_LICENSE": {
+        "name": "شهادة السلامة والوقاية من الحريق — الدفاع المدني (Civil Defense Safety Certificate)",
+        "expiry_required": True,
+    },
+    "MINISTRY_OF_HEALTH_LICENSE": {
+        "name": "ترخيص مزاولة نشاط صحي / عيادة طبية — وزارة الصحة (Ministry of Health Facility License)",
+        "expiry_required": True,
+    },
+    "COMMERCIAL_ACTIVITIES": {
+        "name": "شهادة وبيان أنشطة السجل التجاري المرخصة (Licensed Commercial Activities Statement)",
+        "expiry_required": False,
+    },
+}
+
+
+async def ensure_official_saudi_document_types(conn: Any) -> int:
+    """Idempotently synchronizes all official Saudi contract & document titles in `document_types`."""
+    existing_rows = await conn.fetch("SELECT document_type_id, code FROM document_types")
+    existing_map = {r["code"].upper(): r["document_type_id"] for r in existing_rows if r.get("code")}
+    nums = [
+        int(r["document_type_id"].split("-")[1])
+        for r in existing_rows
+        if r.get("document_type_id") and "-" in r["document_type_id"] and r["document_type_id"].split("-")[1].isdigit()
+    ]
+    next_num = (max(nums) + 1) if nums else 28
+    upserted = 0
+    for code, spec in OFFICIAL_SAUDI_DOCUMENT_TYPES.items():
+        if code in existing_map:
+            await conn.execute(
+                "UPDATE document_types SET name = $1, expiry_required = $2 WHERE code = $3",
+                spec["name"],
+                bool(spec["expiry_required"]),
+                code,
+            )
+        else:
+            new_id = f"document_type-{next_num}"
+            next_num += 1
+            await conn.execute(
+                "INSERT INTO document_types (document_type_id, code, name, expiry_required) VALUES ($1, $2, $3, $4)",
+                new_id,
+                code,
+                spec["name"],
+                bool(spec["expiry_required"]),
+            )
+        upserted += 1
+    return upserted
+
+
+def render_brokerage_marketing_contract(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Official REGA Fal Brokerage & Marketing Mandate Contract with full Saudi compliance (multi-owners, POA, deeds, and statutory disclosures)."""
+    contract_no = meta.get("contract_number") or doc.get("contract_number") or f"BRK-{doc.get('document_id', '001')}"
+    owner_name = meta.get("owner_name") or meta.get("customer_name") or doc.get("customer_name") or "مالك العقار / المفوض النظامي"
+    prop_name = meta.get("property_name") or f"الوحدة العقارية {meta.get('unit_number') or doc.get('unit_number') or '--'}"
+    prop_desc = meta.get("property_description") or f"{prop_name} — {meta.get('city_name') or ''} {meta.get('district_name') or ''} {('• مساحة ' + str(meta.get('area_sqm')) + ' م²') if meta.get('area_sqm') else ''}".strip()
+    deed_no = meta.get("deed_number") or meta.get("title_deed_number") or "غير مدخل (يرجى التحقق من السجل)"
+    deed_date = str(meta.get("deed_date") or doc.get("issued_at") or "--")[:10]
+    target_price = float(meta.get("asking_price") or meta.get("offer_amount") or meta.get("contract_amount") or 0.0)
+    exclusivity = meta.get("exclusivity_type") or "تفويض تسويق ووساطة غير حصري (محدد المدة)"
+    comm_rate = min(2.5, float(meta.get("commission_rate") or 2.5))
+    comm_val = target_price * (comm_rate / 100.0)
+    comm_vat = comm_val * 0.15
+    start_dt = str(meta.get("start_date") or doc.get("issued_at") or date.today())[:10]
+    end_dt = str(meta.get("end_date") or doc.get("expires_at") or "90 يوماً من تاريخ التوقيع")[:25]
+
+    owners_list = meta.get("owners_list") or []
+    deeds_list = meta.get("deeds_list") or []
+    rep_name = meta.get("representative_name") or meta.get("authorized_person_name") or ""
+    poa_no = meta.get("poa_number") or ""
+    poa_date = str(meta.get("poa_date") or "")[:10]
+    poa_scope = meta.get("poa_scope") or ""
+
+    disputes_txt = meta.get("disputes_disclosure") or "لا توجد نزاعات قضائية أو حقوقية قائمة حسب إفادة المالك"
+    mort_parts = [p for p in [meta.get("mortgage_holder"), meta.get("encumbrance_details")] if p]
+    mortgages_txt = " — ".join(mort_parts) if mort_parts else "العقار حر وخالٍ من الرهون والحجوزات النظامية"
+    rights_txt = meta.get("easements_rights") or "لا توجد حقوق ارتفاق أو انتفاع غير ظاهرة"
+    services_txt = meta.get("utilities_services_status") or "الخدمات الأساسية متصلة وجاهزة (كهرباء / مياه / صرف صحي)"
+    material_txt = meta.get("material_facts_disclosure") or "لا توجد معلومات جوهرية مؤثرة في قيمة العقار بخلاف الموضح"
+
+    owners_block_html = ""
+    if isinstance(owners_list, list) and len(owners_list) > 0:
+        o_rows = "".join([
+            f"""<tr>
+                <td>#{i + 1}</td>
+                <td><strong>{o.get('customer_name') or o.get('customer_id', '--')}</strong></td>
+                <td>{o.get('role_label') or o.get('role_type') or 'مالك'}</td>
+                <td>{float(o.get('ownership_share_percent') or 0):g}%</td>
+                <td>{('وكالة رقم: ' + str(o.get('poa_number')) + (' (' + str(o.get('poa_date'))[:10] + ')' if o.get('poa_date') else '')) if o.get('poa_number') else (o.get('poa_scope') or '--')}</td>
+            </tr>"""
+            for i, o in enumerate(owners_list)
+        ])
+        owners_block_html = f"""
+        <div class="section-title">بيان الملاك الشركاء والممثلين النظاميين / الوكلاء الشرعيين</div>
+        <table class="data-table">
+            <thead><tr><th>#</th><th>الاسم / المنشأة</th><th>الصفة النظامية</th><th>نسبة التملك</th><th>بيانات الوكالة والتمثيل</th></tr></thead>
+            <tbody>{o_rows}</tbody>
+        </table>
+        """
+
+    deeds_block_html = ""
+    if isinstance(deeds_list, list) and len(deeds_list) > 0:
+        d_rows = "".join([
+            f"""<tr>
+                <td>#{i + 1}</td>
+                <td style="font-family:monospace; font-weight:700;">{d.get('deed_number', '--')}</td>
+                <td>{d.get('deed_type') or 'صك إلكتروني'}</td>
+                <td>{str(d.get('deed_date') or '--')[:10]}</td>
+                <td>{float(d.get('area_sqm') or 0):,.2f} م²</td>
+                <td>{d.get('encumbrance_status') or 'CLEAR'}</td>
+            </tr>"""
+            for i, d in enumerate(deeds_list)
+        ])
+        deeds_block_html = f"""
+        <div class="section-title">بيان صكوك الملكية / وثائق السجل العقاري المشمولة بالعقد ({len(deeds_list)})</div>
+        <table class="data-table">
+            <thead><tr><th>#</th><th>رقم الصك / السجل</th><th>نوع الوثيقة</th><th>تاريخ الصك</th><th>المساحة</th><th>حالة القيود والرهون</th></tr></thead>
+            <tbody>{d_rows}</tbody>
+        </table>
+        """
+
+    poa_html = ""
+    if rep_name or poa_no:
+        poa_html = f"""
+        <div class="info-item" style="grid-column:1/-1; background:#fffbeb; border:1px solid #fde68a; padding:8px 12px; border-radius:6px;">
+            <span class="info-label" style="color:#92400e;">بيانات الممثل النظامي / الوكالة الشرعية:</span>
+            <span class="info-val">المفوض/الوكيل: <strong>{rep_name or '--'}</strong> • رقم الوكالة: <strong style="font-family:monospace;">{poa_no or '--'}</strong> • التاريخ: <strong>{poa_date or '--'}</strong> {('• النطاق: ' + poa_scope) if poa_scope else ''}</span>
+        </div>
+        """
+
+    return f"""
+    <div class="doc-title-block">
+        <div style="display:inline-block; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; font-weight:800; font-size:0.82em; padding:3px 12px; border-radius:20px; margin-bottom:6px;">
+            متوافق مع نظام الوساطة العقارية (م/130) ولائحته التنفيذية — الهيئة العامة للعقار
+        </div>
+        <h3>عقد وساطة وتسويق عقاري معتمد (رخصة فال)</h3>
+        <div class="doc-subtitle">Official REGA Fal-Licensed Real Estate Brokerage & Marketing Mandate • {contract_no}</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">رقم عقد الوساطة الموحد:</span><span class="info-val" style="font-family:monospace; font-weight:800; color:#1e3a8a;">{contract_no}</span></div>
+        <div class="info-item"><span class="info-label">نطاق ونوع التفويض:</span><span class="info-val">{exclusivity}</span></div>
+        <div class="info-item"><span class="info-label">الطرف الأول (المالك / الملاك):</span><span class="info-val" style="font-weight:700;">{owner_name}</span></div>
+        <div class="info-item"><span class="info-label">الطرف الثاني (الوسيط المرخص):</span><span class="info-val" style="font-weight:700;">مكتب معاذ خضر النمري للخدمات العقارية (فال: 1200050420)</span></div>
+        {poa_html}
+        <div class="info-item" style="grid-column:1/-1;"><span class="info-label">وصف العقار محل الوساطة:</span><span class="info-val">{prop_desc}</span></div>
+        <div class="info-item"><span class="info-label">رقم الصك / السجل العقاري وتاريخه:</span><span class="info-val" style="font-family:monospace;">{deed_no} (بتاريخ: {deed_date})</span></div>
+        <div class="info-item"><span class="info-label">سريان عقد الوساطة ومدته:</span><span class="info-val">من {start_dt} إلى {end_dt}</span></div>
+        <div class="info-item" style="grid-column:1/-1;"><span class="info-label">السعر التوجيهي المستهدف:</span><span class="info-val" style="font-weight:800; color:#0284c7;">{target_price:,.2f} ريال سعودي</span></div>
+    </div>
+
+    {owners_block_html}
+    {deeds_block_html}
+
+    <div class="section-title">أولاً: الإفصاح الإلزامي عن حالة العقار والحقوق والخدمات (اللائحة التنفيذية لنظام الوساطة)</div>
+    <table class="data-table">
+        <thead>
+            <tr><th style="width:32%;">بند الإفصاح النظامي</th><th>البيان المعتمد من المالك / السجلات</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>النزاعات القضائية أو الحقوقية</strong></td><td>{disputes_txt}</td></tr>
+            <tr><td><strong>الرهون والحجوزات والقيود</strong></td><td>{mortgages_txt}</td></tr>
+            <tr><td><strong>الحقوق والارتفاقات والالتزامات</strong></td><td>{rights_txt}</td></tr>
+            <tr><td><strong>حالة الخدمات والمرافق والعدادات</strong></td><td>{services_txt}</td></tr>
+            <tr><td><strong>المعلومات الجوهرية المؤثرة في قيمة العقار</strong></td><td>{material_txt}</td></tr>
+        </tbody>
+    </table>
+
+    <div class="section-title">ثانياً: جدول أتعاب وسعي الوساطة العقارية المقررة نظاماً (المادة 19)</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>بيان الأتعاب والضرائب النظامية</th>
+                <th>النسبة النظامية</th>
+                <th>القيمة التقديرية (ريال سعودي)</th>
+                <th>المرجع النظامي</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>عمولة السعي والوساطة العقارية الأساسية</strong></td>
+                <td>{comm_rate:.2f}% (بحد أقصى 2.5%)</td>
+                <td style="font-weight:700;">{comm_val:,.2f} ر.س</td>
+                <td>المادة (19) من نظام الوساطة العقارية</td>
+            </tr>
+            <tr>
+                <td>ضريبة القيمة المضافة على أتعاب الوساطة (VAT)</td>
+                <td>15.00%</td>
+                <td>{comm_vat:,.2f} ر.س</td>
+                <td>نظام ضريبة القيمة المضافة — ZATCA</td>
+            </tr>
+            <tr style="background:#f0fdf4; font-weight:800; color:#166534;">
+                <td colspan="2">إجمالي السعي المستحق عند إتمام الصفقة (شاملاً الضريبة)</td>
+                <td>{(comm_val + comm_vat):,.2f} ر.س</td>
+                <td>فاتورة ضريبية إلكترونية معتمدة</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="section-title">ثالثاً: الشروط والأحكام العامة النظامية لعقد الوساطة والتسويق العقاري</div>
+    <div style="font-size:0.86em; color:#334155; line-height:1.8; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:14px;">
+        <ol style="margin:0; padding-right:20px;">
+            <li><strong>التحقق من الصك والصفة النظامية:</strong> يقر الطرف الثاني بالتحقق من صحة صكوك الملكية الإلكترونية وهوية الملاك أو وكلائهم الشرعيين عبر الخدمات الإلكترونية المعتمدة (واثق / ناجز) قبل مباشرة أي أعمال تسويقية طبقاً للمادة (10) من نظام الوساطة العقارية.</li>
+            <li><strong>مدة العقد وتحديده الزمني:</strong> طبقاً للمادة (9) من نظام الوساطة العقارية، يكون عقد الوساطة مكتوباً ومحدد المدة وجوباً، وينتهي بانتهاء مدته المحددة أعلاه ما لم يُجدد باتفاق موثق بين الطرفين.</li>
+            <li><strong>ضوابط الإعلانات العقارية:</strong> يلتزم الوسيط بإصدار ترخيص الإعلان العقاري من منصة الهيئة العامة للعقار وإبراز رقم رخصة (فال) ورقم ترخيص الإعلان وتحري الدقة والشفافية التامة في عرض مساحة العقار ومواصفاته وسعره.</li>
+            <li><strong>استلام الأموال والعربون:</strong> يلتزم الوسيط بأحكام المادتين (13) و(15) من النظام بشأن عدم استلام أي مبالغ نيابة عن الأطراف إلا بالوسائل المصرفية الموثقة والمحددة نظاماً وبسقف عربون لا يتجاوز (5%).</li>
+            <li><strong>واجب الأمانة والإفصاح وعدم تعارض المصالح:</strong> يلتزم الوسيط ببذل العناية المهنية اللازمة، وإطلاع الطرف الأول على جميع العروض الجادة المستلمة دون محاباة أو تعارض مصالح، والالتزام بالإفصاح الكامل عن المعلومات المؤثرة في العقار.</li>
+        </ol>
+    </div>
+
+    <div class="signatures-area">
+        <div class="signature-box">
+            <div class="signature-role">الطرف الأول (المالك / المفوض النظامي)</div>
+            <div class="signature-space">{rep_name or owner_name}</div>
+            <div style="font-size:0.75em; color:#64748b;">الموافقة والتفويض والإفصاح</div>
+        </div>
+        <div class="signature-box">
+            <div class="signature-role">ختم المنشأة العقارية المرخصة</div>
+            <div class="signature-stamp">عقد وساطة فال</div>
+            <div style="font-size:0.75em; color:#64748b; margin-top:4px;">ترخيص فال: 1200050420</div>
+        </div>
+        <div class="signature-box">
+            <div class="signature-role">الطرف الثاني (مدير الوساطة والتسويق)</div>
+            <div class="signature-space">مكتب معاذ خضر النمري للخدمات العقارية</div>
+            <div style="font-size:0.75em; color:#64748b;">س.ت: 7038078296</div>
+        </div>
+    </div>
+    """
+
+
+def render_property_management_contract(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Comprehensive Property & Facility Management Agreement supporting PERCENT or FIXED annual fee."""
+    pmc_no = meta.get("pmc_contract_number") or meta.get("contract_number") or doc.get("contract_number") or f"PMC-{doc.get('document_id', '001')}"
+    owner_name = meta.get("owner_name") or meta.get("customer_name") or doc.get("customer_name") or "مالك العقار / المحفظة العقارية"
+    fee_type = str(meta.get("fee_type") or "PERCENT").upper()
+    fee_rate = float(meta.get("fee_rate") if meta.get("fee_rate") is not None else 7.5)
+    start_dt = str(meta.get("start_date") or doc.get("issued_at") or date.today())[:10]
+    end_dt = str(meta.get("end_date") or doc.get("expires_at") or "سنة ميلادية قابلة للتجديد")[:25]
+    managed_projects = meta.get("managed_projects") or []
+    managed_buildings = meta.get("managed_buildings") or []
+    managed_units = meta.get("managed_units") or []
+    billing_cycle_map = {"MONTHLY": "شهرياً", "QUARTERLY": "ربع سنوي", "SEMI_ANNUAL": "نصف سنوي", "ANNUAL": "سنوياً"}
+    billing_cycle_lbl = billing_cycle_map.get(str(meta.get("billing_cycle") or "ANNUAL").upper(), "سنوياً")
+    auto_inc_lbl = "نعم (يُضمّ أي مبنى أو وحدة تُضاف مستقبلاً تلقائياً)" if meta.get("auto_include_future_units", True) else "مقتصر على الأصول المحددة حالياً"
+    default_scope_parts = []
+    if managed_projects:
+        default_scope_parts.append(f"({len(managed_projects)}) مشاريع عقارية")
+    if managed_buildings:
+        default_scope_parts.append(f"({len(managed_buildings)}) مباني/عمائر")
+    if managed_units:
+        default_scope_parts.append(f"({len(managed_units)}) وحدات عقارية")
+    prop_scope = meta.get("property_name") or meta.get("building_name") or (
+        "محفظة عقارية تشمل: " + " و ".join(default_scope_parts) if default_scope_parts else f"العقار / الوحدة رقم ({meta.get('unit_number') or doc.get('unit_number') or 'عمارة استثمارية متكاملة'})"
+    )
+
+    if fee_type == "FIXED":
+        fee_display = f"مبلغ مقطوع ({billing_cycle_lbl}) يعادل ({fee_rate:,.2f} ريال سعودي/سنة) + ضريبة القيمة المضافة 15%"
+        fee_clause_detail = f"اتفق الطرفان على أن يستحق الطرف الثاني (مدير الأملاك) أتعاب إدارة وتشغيل وصيانة إشرافية بمبلغ سنوي مقطوع وثابت قدره ({fee_rate:,.2f} ر.س) مضافاً إليه ضريبة القيمة المضافة (15% = {fee_rate * 0.15:,.2f} ر.س)، وتتم التسوية بشكل ({billing_cycle_lbl}) أو بموجب فاتورة ضريبية معتمدة."
+    else:
+        fee_display = f"نسبة ({fee_rate:g}%) من إجمالي الإيجارات الفعلية المحصلة + ضريبة القيمة المضافة 15% (دورية التسوية: {billing_cycle_lbl})"
+        fee_clause_detail = f"اتفق الطرفان على أن يستحق الطرف الثاني (مدير الأملاك) أتعاب إدارة وتشغيل بنسبة ({fee_rate:g}%) من إجمالي المبالغ الإيجارية المحصلة فعلياً مضافاً إليها ضريبة القيمة المضافة (15%) بموجب فاتورة ضريبية إلكترونية رسمية، وتصدر كشوف التسوية ({billing_cycle_lbl})."
+
+    projects_table_html = ""
+    if isinstance(managed_projects, list) and len(managed_projects) > 0:
+        p_rows = "".join([
+            f"""
+            <tr>
+                <td>#{idx + 1}</td>
+                <td><strong>{p.get('name_ar') or p.get('name_en') or p.get('project_id', '--')}</strong></td>
+                <td>{p.get('project_type') or 'عقاري'}</td>
+                <td>{p.get('buildings_count', 0)} مباني / {p.get('units_count', 0)} وحدات مسجلة</td>
+                <td>{float(p.get('total_built_up_area_sqm') or p.get('total_land_area_sqm') or 0.0):,.0f} م²</td>
+            </tr>
+            """
+            for idx, p in enumerate(managed_projects)
+        ])
+        projects_table_html = f"""
+        <div class="section-title">المشاريع العقارية المشمولة بنطاق الإدارة ({len(managed_projects)} مشاريع)</div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>اسم المشروع</th>
+                    <th>التصنيف</th>
+                    <th>المباني والوحدات التابعة</th>
+                    <th>إجمالي المساحة</th>
+                </tr>
+            </thead>
+            <tbody>{p_rows}</tbody>
+        </table>
+        """
+
+    buildings_table_html = ""
+    if isinstance(managed_buildings, list) and len(managed_buildings) > 0:
+        b_rows = "".join([
+            f"""
+            <tr>
+                <td>#{idx + 1}</td>
+                <td><strong>{b.get('name') or b.get('building_id', '--')}</strong></td>
+                <td>{b.get('building_type') or 'عمارة سكنية/تجارية'} ({b.get('floors_count', 0)} أدوار)</td>
+                <td>{b.get('units_count', 0)} وحدة مسجلة</td>
+                <td>{float(b.get('expected_annual_rent_sar') or 0.0):,.2f} ر.س</td>
+            </tr>
+            """
+            for idx, b in enumerate(managed_buildings)
+        ])
+        buildings_table_html = f"""
+        <div class="section-title">المباني والعمائر المشمولة بنطاق الإدارة ({len(managed_buildings)} مباني)</div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>اسم المبنى / العمارة</th>
+                    <th>النوع وعدد الأدوار</th>
+                    <th>الوحدات المسجلة</th>
+                    <th>الإيجار السنوي المتوقع للمبنى</th>
+                </tr>
+            </thead>
+            <tbody>{b_rows}</tbody>
+        </table>
+        """
+
+    units_table_html = ""
+    if isinstance(managed_units, list) and len(managed_units) > 0:
+        u_rows = "".join([
+            f"""
+            <tr>
+                <td>#{idx + 1}</td>
+                <td><strong>وحدة {u.get('unit_number', u.get('unit_id', '--'))}</strong></td>
+                <td>{u.get('building_name') or u.get('project_name') or 'وحدة مستقلة'}</td>
+                <td>{u.get('status', 'AVAILABLE')}</td>
+                <td>{float(u.get('rent_price') or 0.0):,.2f} ر.س</td>
+            </tr>
+            """
+            for idx, u in enumerate(managed_units)
+        ])
+        units_table_html = f"""
+        <div class="section-title">الوحدات والشقق العقارية المشمولة بعقد الإدارة ({len(managed_units)} وحدات)</div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>رقم الوحدة / الشقة</th>
+                    <th>المبنى / المشروع</th>
+                    <th>الحالة التشغيلية</th>
+                    <th>الإيجار السنوي المستهدف</th>
+                </tr>
+            </thead>
+            <tbody>{u_rows}</tbody>
+        </table>
+        """
+
+    hierarchy_tables_html = f"{projects_table_html}{buildings_table_html}{units_table_html}"
+    if not hierarchy_tables_html:
+        hierarchy_tables_html = """
+        <div style="background:#fffbeb; border:1px dashed #f59e0b; padding:10px 14px; border-radius:6px; font-size:0.86em; color:#92400e; margin-bottom:12px;">
+            ملاحظة: العقار/المبنى قيد التجهيز وإدراج الوحدات الفرعية، وسيتم شمول كافة الوحدات الجديدة فور إضافتها ضمن نطاق هذا العقد تلقائياً.
+        </div>
+        """
+
+    return f"""
+    <div class="doc-title-block">
+        <div style="display:inline-block; background:#ecfdf5; color:#166534; border:1px solid #86efac; font-weight:800; font-size:0.82em; padding:3px 12px; border-radius:20px; margin-bottom:6px;">
+            مرخص لإدارة الأملاك والمرافق العقارية — الهيئة العامة للعقار (رخصة فال: 1200050420)
+        </div>
+        <h3>عقد إدارة وتشغيل الأملاك العقارية الشامل</h3>
+        <div class="doc-subtitle">Comprehensive Property & Facility Management Agreement • {pmc_no}</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">رقم عقد إدارة الأملاك:</span><span class="info-val" style="font-family:monospace; font-weight:800; color:#1e3a8a;">{pmc_no}</span></div>
+        <div class="info-item"><span class="info-label">تاريخ السريان والمدة:</span><span class="info-val">من {start_dt} إلى {end_dt}</span></div>
+        <div class="info-item"><span class="info-label">الطرف الأول (مالك العقار):</span><span class="info-val" style="font-weight:700;">{owner_name}</span></div>
+        <div class="info-item"><span class="info-label">الطرف الثاني (مدير الأملاك):</span><span class="info-val" style="font-weight:700;">مكتب معاذ خضر النمري للخدمات العقارية (فال: 1200050420)</span></div>
+        <div class="info-item" style="grid-column: 1 / -1;"><span class="info-label">نطاق الأصل العقاري المدار:</span><span class="info-val">{prop_scope}</span></div>
+        <div class="info-item"><span class="info-label">دورية كشوف العوائد والفوترة:</span><span class="info-val">{billing_cycle_lbl}</span></div>
+        <div class="info-item"><span class="info-label">اعتماد الإضافات المستقبلية:</span><span class="info-val">{auto_inc_lbl}</span></div>
+        <div class="info-item" style="grid-column: 1 / -1; background:#f0fdf4; padding:8px 12px; border-radius:6px; border:1px solid #bbf7d0;"><span class="info-label" style="color:#166534; font-weight:700;">هيكل أتعاب الإدارة المتفق عليه:</span><span class="info-val" style="color:#15803d; font-weight:800;">{fee_display}</span></div>
+    </div>
+
+    {hierarchy_tables_html}
+
+    <div class="section-title">نطاق خدمات إدارة الأملاك والتأجير والصيانة والتشغيل</div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:0.85em; margin-bottom:14px;">
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px;">
+            <strong style="color:#1e3a8a;">1. التسويق والتأجير وتوثيق إيجار:</strong><br>
+            تسويق الوحدات الشاغرة، فحص الملاءة الائتمانية للمستأجرين، وإبرام وتجديد العقود الموحدة عبر شبكة (إيجار).
+        </div>
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px;">
+            <strong style="color:#166534;">2. الفوترة والتحصيل وتوزيع العوائد:</strong><br>
+            متابعة تحصيل الأقساط الإيجارية، إصدار سندات القبض، وتوريد صافي العوائد لحساب المالك البنكي مع كشف حساب دوري مفصل.
+        </div>
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px;">
+            <strong style="color:#b45309;">3. إدارة الصيانة والمرافق والمقاولين:</strong><br>
+            استقبال تذاكر الصيانة، التعاقد مع المقاولين المعتمدين، الإشراف على الصيانة الوقائية والطارئة، وفحص الوحدات عند التسليم والإخلاء.
+        </div>
+    </div>
+
+    <div class="section-title">الشروط والأحكام العامة النظامية لعقد إدارة الأملاك</div>
+    <div style="font-size:0.86em; color:#334155; line-height:1.8; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:14px;">
+        <ol style="margin:0; padding-right:20px;">
+            <li><strong>الترخيص النظامي (فال لإدارة الأملاك):</strong> يمارس الطرف الثاني مهام إدارة الأملاك بموجب ترخيص الهيئة العامة للعقار الساري وفق نظام الوساطة العقارية ولائحته التنفيذية.</li>
+            <li><strong>استحقاق الأتعاب والضريبة:</strong> {fee_clause_detail}</li>
+            <li><strong>صلاحية أوامر عمل الصيانة:</strong> يُفوض المالك مدير الأملاك باعتماد أعمال الصيانة التشغيلية والطارئة اللازمة لحفظ العقار وسلامة المستأجرين بسقف تفويض فوري قدره ({float(meta.get('maintenance_cap_sar') or 2500.0):,.0f} ر.س) للتذكرة الواحدة، وما زاد عن ذلك يُعتمد بموافقة المالك الخطية أو الإلكترونية.</li>
+            <li><strong>حسابات المالك والتقارير الدورية:</strong> يلتزم مدير الأملاك بإصدار كشف حساب دوري مفصل يوضح إجمالي الإيجارات المحصلة، مصروفات الصيانة المعتمدة ومستنداتها، أتعاب الإدارة، وصافي المبلغ المحول لآيبان المالك المعتمد.</li>
+            <li><strong>مدة العقد والإنهاء والتسوية:</strong> يسري هذا العقد للمدة الموضحة أعلاه، ويجوز لأي من الطرفين إشعار الطرف الآخر بعدم الرغبة في التجديد قبل (60) يوماً من تاريخ الانتهاء مع تصفية كافة المستحقات وتسليم ملفات العقود والمفاتيح بمحضر رسمي.</li>
+        </ol>
+    </div>
+
+    <div class="signatures-area">
+        <div class="signature-box">
+            <div class="signature-role">الطرف الأول (مالك العقار / المحفظة)</div>
+            <div class="signature-space">{owner_name}</div>
+            <div style="font-size:0.75em; color:#64748b;">التوقيع والتفويض بإدارة الأملاك</div>
+        </div>
+        <div class="signature-box">
+            <div class="signature-role">ختم إدارة الأملاك المرخصة (فال)</div>
+            <div class="signature-stamp">إدارة أملاك معتمدة</div>
+            <div style="font-size:0.75em; color:#64748b; margin-top:4px;">ترخيص فال: 1200050420</div>
+        </div>
+        <div class="signature-box">
+            <div class="signature-role">الطرف الثاني (مدير الأملاك والتشغيل)</div>
+            <div class="signature-space">مكتب معاذ خضر النمري للخدمات العقارية</div>
+            <div style="font-size:0.75em; color:#64748b;">س.ت: 7038078296</div>
+        </div>
+    </div>
+    """
+
+
+def render_owner_statement_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Periodic Owner Account Statement & Net Yield Distribution Report (كشف حساب المالك وتوزيع العوائد)."""
+    dist_ref = meta.get("distribution_id") or meta.get("statement_ref") or doc.get("document_id") or "DIST-001"
+    owner_name = meta.get("owner_name") or meta.get("customer_name") or doc.get("customer_name") or "مالك العقار المستفيد"
+    pmc_no = meta.get("pmc_contract_number") or meta.get("contract_number") or doc.get("contract_number") or "--"
+    period_str = f"من {str(meta.get('period_start') or date.today().replace(day=1))[:10]} إلى {str(meta.get('period_end') or date.today())[:10]}"
+    gross_rent = float(meta.get("gross_rent_collected") or meta.get("gross_annual_rent") or meta.get("rent_price") or 0.0)
+    mgmt_fee = float(meta.get("management_fee_amount") if meta.get("management_fee_amount") is not None else round(gross_rent * 0.075, 2))
+    mgmt_vat = float(meta.get("management_fee_vat_amount") if meta.get("management_fee_vat_amount") is not None else round(mgmt_fee * 0.15, 2))
+    mgmt_total = round(mgmt_fee + mgmt_vat, 2)
+    maint_exp = float(meta.get("maintenance_expenses_deducted") or 0.0)
+    other_ded = float(meta.get("other_deductions") or 0.0)
+    prior_deficit = float(meta.get("carried_forward_deficit") or 0.0)
+    closing_deficit = float(meta.get("closing_deficit_balance") or 0.0)
+    fee_inv_ref = meta.get("fee_invoice_id") or "--"
+    net_yield = float(meta.get("net_yield_amount") if meta.get("net_yield_amount") is not None else max(0.0, gross_rent - mgmt_total - maint_exp - other_ded - prior_deficit))
+    iban = meta.get("iban") or meta.get("bank_iban") or "SA0380000000608010167519"
+    bank_name = meta.get("bank_name") or "مصرف الراجحي"
+    pay_ref = meta.get("payment_reference") or "WT-SETTLED"
+    status_ar = "محول ومسدد لحساب المالك" if str(meta.get("status", "PAID")).upper() == "PAID" else "معتمد وجاهز للتحويل"
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>كشف حساب المالك الدوري ومطابقة وتوزيع صافي العوائد</h3>
+        <div class="doc-subtitle">Periodic Property Owner Account Statement & Net Yield Reconciliation • {dist_ref}</div>
+    </div>
+
+    <div class="kpi-row">
+        <div class="kpi-box">
+            <div class="kpi-txt">إجمالي الإيجارات المحصلة</div>
+            <div class="kpi-num" style="color:#0284c7;">{gross_rent:,.2f} ر.س</div>
+        </div>
+        <div class="kpi-box">
+            <div class="kpi-txt">أتعاب الإدارة + الضريبة 15%</div>
+            <div class="kpi-num" style="color:#b45309;">-{mgmt_total:,.2f} ر.س</div>
+        </div>
+        <div class="kpi-box">
+            <div class="kpi-txt">الصيانة والالتزامات والمرحل</div>
+            <div class="kpi-num" style="color:#dc2626;">-{(maint_exp + other_ded + prior_deficit):,.2f} ر.س</div>
+        </div>
+        <div class="kpi-box">
+            <div class="kpi-txt">صافي العائد المستحق للمالك</div>
+            <div class="kpi-num" style="color:#16a34a;">{net_yield:,.2f} ر.س</div>
+        </div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">اسم المالك المستفيد:</span><span class="info-val" style="font-weight:700;">{owner_name}</span></div>
+        <div class="info-item"><span class="info-label">عقد إدارة الأملاك المرتبط:</span><span class="info-val" style="font-family:monospace;">{pmc_no}</span></div>
+        <div class="info-item"><span class="info-label">الفترة المحاسبية:</span><span class="info-val">{period_str}</span></div>
+        <div class="info-item"><span class="info-label">حالة التسوية والتحويل:</span><span class="info-val" style="color:#15803d; font-weight:700;">{status_ar}</span></div>
+        <div class="info-item"><span class="info-label">البنك والآيبان المعتمد للمالك:</span><span class="info-val" style="font-family:monospace;">{bank_name} — {iban}</span></div>
+        <div class="info-item"><span class="info-label">مرجع الحوالة / فاتورة الأتعاب:</span><span class="info-val" style="font-family:monospace;">{pay_ref} • {fee_inv_ref}</span></div>
+    </div>
+
+    <table class="data-table" style="margin-top:16px;">
+        <thead>
+            <tr>
+                <th>بند التسوية المحاسبية</th>
+                <th>حركة القيد</th>
+                <th>المبلغ (ريال سعودي)</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>إجمالي التحصيلات الإيجارية المؤكدة خلال الفترة (غير المسواة مسبقاً)</td><td>دائن (+)</td><td style="font-weight:700; color:#15803d;">{gross_rent:,.2f} ر.س</td></tr>
+            <tr><td>يُحسم: أتعاب إدارة وتشغيل الأملاك المستحقة بموجب العقد</td><td>مدين (-)</td><td style="color:#b45309;">-{mgmt_fee:,.2f} ر.س</td></tr>
+            <tr><td>يُحسم: ضريبة القيمة المضافة على أتعاب الإدارة (15% VAT — فاتورة {fee_inv_ref})</td><td>مدين (-)</td><td style="color:#b45309;">-{mgmt_vat:,.2f} ر.س</td></tr>
+            <tr><td>يُحسم: أوامر عمل الصيانة والإصلاحات المعتمدة على حساب المالك</td><td>مدين (-)</td><td style="color:#dc2626;">-{maint_exp:,.2f} ر.س</td></tr>
+            <tr><td>يُحسم: تسويات أو رسوم خدمات مشتركة أخرى</td><td>مدين (-)</td><td>-{other_ded:,.2f} ر.س</td></tr>
+            {f'<tr><td>يُحسم: رصيد عجز صيانة مرحّل من فترات سابقة</td><td>مدين (-)</td><td style="color:#dc2626;">-{prior_deficit:,.2f} ر.س</td></tr>' if prior_deficit > 0 else ''}
+            <tr style="background:#ecfdf5; font-weight:800; color:#166534;">
+                <td colspan="2">صافي العائد المستحق والمحول لحساب المالك (Net Distributable Yield)</td>
+                <td style="font-size:1.1em;">{net_yield:,.2f} ر.س</td>
+            </tr>
+            {f'<tr style="background:#fef2f2; font-weight:800; color:#b91c1c;"><td colspan="2">رصيد مدين متبقٍ على المالك يُرحّل للفترة المحاسبية القادمة (Closing Deficit)</td><td>{closing_deficit:,.2f} ر.س</td></tr>' if closing_deficit > 0 else ''}
+        </tbody>
+    </table>
+
+    <div class="notice-box" style="margin-top:16px;">
+        <strong>إقرار المطابقة المحاسبية:</strong> تمت مطابقة كافة التحصيلات والمصروفات الموضحة أعلاه مع سندات القبض وفواتير المقاولين الضريبية المعتمدة في نظام إدارة الأملاك.
+    </div>
+    """
+
+
+def render_maintenance_work_order_contract(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Official Contractor Maintenance & Facility Work Order Agreement (عقد وأمر عمل صيانة لمقاول معتمد)."""
+    wo_id = meta.get("work_order_id") or doc.get("document_id") or "WO-001"
+    ticket_id = meta.get("ticket_id") or "--"
+    vendor_name = meta.get("vendor_name") or "المقاول / المؤسسة الفنية المعتمدة"
+    vendor_tax = meta.get("vendor_tax_number") or "موثق بسجل الموردين"
+    prop_name = meta.get("property_name") or f"الوحدة العقارية {meta.get('unit_number') or doc.get('unit_number') or '--'}"
+    cost_bearer = "مالك العقار (صيانة أساسية/رأسمالية)" if str(meta.get("cost_bearer", "OWNER")).upper() == "OWNER" else "المستأجر (صيانة تشغيلية/استهلاكية)"
+    approved_amt = float(meta.get("approved_amount") or meta.get("quoted_amount") or 0.0)
+    vat_amt = float(meta.get("vat_amount") if meta.get("vat_amount") is not None else round(approved_amt * 0.15, 2))
+    total_amt = float(meta.get("total_amount") if meta.get("total_amount") is not None else (approved_amt + vat_amt))
+    issue_desc = meta.get("issue_description") or meta.get("notes") or doc.get("notes") or "تنفيذ أعمال الفحص والصيانة الفنية وإعادة التأهيل وفق المواصفات المعتمدة وكود البناء السعودي."
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>عقد وأمر عمل صيانة وتشغيل عقاري لمقاول معتمد</h3>
+        <div class="doc-subtitle">Official Contractor Maintenance Work Order & Service Agreement • {wo_id}</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">رقم أمر العمل التعاقدي:</span><span class="info-val" style="font-family:monospace; font-weight:800;">{wo_id}</span></div>
+        <div class="info-item"><span class="info-label">رقم تذكرة الصيانة المرتبطة:</span><span class="info-val" style="font-family:monospace;">{ticket_id}</span></div>
+        <div class="info-item"><span class="info-label">جهة التكليف (مدير الأملاك):</span><span class="info-val">مكتب معاذ خضر النمري للخدمات العقارية</span></div>
+        <div class="info-item"><span class="info-label">المقاول / المزود المنفذ:</span><span class="info-val" style="font-weight:700;">{vendor_name} (الرقم الضريبي: {vendor_tax})</span></div>
+        <div class="info-item"><span class="info-label">موقع التنفيذ والوحدة:</span><span class="info-val">{prop_name}</span></div>
+        <div class="info-item"><span class="info-label">الطرف المتحمل للتكلفة:</span><span class="info-val">{cost_bearer}</span></div>
+    </div>
+
+    <div class="section-title">نطاق الأعمال الفنية والتكلفة المالية المعتمدة</div>
+    <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px 14px; font-size:0.88em; margin-bottom:12px;">
+        <strong>وصف الأعمال المطلوبة:</strong> {issue_desc}
+    </div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>البيان المالي</th>
+                <th>القيمة الصافية قبل الضريبة</th>
+                <th>ضريبة القيمة المضافة (15%)</th>
+                <th>الإجمالي المعتمد شامل الضريبة</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>تكلفة أعمال الصيانة وقطع الغيار الأصلية المعتمدة</td>
+                <td>{approved_amt:,.2f} ر.س</td>
+                <td>{vat_amt:,.2f} ر.س</td>
+                <td style="font-weight:800; color:#1e3a8a;">{total_amt:,.2f} ر.س</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="section-title">الشروط والأحكام العامة لأمر عمل الصيانة</div>
+    <div style="font-size:0.85em; color:#334155; line-height:1.75; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px;">
+        <ol style="margin:0; padding-right:20px;">
+            <li>يلتزم المقاول بتنفيذ الأعمال وفق أصول الصناعة واشتراطات السلامة وكود البناء السعودي (SBC) واستخدام قطع غيار أصلية مطابقة للمواصفات السعودية (SASO).</li>
+            <li>يضمن المقاول الأعمال المنفذة وقطع الغيار المركبة لمدة لا تقل عن (90) يوماً من تاريخ الاستلام الفني، ويلتزم بمعالجة أي خلل يظهر خلالها مجاناً.</li>
+            <li>لا يُصرف مقابل أمر العمل إلا بعد المعاينة الفنية وإقفال التذكرة وتقديم فاتورة ضريبية إلكترونية مستوفية لمتطلبات (ZATCA).</li>
+        </ol>
+    </div>
+
+    <div class="signatures-area">
+        <div class="signature-box"><div class="signature-role">مشرف الصيانة وإدارة الأملاك</div><div class="signature-space">قسم التشغيل والمرافق</div></div>
+        <div class="signature-box"><div class="signature-role">ختم التكليف الرسمي</div><div class="signature-stamp">أمر عمل معتمد</div></div>
+        <div class="signature-box"><div class="signature-role">إقرار واستلام المقاول المنفذ</div><div class="signature-space">{vendor_name}</div></div>
+    </div>
+    """
+
+
+def render_investment_master_agreement(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Long-Term Real Estate Investment & Operation Agreement (عقد الاستثمار والتشغيل العقاري طويل الأجل)."""
+    con_no = meta.get("contract_number") or doc.get("contract_number") or f"INV-CON-{doc.get('document_id', '001')}"
+    owner_name = meta.get("owner_name") or "مالك الأصل العقاري (الطرف الأول)"
+    investor_name = meta.get("customer_name") or doc.get("customer_name") or "المستثمر / المشغل العقاري (الطرف الثاني)"
+    prop_name = meta.get("property_name") or f"الأصل الاستثماري {meta.get('unit_number') or doc.get('unit_number') or '--'}"
+    annual_return = float(meta.get("contract_amount") or meta.get("gross_annual_rent") or meta.get("offer_amount") or meta.get("asking_price") or 1200000.0)
+    horizon_yrs = int(meta.get("investment_horizon_years") or 10)
+    total_contract_val = annual_return * horizon_yrs
+    capex_budget = float(meta.get("estimated_capex_sar") or 0.0)
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>عقد الاستثمار والتشغيل العقاري طويل الأجل (Master Lease / BOT)</h3>
+        <div class="doc-subtitle">Long-Term Commercial Real Estate Investment, Rehabilitation & Operation Agreement • {con_no}</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">رقم العقد الاستثماري:</span><span class="info-val" style="font-family:monospace; font-weight:800; color:#1e3a8a;">{con_no}</span></div>
+        <div class="info-item"><span class="info-label">المدة الاستثمارية الكلية:</span><span class="info-val" style="font-weight:700;">{horizon_yrs} سنوات تعاقدية</span></div>
+        <div class="info-item"><span class="info-label">الطرف الأول (مالك الأصل):</span><span class="info-val" style="font-weight:700;">{owner_name}</span></div>
+        <div class="info-item"><span class="info-label">الطرف الثاني (المستثمر والمشغل):</span><span class="info-val" style="font-weight:700;">{investor_name}</span></div>
+        <div class="info-item"><span class="info-label">الأصل العقاري محل الاستثمار:</span><span class="info-val">{prop_name}</span></div>
+        <div class="info-item"><span class="info-label">العائد / الأجرة الاستثمارية السنوية:</span><span class="info-val" style="font-weight:800; color:#15803d;">{annual_return:,.2f} ر.س / سنوياً</span></div>
+        <div class="info-item"><span class="info-label">إجمالي القيمة التعاقدية لكامل المدة:</span><span class="info-val" style="font-weight:800; color:#0284c7;">{total_contract_val:,.2f} ر.س</span></div>
+        <div class="info-item"><span class="info-label">مخصص التطوير والتحسينات الرأسمالية (CapEx):</span><span class="info-val">{capex_budget:,.2f} ر.س</span></div>
+    </div>
+
+    <div class="section-title">الشروط والأحكام العامة النظامية لعقد الاستثمار والتشغيل العقاري</div>
+    <div style="font-size:0.86em; color:#334155; line-height:1.8; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:14px;">
+        <ol style="margin:0; padding-right:20px;">
+            <li><strong>نطاق الاستثمار والتأجير من الباطن:</strong> يُخوّل الطرف الأول للطرف الثاني استلام الأصل العقاري وتطويره وتشغيله وتأجير وحداته للغير خلال مدة الاستثمار المحددة أعلاه وتوثيق العقود الفرعية نظاماً عبر شبكة (إيجار).</li>
+            <li><strong>التراخيص وكود البناء السعودي (SBC):</strong> يلتزم المستثمر باستخراج كافة التراخيص البلدية وتصاريح الدفاع المدني وتنفيذ أي أعمال تطوير أو تحسينات هندسية وفق كود البناء السعودي والاشتراطات الفنية المعتمدة.</li>
+            <li><strong>الضرائب والتأمين والمسؤولية التشغيلية:</strong> تخضع الدفعات الاستثمارية التجارية لضريبة القيمة المضافة (15%) وفق أنظمة (ZATCA)، ويلتزم المستثمر بتوفير وثيقة تأمين شاملة ضد مخاطر الحريق والمسؤولية المدنية طوال مدة التشغيل.</li>
+            <li><strong>أيلولة التحسينات عند انتهاء المدة:</strong> تؤول كافة المنشآت والتحسينات الرأسمالية الثابتة الملتصقة بالأصل إلى المالك عند انقضاء مدة العقد بحالة تشغيلية سليمة دون مطالبة بتعويض، طبقاً لنظام المعاملات المدنية.</li>
+        </ol>
+    </div>
+
+    <div class="signatures-area">
+        <div class="signature-box"><div class="signature-role">الطرف الأول (مالك الأصل العقاري)</div><div class="signature-space">{owner_name}</div></div>
+        <div class="signature-box"><div class="signature-role">الوسيط والمستشار العقاري المرخص</div><div class="signature-stamp">عقد استثماري موثق</div><div style="font-size:0.75em; color:#64748b; margin-top:4px;">فال: 1200050420</div></div>
+        <div class="signature-box"><div class="signature-role">الطرف الثاني (المستثمر والمشغل)</div><div class="signature-space">{investor_name}</div></div>
+    </div>
+    """
+
+
+def render_advertising_media_contract(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Official Real Estate Advertising, Media & Digital Marketing Services Contract (عقد الدعاية والإعلان العقاري)."""
+    ad_con_no = meta.get("contract_number") or meta.get("campaign_id") or f"ADV-{doc.get('document_id', '001')}"
+    advertiser_name = meta.get("owner_name") or meta.get("customer_name") or doc.get("customer_name") or "المعلن / مالك المشروع العقاري"
+    camp_name = meta.get("campaign_name") or meta.get("name") or meta.get("property_name") or "حملة تسويق وإعلان عقاري متكاملة"
+    channels = meta.get("channel") or meta.get("advertising_channels") or "البوابات العقارية المرخصة + منصات التواصل الاجتماعي + محركات البحث + اللوحات الإعلانية الميدانية"
+    rega_ad_lic = meta.get("rega_ad_license_number") or "7200394810"
+    budget_net = float(meta.get("budget") or meta.get("advertising_budget") or meta.get("contract_amount") or 45000.0)
+    vat_amt = budget_net * 0.15
+    total_budget = budget_net + vat_amt
+    start_dt = str(meta.get("start_date") or doc.get("issued_at") or date.today())[:10]
+    end_dt = str(meta.get("end_date") or doc.get("expires_at") or "60 يوماً من تاريخ الإطلاق")[:25]
+    utm_code = meta.get("utm_campaign") or meta.get("campaign_id") or "recrm_saudi_campaign"
+
+    return f"""
+    <div class="doc-title-block">
+        <div style="display:inline-block; background:#eff6ff; color:#1d4ed8; border:1px solid #93c5fd; font-weight:800; font-size:0.82em; padding:3px 12px; border-radius:20px; margin-bottom:6px;">
+            مطابق لضوابط الإعلانات العقارية الصادرة عن الهيئة العامة للعقار والهيئة العامة لتنظيم الإعلام
+        </div>
+        <h3>عقد تقديم خدمات الدعاية والإعلان والتسويق العقاري المرخص</h3>
+        <div class="doc-subtitle">Official Licensed Real Estate Advertising, Media Production & Marketing Campaign Contract • {ad_con_no}</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">رقم عقد الدعاية والإعلان:</span><span class="info-val" style="font-family:monospace; font-weight:800; color:#1e3a8a;">{ad_con_no}</span></div>
+        <div class="info-item"><span class="info-label">رقم ترخيص الإعلان العقاري (فال):</span><span class="info-val" style="font-family:monospace; font-weight:800; color:#15803d;">{rega_ad_lic}</span></div>
+        <div class="info-item"><span class="info-label">الطرف الأول (طالب الإعلان / المالك):</span><span class="info-val" style="font-weight:700;">{advertiser_name}</span></div>
+        <div class="info-item"><span class="info-label">الطرف الثاني (المنشأة المعلنة المرخصة):</span><span class="info-val" style="font-weight:700;">مكتب معاذ خضر النمري للخدمات العقارية (فال: 1200050420)</span></div>
+        <div class="info-item"><span class="info-label">مسمى الحملة / المشروع المعلن عنه:</span><span class="info-val">{camp_name}</span></div>
+        <div class="info-item"><span class="info-label">فترة التشغيل والنشر الإعلاني:</span><span class="info-val">من {start_dt} إلى {end_dt}</span></div>
+        <div class="info-item" style="grid-column: 1 / -1;"><span class="info-label">القنوات والمنصات الإعلانية المعتمدة:</span><span class="info-val">{channels} (معرف تتبع الأداء UTM: <code>{utm_code}</code>)</span></div>
+    </div>
+
+    <div class="section-title">أولاً: الميزانية التعاقدية ورسوم خدمات الدعاية والإعلان والضريبة</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>بند الخدمات الإعلانية والتسويقية</th>
+                <th>التكلفة الصافية (SAR)</th>
+                <th>ضريبة القيمة المضافة 15%</th>
+                <th>الإجمالي المستحق (SAR)</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>إنتاج المحتوى الإعلاني والتصوير وإدارة وتمويل الحملات الرقمية والميدانية ({camp_name})</td>
+                <td>{budget_net:,.2f} ر.س</td>
+                <td>{vat_amt:,.2f} ر.س</td>
+                <td style="font-weight:800; color:#1e3a8a;">{total_budget:,.2f} ر.س</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="section-title">ثانياً: الشروط والأحكام العامة النظامية لأنظمة التعاقد على الدعاية والإعلان العقاري</div>
+    <div style="font-size:0.86em; color:#334155; line-height:1.8; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:14px;">
+        <ol style="margin:0; padding-right:20px;">
+            <li><strong>الامتثال لضوابط الإعلانات العقارية (الهيئة العامة للعقار):</strong> يلتزم الطرف الثاني بعدم نشر أي إعلان عقاري مرئي أو مقروء أو رقمي إلا بعد إصدار ترخيص إعلان عقاري رسمي وتضمين رقم رخصة (فال: 1200050420) ورقم ترخيص الإعلان ورمز الاستجابة السريعة (QR) بشكل واضح في كافة المواد الإعلانية.</li>
+            <li><strong>صدق البيانات وحظر الإعلانات المضللة:</strong> يُحظر تضمين الإعلان أي معلومات غير مطابقة لصك الملكية أو رخصة البناء أو أسعار وهمية أو صور مضللة، ويلتزم الطرف الأول بتزويد الطرف الثاني بالمستندات الصحيحة والمحدثة للعقار.</li>
+            <li><strong>تراخيص اللوحات الميدانية والإعلام الرقمي:</strong> تخضع اللوحات الإعلانية الميدانية على العقار لاشتراطات وتصاريح الأمانة/البلدية المختصة (منصة بلدي)، كما تخضع الإعلانات عبر المؤثرين والمنصات الرقمية لضوابط الهيئة العامة لتنظيم الإعلام (رخصة موثوق).</li>
+            <li><strong>إزالة الإعلان وحماية البيانات الشخصية (PDPL):</strong> يلتزم الطرف الثاني بإزالة وإيقاف الإعلان العقاري خلال مدة لا تتجاوز (يومين) من تاريخ إتمام البيع أو التأجير أو انتهاء التفويض، ومعالجة بيانات العملاء المحتملين المستقطبين عبر روابط التتبع (UTM) وفق نظام حماية البيانات الشخصية السعودي.</li>
+            <li><strong>حقوق الملكية الفكرية وتقارير الأداء:</strong> تظل التصاميم والمواد المصورة المنتجة لصالح الحملة خاضعة لحقوق الملكية المتفق عليها، ويلتزم الطرف الثاني بتقديم تقارير أداء دورية توضح مرات الظهور والنقرات والطلبات المؤهلة وعائد الإنفاق الإعلاني (ROAS).</li>
+        </ol>
+    </div>
+
+    <div class="signatures-area">
+        <div class="signature-box"><div class="signature-role">الطرف الأول (طالب الإعلان / المالك)</div><div class="signature-space">{advertiser_name}</div></div>
+        <div class="signature-box"><div class="signature-role">ختم الاعتماد والتسويق المرخص</div><div class="signature-stamp">عقد إعلاني مرخص</div><div style="font-size:0.75em; color:#64748b; margin-top:4px;">ترخيص فال: 1200050420</div></div>
+        <div class="signature-box"><div class="signature-role">الطرف الثاني (وكالة التسويق والوساطة)</div><div class="signature-space">مكتب معاذ خضر النمري للخدمات العقارية</div></div>
+    </div>
+    """
+
+
+def render_rega_ad_authorization(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Official REGA Real Estate Advertisement Authorization & Permit Notice (تفويض وتصريح نشر إعلان عقاري — فال)."""
+    auth_no = meta.get("rega_ad_license_number") or meta.get("authorization_number") or f"AD-AUTH-{doc.get('document_id', '001')}"
+    owner_name = meta.get("owner_name") or meta.get("customer_name") or doc.get("customer_name") or "مالك العقار المفوض"
+    prop_name = meta.get("property_name") or f"الوحدة العقارية {meta.get('unit_number') or doc.get('unit_number') or '--'}"
+    deed_no = meta.get("deed_number") or "310124009852"
+    ad_purpose = "إعلان بيع عقاري" if str(meta.get("inquiry_type", "BUY")).upper() != "RENT" else "إعلان تأجير عقاري"
+    price = float(meta.get("asking_price") or meta.get("offer_amount") or meta.get("rent_price") or 0.0)
+    exp_dt = str(doc.get("expires_at") or meta.get("end_date") or "90 يوماً من تاريخ الإصدار")[:25]
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>تفويض وتصريح نشر إعلان عقاري مرخص (ضوابط الهيئة العامة للعقار)</h3>
+        <div class="doc-subtitle">Official REGA Real Estate Advertisement Owner Authorization & Compliance Permit • {auth_no}</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">رقم تصريح / تفويض الإعلان:</span><span class="info-val" style="font-family:monospace; font-weight:800; color:#15803d;">{auth_no}</span></div>
+        <div class="info-item"><span class="info-label">نوع وغرض الإعلان العقاري:</span><span class="info-val" style="font-weight:700;">{ad_purpose}</span></div>
+        <div class="info-item"><span class="info-label">المفوِّض (مالك العقار):</span><span class="info-val" style="font-weight:700;">{owner_name}</span></div>
+        <div class="info-item"><span class="info-label">المفوَض له بالنشر (رخصة فال):</span><span class="info-val">مكتب معاذ خضر النمري للخدمات العقارية (فال: 1200050420)</span></div>
+        <div class="info-item"><span class="info-label">العقار المعلن عنه ورقم الصك:</span><span class="info-val">{prop_name} — صك ({deed_no})</span></div>
+        <div class="info-item"><span class="info-label">السعر المعلن المعتمد:</span><span class="info-val" style="font-weight:800;">{price:,.2f} ريال سعودي</span></div>
+        <div class="info-item" style="grid-column: 1 / -1;"><span class="info-label">صلاحية تصريح النشر الإعلاني:</span><span class="info-val" style="color:#b45309; font-weight:700;">سارٍ حتى: {exp_dt}</span></div>
+    </div>
+
+    <div class="section-title">الإقرارات النظامية الإلزامية لنشر الإعلان العقاري</div>
+    <div style="font-size:0.86em; color:#334155; line-height:1.8; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:14px;">
+        <ol style="margin:0; padding-right:20px;">
+            <li>يقر المالك بصحة ملكيته للعقار وسلامة الصك وخلو العقار من أي موانع نظامية تمنع الإعلان عنه أو التصرف فيه، ويفوض المنشأة المرخصة بإصدار ترخيص الإعلان عبر منصة الهيئة العامة للعقار.</li>
+            <li>تلتزم المنشأة العقارية بنشر الإعلان في المنصات العقارية المرخصة فقط، وعدم استخدام شعارات الدولة أو الخرائط غير المعتمدة، وإزالة الإعلان فور إتمام الصفقة أو انتهاء التفويض.</li>
+        </ol>
+    </div>
+
+    <div class="signatures-area">
+        <div class="signature-box"><div class="signature-role">توقيع المالك المفوِّض</div><div class="signature-space">{owner_name}</div></div>
+        <div class="signature-box"><div class="signature-role">ختم الامتثال الإعلاني (فال)</div><div class="signature-stamp">تصريح إعلان معتمد</div></div>
+        <div class="signature-box"><div class="signature-role">مسؤول النشر والتسويق العقاري</div><div class="signature-space">مكتب معاذ خضر النمري للخدمات العقارية</div></div>
+    </div>
+    """
+
+
+def render_campaign_execution_order(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Official Marketing Campaign Execution & Budget Authorization Order (أمر تشغيل واعتماد حملة إعلانية)."""
+    order_no = meta.get("campaign_id") or doc.get("document_id") or "CAMP-ORD-001"
+    camp_name = meta.get("campaign_name") or meta.get("name") or doc.get("file_name") or "حملة تسويقية عقارية معتمدة"
+    channel = meta.get("channel") or "MULTI-CHANNEL DIGITAL & PORTAL"
+    budget = float(meta.get("budget") or meta.get("contract_amount") or 25000.0)
+    start_dt = str(meta.get("start_date") or doc.get("issued_at") or date.today())[:10]
+    end_dt = str(meta.get("end_date") or "مستمرة حتى استنفاد الميزانية")[:25]
+    utm_src = meta.get("utm_source") or channel.lower()
+    utm_med = meta.get("utm_medium") or "cpc"
+    utm_cmp = meta.get("utm_campaign") or order_no
+    impressions = int(meta.get("impressions_count") or 0)
+    clicks = int(meta.get("clicks_count") or 0)
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>أمر تشغيل واعتماد حملة إعلانية وتسويقية وميزانيتها</h3>
+        <div class="doc-subtitle">Official Marketing Campaign Launch, Media Insertion & Budget Allocation Order • {order_no}</div>
+    </div>
+
+    <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-txt">معرف الحملة الإعلانية</div><div class="kpi-num" style="font-size:1.05em; color:#1e3a8a;">{order_no}</div></div>
+        <div class="kpi-box"><div class="kpi-txt">القناة الإعلانية الرئيسية</div><div class="kpi-num" style="font-size:1.05em; color:#7c3aed;">{channel}</div></div>
+        <div class="kpi-box"><div class="kpi-txt">الميزانية المعتمدة (SAR)</div><div class="kpi-num" style="color:#16a34a;">{budget:,.2f} ر.س</div></div>
+        <div class="kpi-box"><div class="kpi-txt">مرات الظهور / النقرات</div><div class="kpi-num" style="font-size:1.0em; color:#0284c7;">{impressions:,} / {clicks:,}</div></div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">مسمى الحملة المعتمدة:</span><span class="info-val" style="font-weight:700;">{camp_name}</span></div>
+        <div class="info-item"><span class="info-label">فترة التشغيل المعتمدة:</span><span class="info-val">من {start_dt} إلى {end_dt}</span></div>
+        <div class="info-item"><span class="info-label">معلمات التتبع الذكي (UTM):</span><span class="info-val" style="font-family:monospace;">source={utm_src} | medium={utm_med} | campaign={utm_cmp}</span></div>
+        <div class="info-item"><span class="info-label">الجهة المنفذة والمشرفة:</span><span class="info-val">إدارة التسويق والحملات — مكتب معاذ خضر النمري (فال: 1200050420)</span></div>
+    </div>
+
+    <div class="section-title">ضوابط التشغيل والحوكمة المالية والإعلانية للحملة</div>
+    <div style="font-size:0.86em; color:#334155; line-height:1.8; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:14px;">
+        <ol style="margin:0; padding-right:20px;">
+            <li>يُعتمد سقف الصرف المالي لهذه الحملة بمبلغ ({budget:,.2f} ر.س) ولا يجوز تجاوزه إلا بأمر تعديل ميزانية معتمد من الإدارة العامة.</li>
+            <li>يتم ربط كافة الإعلانات المنشورة بروابط التتبع (UTM) لضمان النسبة الآلية للعملاء المحتملين (Lead Attribution) واحتساب تكلفة الاستحواذ (CPL) وعائد الإنفاق الإعلاني (ROAS).</li>
+            <li>يُشترط التحقق من سريان ترخيص الإعلان العقاري (فال) لكل عقار مستهدف ضمن الحملة قبل تفعيل النشر.</li>
+        </ol>
+    </div>
+    """
+
+
+def render_title_deed_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Official Electronic Title Deed / Legal Title Deed Wathq Audit Report (صك الملكية / تقرير تدقيق الصك)."""
+    code = (doc.get("document_type_code") or "").upper()
+    is_audit = "AUDIT" in code
+    deed_no = meta.get("deed_number") or "310124009852"
+    deed_date = str(meta.get("deed_date") or doc.get("issued_at") or "--")[:10]
+    issuing_auth = meta.get("issuing_authority") or "وزارة العدل / البورصة العقارية / السجل العقاري"
+    owner_name = meta.get("owner_name") or meta.get("customer_name") or doc.get("customer_name") or "المالك المقيد بالسجل العقاري"
+    prop_name = meta.get("property_name") or f"الوحدة العقارية {meta.get('unit_number') or doc.get('unit_number') or '--'}"
+    city = meta.get("city_name") or "المملكة العربية السعودية"
+    area_val = meta.get("area_sqm")
+    area_str = f"{float(area_val):,.2f} م²" if area_val else "مطابق لبيانات الصك المحدث"
+    enc_status = (meta.get("encumbrance_status") or "CLEAR").upper()
+    enc_map = {
+        "CLEAR": ("#15803d", "✓ ساري المفعول وخالٍ من القيود والرهون"),
+        "MORTGAGED": ("#b45309", "مرهون (عليه تمويل / رهن عقاري)"),
+        "DISPUTED": ("#b91c1c", "تنبيه: عليه نزاع قائم"),
+        "RESTRICTED": ("#b45309", "عليه قيد أو حق ارتفاق"),
+    }
+    enc_color, enc_label = enc_map.get(enc_status, ("#15803d", enc_status))
+    mortgage_holder = meta.get("mortgage_holder")
+    disputes_disc = meta.get("disputes_disclosure") or "لا توجد نزاعات مفصح عنها."
+    easements_txt = meta.get("easements_rights") or "--"
+    utilities_txt = meta.get("utilities_services_status") or "--"
+    doc_title = "تقرير التدقيق القانوني لصك الملكية والسجل العقاري (واثق)" if is_audit else "وثيقة وبيان صك الملكية العقارية الإلكتروني المحدث"
+    doc_sub = "Official Electronic Title Deed Legal Verification & Encumbrance Audit (Wathq / MoJ)" if is_audit else "Verified Electronic Real Estate Title Deed Record"
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>{doc_title}</h3>
+        <div class="doc-subtitle">{doc_sub} • صك رقم {deed_no}</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">رقم الصك الإلكتروني الشامل:</span><span class="info-val" style="font-family:monospace; font-weight:800; color:#1e3a8a;">{deed_no}</span></div>
+        <div class="info-item"><span class="info-label">تاريخ الصك:</span><span class="info-val">{deed_date}</span></div>
+        <div class="info-item"><span class="info-label">حالة الصك في السجل العقاري:</span><span class="info-val" style="color:{enc_color}; font-weight:800;">{enc_label}{(' — ' + mortgage_holder) if mortgage_holder else ''}</span></div>
+        <div class="info-item"><span class="info-label">المالك المقيد بالصك:</span><span class="info-val" style="font-weight:700;">{owner_name}</span></div>
+        <div class="info-item"><span class="info-label">الموقع والمدينة:</span><span class="info-val">{city} — {prop_name}</span></div>
+        <div class="info-item"><span class="info-label">المساحة الإجمالية بالصك:</span><span class="info-val">{area_str}</span></div>
+        <div class="info-item"><span class="info-label">جهة التوثيق والإصدار:</span><span class="info-val">{issuing_auth}</span></div>
+        <div class="info-item"><span class="info-label">الخدمات والمرافق وحقوق الارتفاق:</span><span class="info-val">{utilities_txt}{(' | ' + easements_txt) if easements_txt != '--' else ''}</span></div>
+    </div>
+
+    <div class="notice-box" style="margin-top:16px;">
+        <strong>إفصاح النزاعات والحقوق والالتزامات (المادة 10 من نظام الوساطة العقارية):</strong> {disputes_disc}
+    </div>
+    """
+
+
+def render_defects_disclosure_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Statutory Seller/Lessor Property Condition & Hidden Defects Disclosure (إقرار الإفصاح النظامي عن عيوب العقار)."""
+    owner_name = meta.get("owner_name") or meta.get("seller_name") or "المالك / الطرف المفصح"
+    customer_name = meta.get("customer_name") or doc.get("customer_name") or "المشتري / المستأجر المستفيد"
+    prop_name = meta.get("property_name") or f"الوحدة العقارية {meta.get('unit_number') or doc.get('unit_number') or '--'}"
+    tech_notes = meta.get("technical_notes") or meta.get("notes") or doc.get("notes") or "يقر المالك بعدم وجود أي عيوب إنشائية أو تسريبات أو مشاكل خفية في التمديدات الكهربائية والميكانيكية غير مفصح عنها."
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>إقرار الإفصاح النظامي عن حالة العقار والعيوب الخفية</h3>
+        <div class="doc-subtitle">Statutory Property Condition & Latent Defects Disclosure Declaration (REGA & Civil Transactions Law)</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">المقرّ والمفصح (المالك):</span><span class="info-val" style="font-weight:700;">{owner_name}</span></div>
+        <div class="info-item"><span class="info-label">المستفيد المطلع (المشتري/المستأجر):</span><span class="info-val" style="font-weight:700;">{customer_name}</span></div>
+        <div class="info-item" style="grid-column: 1 / -1;"><span class="info-label">العقار محل الإفصاح:</span><span class="info-val">{prop_name}</span></div>
+    </div>
+
+    <div class="section-title">بيان حالة الأنظمة والعناصر الأساسية للعقار</div>
+    <table class="data-table">
+        <thead>
+            <tr><th>العنصر الإنشائي / الفني</th><th>حالة الإفصاح المعتمدة</th><th>إيضاحات المالك / الفحص</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>الهيكل الإنشائي والأساسات والأسقف</td><td style="color:#15803d; font-weight:700;">سليم — لا توجد عيوب إنشائية</td><td>مطابق لكود البناء السعودي (SBC)</td></tr>
+            <tr><td>شبكات السباكة والعزل المائي والحراري</td><td style="color:#15803d; font-weight:700;">مفحوص ومفصح عنه</td><td>خلو الأسقف ودورات المياه من التسريبات الخفية</td></tr>
+            <tr><td>التمديدات الكهربائية والتكييف والسلامة</td><td style="color:#15803d; font-weight:700;">يعمل بكفاءة تشغيلية</td><td>العدادات والقواطع مطابقة للمواصفات</td></tr>
+            <tr><td>الالتزامات النظامية وحقوق الارتفاق</td><td style="color:#15803d; font-weight:700;">خالٍ من المخالفات البلدية</td><td>{tech_notes}</td></tr>
+        </tbody>
+    </table>
+
+    <div class="notice-box" style="margin-top:14px;">
+        <strong>المسؤولية النظامية:</strong> استناداً لنظام الوساطة العقارية ونظام المعاملات المدنية السعودي، يظل البائع/المؤجر ضامناً لأي عيب خفي قديم ومؤثر تعمّد إخفاءه أو لم يفصح عنه في هذا الإقرار.
+    </div>
+
+    <div class="signatures-area">
+        <div class="signature-box"><div class="signature-role">توقيع وإقرار المالك المفصح</div><div class="signature-space">{owner_name}</div></div>
+        <div class="signature-box"><div class="signature-role">توثيق الوسيط العقاري (فال)</div><div class="signature-stamp">إفصاح موثق</div></div>
+        <div class="signature-box"><div class="signature-role">اطلاع وتوقيع المشتري / المستأجر</div><div class="signature-space">{customer_name}</div></div>
+    </div>
+    """
+
+
+def render_mortgage_preapproval_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Official Real Estate Mortgage Financing Pre-Approval Letter (خطاب التأهيل للتمويل العقاري البنكي)."""
+    customer_name = meta.get("customer_name") or doc.get("customer_name") or "العميل المؤهل للتمويل"
+    prop_name = meta.get("property_name") or f"الوحدة العقارية {meta.get('unit_number') or doc.get('unit_number') or '--'}"
+    prop_val = float(meta.get("offer_amount") or meta.get("asking_price") or meta.get("expected_value") or 1200000.0)
+    down_pay = round(prop_val * 0.10, 2)
+    financed_amt = max(0.0, prop_val - down_pay)
+    financier = meta.get("bank_name") or "الجهة التمويلية المصرفية المعتمدة (خاضعة لرقابة البنك المركزي السعودي SAMA)"
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>خطاب التأهيل والترشيح المبدئي للتمويل العقاري البنكي</h3>
+        <div class="doc-subtitle">Real Estate Mortgage Financing Pre-Qualification & Solvency Certificate (SAMA Compliant)</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">اسم المستفيد المؤهل:</span><span class="info-val" style="font-weight:700;">{customer_name}</span></div>
+        <div class="info-item"><span class="info-label">الجهة التمويلية / المصرف:</span><span class="info-val">{financier}</span></div>
+        <div class="info-item"><span class="info-label">العقار المرشح للتمويل:</span><span class="info-val">{prop_name}</span></div>
+        <div class="info-item"><span class="info-label">القيمة التقديرية للعقار:</span><span class="info-val">{prop_val:,.2f} ر.س</span></div>
+        <div class="info-item"><span class="info-label">الدفعة المقدمة المقررة (10%):</span><span class="info-val">{down_pay:,.2f} ر.س</span></div>
+        <div class="info-item"><span class="info-label">سقف التمويل العقاري المبدئي المعتمد:</span><span class="info-val" style="color:#15803d; font-weight:800;">{financed_amt:,.2f} ر.س</span></div>
+    </div>
+
+    <div class="notice-box" style="margin-top:16px;">
+        <strong>ضوابط التمويل العقاري:</strong> يخضع الاعتماد النهائي وصرف مبلغ التمويل لصدور تقرير التقييم العقاري المعتمد (تقييم) وفحص الكود الإنشائي ومطابقة مبادئ التمويل المسؤول الصادرة عن البنك المركزي السعودي (SAMA).
+    </div>
+    """
+
+
+def render_handover_protocol_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Final Property Handover Protocol OR Vacating & Security Deposit Settlement Protocol."""
+    code = (doc.get("document_type_code") or "").upper()
+    is_deposit_settlement = "SECURITY_DEPOSIT" in code
+    party_a = meta.get("owner_name") or meta.get("seller_name") or "الطرف المسلم (المالك / المؤجر)"
+    party_b = meta.get("customer_name") or doc.get("customer_name") or "الطرف المستلم (المشتري / المستأجر)"
+    prop_name = meta.get("property_name") or f"الوحدة العقارية {meta.get('unit_number') or doc.get('unit_number') or '--'}"
+    con_no = meta.get("contract_number") or doc.get("contract_number") or "--"
+
+    if is_deposit_settlement:
+        dep_total = float(meta.get("deposit_amount") or 3000.0)
+        deductions = float(meta.get("damage_deductions") or 0.0)
+        net_refund = max(0.0, dep_total - deductions)
+        return f"""
+        <div class="doc-title-block">
+            <h3>محضر فحص الإخلاء وتصفية مبلغ الضمان التأميني (المادة 14)</h3>
+            <div class="doc-subtitle">Official Tenancy Vacating Inspection & Security Deposit Final Settlement Protocol</div>
+        </div>
+        <div class="info-grid">
+            <div class="info-item"><span class="info-label">المؤجر / إدارة الأملاك:</span><span class="info-val" style="font-weight:700;">{party_a}</span></div>
+            <div class="info-item"><span class="info-label">المستأجر المخلي:</span><span class="info-val" style="font-weight:700;">{party_b}</span></div>
+            <div class="info-item"><span class="info-label">العين العقارية ورقم العقد:</span><span class="info-val">{prop_name} — عقد ({con_no})</span></div>
+            <div class="info-item"><span class="info-label">تاريخ الإخلاء وتسليم المفاتيح:</span><span class="info-val">{doc.get("issued_at") or date.today().isoformat()}</span></div>
+        </div>
+        <table class="data-table" style="margin-top:14px;">
+            <thead><tr><th>بيان تصفية الضمان التأميني</th><th>المبلغ (ريال سعودي)</th></tr></thead>
+            <tbody>
+                <tr><td>إجمالي مبلغ الضمان التأميني المودع عند بداية الإيجار</td><td style="font-weight:700;">{dep_total:,.2f} ر.س</td></tr>
+                <tr><td>يُحسم: تكاليف إصلاح تلفيات غير استهلاكية أو فواتير خدمات متبقية</td><td style="color:#dc2626;">-{deductions:,.2f} ر.س</td></tr>
+                <tr style="background:#ecfdf5; font-weight:800; color:#166534;"><td>صافي مبلغ الضمان المسترد للمستأجر (بموجب المادة 14 من نظام الوساطة العقارية)</td><td>{net_refund:,.2f} ر.س</td></tr>
+            </tbody>
+        </table>
+        <div class="signatures-area">
+            <div class="signature-box"><div class="signature-role">توقيع المؤجر / مدير الأملاك</div><div class="signature-space">{party_a}</div></div>
+            <div class="signature-box"><div class="signature-role">ختم التصفية وإخلاء الطرف</div><div class="signature-stamp">مخالصة إخلاء</div></div>
+            <div class="signature-box"><div class="signature-role">توقيع المستأجر بالاستلام والإخلاء</div><div class="signature-space">{party_b}</div></div>
+        </div>
+        """
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>محضر الفحص والاستلام والتسليم النهائي للعقار ونقل الخدمات</h3>
+        <div class="doc-subtitle">Official Final Property Inspection, Keys & Utilities Handover Protocol</div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">الطرف المسلِّم:</span><span class="info-val" style="font-weight:700;">{party_a}</span></div>
+        <div class="info-item"><span class="info-label">الطرف المستلِم:</span><span class="info-val" style="font-weight:700;">{party_b}</span></div>
+        <div class="info-item"><span class="info-label">العين العقارية المسلمة:</span><span class="info-val">{prop_name}</span></div>
+        <div class="info-item"><span class="info-label">رقم العقد المرتبط:</span><span class="info-val" style="font-family:monospace;">{con_no}</span></div>
+    </div>
+
+    <div class="section-title">قائمة الفحص الميداني وتصفية عدادات الخدمات واستلام المفاتيح</div>
+    <table class="data-table">
+        <thead><tr><th>بند التسليم والفحص</th><th>الحالة عند التسليم</th><th>البيان والتوثيق</th></tr></thead>
+        <tbody>
+            <tr><td>المفاتيح وأجهزة التحكم وكروت الدخول</td><td style="color:#15803d; font-weight:700;">✓ تم التسليم كاملاً</td><td>تسليم كافة النسخ الأصلية للمستلم</td></tr>
+            <tr><td>عداد الكهرباء المستقل وتصفية المديونية</td><td style="color:#15803d; font-weight:700;">✓ مصفى وجاهز للنقل</td><td>خلو العداد من أي مبالغ سابقة لتاريخ التسليم</td></tr>
+            <tr><td>عداد المياه والمرافق المشتركة</td><td style="color:#15803d; font-weight:700;">✓ مصفى وسليم</td><td>التمديدات والعدادات تعمل بحالة سليمة</td></tr>
+            <tr><td>الحالة الفنية والتشطيبات والضمانات</td><td style="color:#15803d; font-weight:700;">✓ مطابق للمعاينة والعقد</td><td>تم تسليم شهادات الضمان والمخططات المعتمدة</td></tr>
+        </tbody>
+    </table>
+
+    <div class="notice-box" style="margin-top:14px;">
+        <strong>إقرار الاستلام النهائي:</strong> يقر الطرف المستلم بمعاينته النافية للجهالة للعقار واستلامه فعلياً بحالة سليمة ومطابقة لشروط العقد، وتنتقل إليه مسؤولية الحفظ والخدمات اعتباراً من تاريخ هذا المحضر.
+    </div>
+
+    <div class="signatures-area">
+        <div class="signature-box"><div class="signature-role">توقيع الطرف المسلِّم</div><div class="signature-space">{party_a}</div></div>
+        <div class="signature-box"><div class="signature-role">إشراف وتوثيق الوسيط العقاري</div><div class="signature-stamp">تم التسليم رسمياً</div></div>
+        <div class="signature-box"><div class="signature-role">توقيع الطرف المستلِم</div><div class="signature-space">{party_b}</div></div>
+    </div>
+    """
+
+
+def render_identity_kyc_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
+    """Renders Verified KYC Identity / Passport / Architectural Property Media Record."""
+    code = (doc.get("document_type_code") or "").upper()
+    cust_name = doc.get("customer_name") or meta.get("customer_name") or "الطرف الموثق بالنظام"
+    unit_num = doc.get("unit_number") or meta.get("unit_number") or "--"
+    if code == "PROPERTY_PHOTO":
+        main_title = "وثيقة المخطط الهندسي والتوثيق المصور المعتمد للعقار"
+        sub_title = "Approved Architectural Layout & Verified Property Media Record"
+    elif code == "PASSPORT":
+        main_title = "سجل التحقق من وثيقة جواز السفر الرسمي (KYC)"
+        sub_title = "Verified Official Passport KYC Compliance Record"
+    else:
+        main_title = "سجل التحقق من الهوية الوطنية / الإقامة / السجل التجاري (نفاذ — KYC)"
+        sub_title = "Verified National ID / Iqama / CR Compliance Record (Nafath KYC)"
+
+    return f"""
+    <div class="doc-title-block">
+        <h3>{main_title}</h3>
+        <div class="doc-subtitle">{sub_title}</div>
+    </div>
+    <div class="info-grid">
+        <div class="info-item"><span class="info-label">رقم القيد بالخزينة:</span><span class="info-val" style="font-family:monospace;">{doc.get("document_id")}</span></div>
+        <div class="info-item"><span class="info-label">اسم الملف المرفق:</span><span class="info-val">{doc.get("file_name", "--")}</span></div>
+        <div class="info-item"><span class="info-label">العميل / المالك المرتبط:</span><span class="info-val" style="font-weight:700;">{cust_name}</span></div>
+        <div class="info-item"><span class="info-label">الوحدة العقارية المرتبطة:</span><span class="info-val">{unit_num}</span></div>
+        <div class="info-item"><span class="info-label">تاريخ التحقق والأرشفة:</span><span class="info-val">{doc.get("issued_at") or doc.get("created_at") or date.today().isoformat()}</span></div>
+        <div class="info-item"><span class="info-label">حالة التدقيق والامتثال:</span><span class="info-val" style="color:#15803d; font-weight:700;">✓ موثق ومحفوظ في الخزينة الرقمية الآمنة</span></div>
+    </div>
+    <div class="notice-box" style="margin-top:14px;">
+        <strong>بيان الامتثال وحماية البيانات (PDPL):</strong> تخضع هذه الوثيقة لضوابط التحقق من الهوية (اعرف عميلك KYC) ونظام حماية البيانات الشخصية في المملكة العربية السعودية.
+    </div>
+    """
+
+
 def render_document_html(doc_row: Dict[str, Any]) -> str:
-    """Master dispatcher that converts any document record in DB into professional printable HTML."""
+    """Master dispatcher that converts any document record in DB into professional Saudi-compliant printable HTML."""
     code = (doc_row.get("document_type_code") or "").upper()
     meta = doc_row.get("metadata") or {}
     if isinstance(meta, str):
@@ -2600,9 +3922,38 @@ def render_document_html(doc_row: Dict[str, Any]) -> str:
 
     doc_ref = doc_row.get("document_id") or "DOC-001"
     doc_date = str(doc_row.get("issued_at") or doc_row.get("created_at") or date.today())[:10]
-    title = doc_row.get("document_type_name") or doc_row.get("file_name") or "وثيقة رسمية"
+    official_spec = OFFICIAL_SAUDI_DOCUMENT_TYPES.get(code)
+    title = (official_spec["name"] if official_spec else None) or doc_row.get("document_type_name") or doc_row.get("file_name") or "وثيقة عقارية رسمية معتمدة"
 
-    if "INVEST_COMPARE" in code or "COMPARATIVE" in code or meta.get("doc_type") == "INVEST_COMPARATIVE_REPORT" or "مقارنة" in (doc_row.get("file_name") or ""):
+    if code in ("COMMERCIAL_REGISTER", "FAL_LICENSE", "MUNICIPAL_LICENSE", "CIVIL_DEFENSE_LICENSE", "MINISTRY_OF_HEALTH_LICENSE", "COMMERCIAL_ACTIVITIES") or str(doc_row.get("document_id", "")).startswith("doc-comp-"):
+        content = render_company_license_document(doc_row, meta)
+    elif code == "BROKERAGE_MARKETING_CONTRACT":
+        content = render_brokerage_marketing_contract(doc_row, meta)
+    elif code == "MANAGEMENT_CONTRACT":
+        content = render_property_management_contract(doc_row, meta)
+    elif code == "OWNER_STATEMENT":
+        content = render_owner_statement_document(doc_row, meta)
+    elif code == "MAINTENANCE_WORK_ORDER":
+        content = render_maintenance_work_order_contract(doc_row, meta)
+    elif code == "INVESTMENT_MASTER_AGREEMENT":
+        content = render_investment_master_agreement(doc_row, meta)
+    elif code == "ADVERTISING_MEDIA_CONTRACT":
+        content = render_advertising_media_contract(doc_row, meta)
+    elif code == "REGA_AD_AUTHORIZATION":
+        content = render_rega_ad_authorization(doc_row, meta)
+    elif code == "CAMPAIGN_EXECUTION_ORDER":
+        content = render_campaign_execution_order(doc_row, meta)
+    elif code in ("TITLE_DEED", "TITLE_DEED_AUDIT", "REAL_ESTATE_REGISTRY_DEED", "ENCUMBRANCE_LIEN_CERT", "UNIT_SUBDIVISION_DOC"):
+        content = render_title_deed_document(doc_row, meta)
+    elif code == "DEFECTS_DISCLOSURE":
+        content = render_defects_disclosure_document(doc_row, meta)
+    elif code == "MORTGAGE_PREAPPROVAL":
+        content = render_mortgage_preapproval_document(doc_row, meta)
+    elif code in ("HANDOVER_PROTOCOL", "SECURITY_DEPOSIT_SETTLEMENT"):
+        content = render_handover_protocol_document(doc_row, meta)
+    elif code in ("NATIONAL_ID", "PASSPORT", "PROPERTY_PHOTO"):
+        content = render_identity_kyc_document(doc_row, meta)
+    elif "INVEST_COMPARE" in code or "COMPARATIVE" in code or meta.get("doc_type") == "INVEST_COMPARATIVE_REPORT" or "مقارنة" in (doc_row.get("file_name") or ""):
         content = render_investment_comparative_report(doc_row, meta)
     elif "DUE_DILIGENCE" in code:
         content = render_due_diligence_report(doc_row, meta)
@@ -2612,8 +3963,6 @@ def render_document_html(doc_row: Dict[str, Any]) -> str:
         content = render_baseline_financial_sheet(doc_row, meta)
     elif "OFFER_DECISION" in code or "DECISION" in code:
         content = render_offer_decision(doc_row, meta)
-    elif "COMMERCIAL_OFFER" in code or "OFFER" in code or "عرض_سعر" in (doc_row.get("file_name") or "") or "عرض_مالي" in (doc_row.get("file_name") or "") or meta.get("offer_id"):
-        content = render_commercial_offer(doc_row, meta)
     elif "RESERV" in code or "EARNEST" in code:
         content = render_reservation_document(doc_row, meta)
     elif "TAQEEM" in code:
@@ -2624,16 +3973,31 @@ def render_document_html(doc_row: Dict[str, Any]) -> str:
         content = render_payment_receipt_document(doc_row, meta)
     elif "INVOICE" in code:
         content = render_invoice_document(doc_row, meta)
-    elif "CONTRACT" in code or "LEASE" in code or "SALE" in code:
+    elif code in ("SALE_CONTRACT", "LEASE", "COMMERCIAL_LEASE") or "CONTRACT" in code or "LEASE" in code or "SALE" in code:
         content = render_contract_document(doc_row, meta)
     elif "COMMISSION" in code:
         content = render_commission_settlement(doc_row, meta)
     elif "SOIL" in code or "ENVIRONMENTAL" in code:
         content = render_soil_report(doc_row, meta)
-    elif code in ("COMMERCIAL_REGISTER", "FAL_LICENSE", "MUNICIPAL_LICENSE", "CIVIL_DEFENSE_LICENSE", "COMMERCIAL_ACTIVITIES") or str(doc_row.get("document_id", "")).startswith("doc-comp-"):
-        content = render_company_license_document(doc_row, meta)
+    elif "COMMERCIAL_OFFER" in code or "OFFER" in code or "عرض_سعر" in (doc_row.get("file_name") or "") or "عرض_مالي" in (doc_row.get("file_name") or ""):
+        content = render_commercial_offer(doc_row, meta)
     else:
         content = render_generic_document(doc_row, meta)
 
-    return get_base_html_wrapper(title=title, content=content, doc_ref=doc_ref, doc_date=doc_date)
+    qr_payload = None
+    qr_caption = "رمز التحقق المعتمد"
+    if "INVOICE" in code or "TAX" in code or "ZAKAT" in code:
+        sub_val = float(doc_row.get("subtotal") or meta.get("subtotal") or 0.0)
+        vat_val = float(doc_row.get("vat_amount") or meta.get("vat_amount") or (sub_val * 0.15))
+        tot_val = float(doc_row.get("total_amount") or meta.get("total_amount") or (sub_val + vat_val))
+        qr_payload = _encode_zatca_tlv(
+            seller_name=ZatcaFatooraAdapter.SELLER_NAME,
+            vat_no=ZatcaFatooraAdapter.SELLER_VAT_NO,
+            timestamp_iso=f"{doc_date}T12:00:00Z",
+            total_with_vat=f"{tot_val:.2f}",
+            vat_total=f"{vat_val:.2f}",
+        )
+        qr_caption = "QR فاتورة ZATCA"
+
+    return get_base_html_wrapper(title=title, content=content, doc_ref=doc_ref, doc_date=doc_date, qr_payload=qr_payload, qr_caption=qr_caption)
 

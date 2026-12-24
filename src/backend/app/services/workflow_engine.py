@@ -56,6 +56,469 @@ def normalize_saudi_phone(phone: Optional[str]) -> Optional[str]:
 class WorkflowEngine:
 
     @staticmethod
+    async def record_lead_event(
+        conn: asyncpg.Connection,
+        lead_id: Optional[str],
+        event_type: str,
+        metadata: Optional[Dict[str, Any]] = None,
+        event_at: Optional[datetime] = None,
+    ) -> Optional[str]:
+        """Records an immutable marketing/lead journey event in lead_events."""
+        if not lead_id:
+            return None
+        ev_id = await get_next_id(conn, "lead_events", "lead_event")
+        ts = event_at or datetime.now(timezone.utc)
+        meta_str = json.dumps(metadata or {}, ensure_ascii=False)
+        await conn.execute(
+            """
+            INSERT INTO lead_events (lead_event_id, lead_id, event_type, event_at, metadata_json)
+            VALUES ($1, $2, $3, $4, $5::jsonb)
+            """,
+            ev_id, lead_id, event_type.upper(), ts, meta_str,
+        )
+        return ev_id
+
+    @staticmethod
+    async def sync_lead_campaign_attribution(
+        conn: asyncpg.Connection,
+        lead_id: str,
+        campaign_id: str,
+        listing_id: Optional[str] = None,
+        utm_source: Optional[str] = None,
+        utm_medium: Optional[str] = None,
+        conversion_stage: Optional[str] = None,
+        deal_value: Optional[float] = None,
+    ) -> None:
+        """
+        Attributes a lead to a campaign in campaign_leads + leads.campaign_id
+        and emits CAMPAIGN_ATTRIBUTED into lead_events if not already logged for that campaign.
+        """
+        if not lead_id or not campaign_id:
+            return
+        camp = await conn.fetchrow(
+            "SELECT campaign_id, name, channel, utm_source, utm_medium FROM campaigns WHERE campaign_id = $1",
+            campaign_id,
+        )
+        if not camp:
+            return
+
+        now_dt = datetime.now(timezone.utc)
+        eff_src = utm_source or camp["utm_source"] or (camp["channel"] or "marketing").lower()
+        eff_med = utm_medium or camp["utm_medium"] or "cpc"
+
+        await conn.execute(
+            """
+            INSERT INTO campaign_leads (
+                campaign_id, lead_id, captured_at, utm_source, utm_medium, conversion_stage, deal_value
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+            ON CONFLICT (campaign_id, lead_id) DO UPDATE SET
+                utm_source = COALESCE(EXCLUDED.utm_source, campaign_leads.utm_source),
+                utm_medium = COALESCE(EXCLUDED.utm_medium, campaign_leads.utm_medium),
+                conversion_stage = COALESCE(EXCLUDED.conversion_stage, campaign_leads.conversion_stage),
+                deal_value = COALESCE(EXCLUDED.deal_value, campaign_leads.deal_value)
+            """,
+            campaign_id, lead_id, now_dt, eff_src, eff_med, conversion_stage, deal_value,
+        )
+        await conn.execute(
+            "UPDATE leads SET campaign_id = $1, listing_id = COALESCE($2, listing_id) WHERE lead_id = $3",
+            campaign_id, listing_id, lead_id,
+        )
+
+        already_ev = await conn.fetchval(
+            """
+            SELECT 1 FROM lead_events
+            WHERE lead_id = $1 AND event_type = 'CAMPAIGN_ATTRIBUTED'
+              AND metadata_json->>'campaign_id' = $2
+            LIMIT 1
+            """,
+            lead_id, campaign_id,
+        )
+        if not already_ev:
+            await WorkflowEngine.record_lead_event(
+                conn,
+                lead_id=lead_id,
+                event_type="CAMPAIGN_ATTRIBUTED",
+                metadata={
+                    "campaign_id": campaign_id,
+                    "campaign_name": camp["name"],
+                    "channel": camp["channel"],
+                    "listing_id": listing_id,
+                },
+                event_at=now_dt,
+            )
+
+    @staticmethod
+    async def sync_lead_stage_to_marketing(
+        conn: asyncpg.Connection,
+        lead_id: Optional[str],
+        new_stage: str,
+        deal_value: Optional[float] = None,
+        event_type: str = "STATUS_CHANGED",
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """
+        Synchronizes lead progression (QUALIFIED, OFFER_REQUESTED, CLOSED_WON, DISQUALIFIED, etc.)
+        to campaign_leads (conversion_stage & deal_value) and appends a timeline event in lead_events.
+        """
+        if not lead_id:
+            return
+        stage_up = (new_stage or "").upper()
+        await conn.execute(
+            """
+            UPDATE campaign_leads
+            SET conversion_stage = $1,
+                deal_value = COALESCE($2, deal_value)
+            WHERE lead_id = $3
+            """,
+            stage_up, deal_value, lead_id,
+        )
+        ev_meta = dict(metadata or {})
+        ev_meta.setdefault("stage", stage_up)
+        if deal_value is not None:
+            ev_meta.setdefault("deal_value", float(deal_value))
+        await WorkflowEngine.record_lead_event(
+            conn, lead_id=lead_id, event_type=event_type, metadata=ev_meta
+        )
+
+    @staticmethod
+    async def auto_pause_listings_for_unit(
+        conn: asyncpg.Connection,
+        unit_id: Optional[str],
+    ) -> List[str]:
+        """
+        REGA Compliance Auto-Pause:
+        When a unit transitions to RENTED or SOLD:
+          1. Immediately pauses any PUBLISHED single-unit (UNIT) listing for that unit.
+          2. Pauses any PUBLISHED MULTI_UNIT bundle listing containing that unit if 0 AVAILABLE units remain in the bundle.
+          3. Pauses any PUBLISHED BUILDING or PROJECT listing covering that unit if 0 AVAILABLE units remain in that building/project.
+        Returns list of paused listing_ids.
+        """
+        if not unit_id:
+            return []
+        paused_ids: List[str] = []
+
+        # 1. Single-unit listings
+        single_rows = await conn.fetch(
+            """
+            UPDATE listings
+            SET status = 'PAUSED'
+            WHERE unit_id = $1
+              AND COALESCE(target_scope, 'UNIT') = 'UNIT'
+              AND status = 'PUBLISHED'
+            RETURNING listing_id
+            """,
+            unit_id,
+        )
+        paused_ids.extend([r["listing_id"] for r in single_rows])
+
+        # 2. Multi-unit bundle listings containing unit_id whose remaining AVAILABLE units == 0
+        bundle_rows = await conn.fetch(
+            """
+            UPDATE listings lst
+            SET status = 'PAUSED'
+            WHERE lst.target_scope = 'MULTI_UNIT'
+              AND lst.status = 'PUBLISHED'
+              AND EXISTS (
+                  SELECT 1 FROM listing_units lu
+                  WHERE lu.listing_id = lst.listing_id AND lu.unit_id = $1
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM listing_units lu2
+                  JOIN units u2 ON u2.unit_id = lu2.unit_id
+                  WHERE lu2.listing_id = lst.listing_id AND u2.status = 'AVAILABLE'
+              )
+            RETURNING lst.listing_id
+            """,
+            unit_id,
+        )
+        paused_ids.extend([r["listing_id"] for r in bundle_rows])
+
+        # 3. Building & Project listings where 0 AVAILABLE units remain
+        u_info = await conn.fetchrow(
+            "SELECT building_id, project_id FROM units WHERE unit_id = $1",
+            unit_id,
+        )
+        if u_info and u_info["building_id"]:
+            bld_rows = await conn.fetch(
+                """
+                UPDATE listings lst
+                SET status = 'PAUSED'
+                WHERE lst.target_scope = 'BUILDING'
+                  AND lst.building_id = $1
+                  AND lst.status = 'PUBLISHED'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM units u2
+                      WHERE u2.building_id = $1 AND u2.status = 'AVAILABLE'
+                  )
+                RETURNING lst.listing_id
+                """,
+                u_info["building_id"],
+            )
+            paused_ids.extend([r["listing_id"] for r in bld_rows])
+
+        if u_info and u_info["project_id"]:
+            prj_rows = await conn.fetch(
+                """
+                UPDATE listings lst
+                SET status = 'PAUSED'
+                WHERE lst.target_scope = 'PROJECT'
+                  AND lst.project_id = $1
+                  AND lst.status = 'PUBLISHED'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM units u2
+                      LEFT JOIN buildings b2 ON u2.building_id = b2.building_id
+                      WHERE (u2.project_id = $1 OR b2.project_id = $1)
+                        AND u2.status = 'AVAILABLE'
+                  )
+                RETURNING lst.listing_id
+                """,
+                u_info["project_id"],
+            )
+            paused_ids.extend([r["listing_id"] for r in prj_rows])
+
+        return paused_ids
+
+    @staticmethod
+    async def generate_campaign_billing_invoices(
+        conn: asyncpg.Connection,
+        campaign_id: str,
+        user_id: Optional[str] = None,
+        notes: Optional[str] = None,
+        force_regenerate: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        Idempotently generates financial & accounting invoices for a Marketing Campaign:
+          - AR (Receivable Tax Invoice) on the Property Owner when funding_source is OWNER or SHARED.
+          - AP (Payable Vendor Voucher) for the Advertising Platform / Vendor when budget > 0 and vendor_id is present.
+        """
+        from app.routers.documents import _resolve_campaign_document_context
+
+        camp_ctx = await _resolve_campaign_document_context(conn, campaign_id)
+        camp = camp_ctx.get("campaign")
+        if not camp:
+            raise ValueError(f"Campaign '{campaign_id}' not found.")
+
+        now_dt = datetime.now(timezone.utc)
+        budget = round(float(camp.get("budget") or 0.0), 2)
+        funding = (camp.get("funding_source") or "AGENCY").upper()
+        owner_pct = float(camp.get("owner_share_percent") or (100.0 if funding == "OWNER" else 0.0))
+        if funding == "OWNER":
+            owner_pct = 100.0
+        elif funding == "AGENCY":
+            owner_pct = 0.0
+
+        owner_id = camp.get("owner_customer_id") or camp_ctx.get("owner_customer_id")
+        vendor_id = camp.get("vendor_id") or camp_ctx.get("vendor_id")
+        if not vendor_id:
+            ch_map = {
+                "AQAR": "ven-mkt-aqar",
+                "BAYUT": "ven-mkt-bayut",
+                "SAHEM": "ven-mkt-sahem",
+                "META_INSTAGRAM": "ven-mkt-meta",
+                "WHATSAPP_CAMPAIGN": "ven-mkt-whatsapp",
+                "GOOGLE_SEARCH": "ven-mkt-google",
+                "SNAPCHAT_ADS": "ven-mkt-snapchat",
+                "TIKTOK_ADS": "ven-mkt-tiktok",
+            }
+            cand_v = ch_map.get((camp.get("channel") or "").upper())
+            if cand_v and await conn.fetchval("SELECT 1 FROM vendors WHERE vendor_id = $1", cand_v):
+                vendor_id = cand_v
+
+        unit_id = camp_ctx.get("unit_id")
+        pmc_number = camp_ctx.get("management_contract_number")
+        prop_label = camp_ctx.get("property_name") or camp["name"]
+        effective_user = user_id or await conn.fetchval("SELECT user_id FROM users WHERE status = 'ACTIVE' LIMIT 1") or "user-19"
+
+        async def _gen_mkt_inv_num(prefix: str) -> str:
+            for _ in range(50):
+                rnd = random.randint(1000, 9999)
+                cand = f"{prefix}-{now_dt.strftime('%Y%m')}-{rnd:04d}"
+                if not await conn.fetchval("SELECT 1 FROM invoices WHERE invoice_number = $1", cand):
+                    return cand
+            return f"{prefix}-{now_dt.strftime('%Y%m%d%H%M%S')}"
+
+        result_invoices: List[Dict[str, Any]] = []
+
+        # 1. Owner AR Marketing Tax Invoice (when OWNER or SHARED and owner_subtotal > 0)
+        owner_subtotal = round(budget * (owner_pct / 100.0), 2) if funding in ("OWNER", "SHARED") else 0.0
+        if owner_subtotal > 0:
+            if not owner_id:
+                raise ValueError("يجب تحديد مالك العقار (owner_customer_id) لإصدار فاتورة تمويل الحملة الإعلانية على المالك.")
+            owner_vat = round(owner_subtotal * 0.15, 2)
+            owner_total = round(owner_subtotal + owner_vat, 2)
+            ar_items = [
+                {
+                    "item_ar": f"رسوم عقد خدمات الدعاية والإعلان والتسويق العقاري ({camp['name']}) — حصة المالك ({owner_pct:.0f}%)",
+                    "item_en": f"Marketing & Advertising Campaign Services ({camp['name']}) — Owner Share ({owner_pct:.0f}%)",
+                    "amount": owner_subtotal,
+                    "vat_rate": 15.0,
+                    "vat_amount": owner_vat,
+                    "total": owner_total,
+                }
+            ]
+            existing_ar = await conn.fetchrow(
+                """
+                SELECT * FROM invoices
+                WHERE campaign_id = $1 AND COALESCE(direction, 'AR') = 'AR' AND status != 'CANCELLED'
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                campaign_id,
+            )
+            if existing_ar and not force_regenerate:
+                if existing_ar["status"] == "PENDING":
+                    await conn.execute(
+                        """
+                        UPDATE invoices
+                        SET payer_customer_id = $1, subtotal = $2, vat_amount = $3, total_amount = $4,
+                            line_items = $5::jsonb, updated_at = $6
+                        WHERE invoice_id = $7
+                        """,
+                        owner_id, owner_subtotal, owner_vat, owner_total, json.dumps(ar_items, ensure_ascii=False), now_dt, existing_ar["invoice_id"],
+                    )
+                    existing_ar = await conn.fetchrow("SELECT * FROM invoices WHERE invoice_id = $1", existing_ar["invoice_id"])
+                result_invoices.append(dict(existing_ar))
+            else:
+                if existing_ar and existing_ar["status"] == "PENDING" and force_regenerate:
+                    await conn.execute("UPDATE invoices SET status = 'CANCELLED', updated_at = $1 WHERE invoice_id = $2", now_dt, existing_ar["invoice_id"])
+                ar_id = await get_next_id(conn, "invoices", "inv")
+                ar_num = await _gen_mkt_inv_num("INV-MKT-AR")
+                ar_note = notes or f"فاتورة ضريبية لتمويل حملة تسويق وإعلان ({camp['name']}) — {prop_label}" + (f" (عقد إدارة: {pmc_number})" if pmc_number else "")
+                await conn.execute(
+                    """
+                    INSERT INTO invoices (
+                        invoice_id, invoice_number, invoice_type, direction, payer_type, payer_customer_id,
+                        campaign_id, unit_id, transaction_type,
+                        subtotal, vat_rate, vat_amount, total_amount, amount_paid, status,
+                        line_items, due_date, notes, created_at, updated_at
+                    ) VALUES (
+                        $1, $2, 'TAX_INVOICE', 'AR', 'OWNER', $3,
+                        $4, $5, 'MARKETING',
+                        $6, 15.00, $7, $8, 0.0, 'PENDING',
+                        $9::jsonb, CURRENT_DATE + 7, $10, $11, $11
+                    )
+                    """,
+                    ar_id, ar_num, owner_id, campaign_id, unit_id,
+                    owner_subtotal, owner_vat, owner_total,
+                    json.dumps(ar_items, ensure_ascii=False), ar_note, now_dt,
+                )
+                await WorkflowEngine.record_activity_from_template(
+                    conn=conn,
+                    template_id="ACT_INVOICE_GENERATED",
+                    user_id=effective_user,
+                    customer_id=owner_id,
+                    campaign_id=campaign_id,
+                    outcome="INVOICE_ISSUED",
+                    notes=f"تم إصدار فاتورة تمويل الدعاية والإعلان على المالك رقم {ar_num} بمبلغ {owner_total:,.2f} ريال للحملة ({camp['name']}).",
+                    completed_at=now_dt,
+                )
+                new_ar = await conn.fetchrow("SELECT * FROM invoices WHERE invoice_id = $1", ar_id)
+                result_invoices.append(dict(new_ar))
+
+        # 2. Vendor AP Payable Voucher (for Finance team to pay Ad Platform / Media Agency)
+        if budget > 0 and vendor_id:
+            v_name = await conn.fetchval("SELECT vendor_name FROM vendors WHERE vendor_id = $1", vendor_id) or vendor_id
+            ap_subtotal = budget
+            ap_vat = round(ap_subtotal * 0.15, 2)
+            ap_total = round(ap_subtotal + ap_vat, 2)
+            ap_items = [
+                {
+                    "item_ar": f"مستحقات شراء المساحات والبث الإعلاني ({v_name}) للحملة ({camp['name']})",
+                    "item_en": f"Advertising Media Spend Payable ({v_name}) for Campaign ({camp['name']})",
+                    "amount": ap_subtotal,
+                    "vat_rate": 15.0,
+                    "vat_amount": ap_vat,
+                    "total": ap_total,
+                }
+            ]
+            existing_ap = await conn.fetchrow(
+                """
+                SELECT * FROM invoices
+                WHERE campaign_id = $1 AND direction = 'AP' AND status != 'CANCELLED'
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                campaign_id,
+            )
+            if existing_ap and not force_regenerate:
+                if existing_ap["status"] == "PENDING":
+                    await conn.execute(
+                        """
+                        UPDATE invoices
+                        SET vendor_id = $1, subtotal = $2, vat_amount = $3, total_amount = $4,
+                            line_items = $5::jsonb, updated_at = $6
+                        WHERE invoice_id = $7
+                        """,
+                        vendor_id, ap_subtotal, ap_vat, ap_total, json.dumps(ap_items, ensure_ascii=False), now_dt, existing_ap["invoice_id"],
+                    )
+                    existing_ap = await conn.fetchrow("SELECT * FROM invoices WHERE invoice_id = $1", existing_ap["invoice_id"])
+                result_invoices.append(dict(existing_ap))
+            else:
+                if existing_ap and existing_ap["status"] == "PENDING" and force_regenerate:
+                    await conn.execute("UPDATE invoices SET status = 'CANCELLED', updated_at = $1 WHERE invoice_id = $2", now_dt, existing_ap["invoice_id"])
+                ap_id = await get_next_id(conn, "invoices", "inv")
+                ap_num = await _gen_mkt_inv_num("VCH-MKT-AP")
+                ap_note = notes or f"مستند استحقاق سداد مورد الدعاية ({v_name}) — الحملة ({camp['name']})"
+                await conn.execute(
+                    """
+                    INSERT INTO invoices (
+                        invoice_id, invoice_number, invoice_type, direction, payer_type, payer_customer_id,
+                        vendor_id, campaign_id, unit_id, transaction_type,
+                        subtotal, vat_rate, vat_amount, total_amount, amount_paid, status,
+                        line_items, due_date, notes, created_at, updated_at
+                    ) VALUES (
+                        $1, $2, 'VENDOR_PAYABLE', 'AP', 'AGENCY', NULL,
+                        $3, $4, $5, 'MARKETING',
+                        $6, 15.00, $7, $8, 0.0, 'PENDING',
+                        $9::jsonb, CURRENT_DATE + 7, $10, $11, $11
+                    )
+                    """,
+                    ap_id, ap_num, vendor_id, campaign_id, unit_id,
+                    ap_subtotal, ap_vat, ap_total,
+                    json.dumps(ap_items, ensure_ascii=False), ap_note, now_dt,
+                )
+                await WorkflowEngine.record_activity_from_template(
+                    conn=conn,
+                    template_id="ACT_INVOICE_GENERATED",
+                    user_id=effective_user,
+                    customer_id=owner_id,
+                    campaign_id=campaign_id,
+                    outcome="VENDOR_VOUCHER_ISSUED",
+                    notes=f"تم قيد مطالبة سداد للمورد الإعلاني ({v_name}) رقم {ap_num} بمبلغ {ap_total:,.2f} ريال ضمن مستحقات المالية.",
+                    completed_at=now_dt,
+                )
+                new_ap = await conn.fetchrow("SELECT * FROM invoices WHERE invoice_id = $1", ap_id)
+                result_invoices.append(dict(new_ap))
+
+        # Persist resolved owner/vendor back to campaign if previously null
+        await conn.execute(
+            """
+            UPDATE campaigns
+            SET owner_customer_id = COALESCE(owner_customer_id, $1),
+                vendor_id = COALESCE(vendor_id, $2)
+            WHERE campaign_id = $3
+            """,
+            owner_id, vendor_id, campaign_id,
+        )
+
+        serialized = []
+        for inv in result_invoices:
+            d = dict(inv)
+            for num_k in ("subtotal", "vat_rate", "vat_amount", "total_amount", "amount_paid"):
+                d[num_k] = float(d.get(num_k) or 0.0)
+            if isinstance(d.get("line_items"), str):
+                try:
+                    d["line_items"] = json.loads(d["line_items"])
+                except Exception:
+                    d["line_items"] = []
+            serialized.append(d)
+
+        return {
+            "campaign_id": campaign_id,
+            "funding_source": funding,
+            "owner_share_percent": owner_pct,
+            "invoices": serialized,
+        }
+
+    @staticmethod
     async def archive_workflow_document(
         conn: asyncpg.Connection,
         doc_type_code: str,
@@ -110,17 +573,33 @@ class WorkflowEngine:
             doc_id = await get_next_id(conn, "documents", "document")
             storage_uri = f"/vault/workflows/{doc_type_code.lower()}/{file_name}"
             file_hash = hashlib.sha256(f"{doc_id}-{file_name}-{now_dt.isoformat()}".encode()).hexdigest()
-            
+
+            resolved_bld_id = None
+            resolved_prj_id = None
+            if unit_id:
+                u_hier = await conn.fetchrow(
+                    """
+                    SELECT u.building_id, COALESCE(u.project_id, b.project_id) AS project_id
+                    FROM units u
+                    LEFT JOIN buildings b ON u.building_id = b.building_id
+                    WHERE u.unit_id = $1
+                    """,
+                    unit_id,
+                )
+                if u_hier:
+                    resolved_bld_id = u_hier["building_id"]
+                    resolved_prj_id = u_hier["project_id"]
+
             await conn.execute(
                 """
                 INSERT INTO documents (
-                    document_id, organization_id, document_type_id, customer_id, unit_id, contract_id,
+                    document_id, organization_id, document_type_id, customer_id, unit_id, building_id, project_id, contract_id,
                     lead_id, opportunity_id, task_id, notes, metadata,
                     file_name, storage_uri, file_hash, version_no, issued_at, expires_at,
                     status, uploaded_by_user_id, created_at
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, 1, $15, $16, 'ACTIVE', $17, $18)
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15, $16, 1, $17, $18, 'ACTIVE', $19, $20)
                 """,
-                doc_id, org_id, dt["document_type_id"], customer_id, unit_id, contract_id,
+                doc_id, org_id, dt["document_type_id"], customer_id, unit_id, resolved_bld_id, resolved_prj_id, contract_id,
                 lead_id, opportunity_id, task_id, notes, meta_json,
                 file_name, storage_uri, file_hash, today_d, None, u_id, now_dt
             )
@@ -133,6 +612,24 @@ class WorkflowEngine:
                 """,
                 doc_id, u_id
             )
+
+            # Automatically seal official contracts & receipts into immutable binary PDFs with real SHA-256
+            if doc_type_code.upper() in {
+                "SALE_CONTRACT",
+                "LEASE",
+                "COMMERCIAL_LEASE",
+                "MANAGEMENT_CONTRACT",
+                "BROKERAGE_MARKETING_CONTRACT",
+                "INVESTMENT_CONTRACT",
+                "RESERVATION_RECEIPT",
+                "OWNER_STATEMENT",
+            }:
+                try:
+                    from app.routers.documents import _seal_and_get_document_bytes
+                    await _seal_and_get_document_bytes(conn, doc_id)
+                except Exception as seal_exc:
+                    logger.warning("Deferred PDF sealing for %s (%s): %s", doc_id, doc_type_code, seal_exc)
+
             return doc_id
         except Exception as e:
             logger.error(f"Failed to archive workflow document {doc_type_code}: {e}", exc_info=True)
@@ -180,7 +677,7 @@ class WorkflowEngine:
         if clean_nid:
             existing = await conn.fetchrow(
                 """
-                SELECT customer_id, first_name, last_name, company_name, mobile, email, national_id_hash, bank_name, bank_iban, status, created_at
+                SELECT customer_id, customer_type, first_name, last_name, company_name, mobile, email, national_id_hash, bank_name, bank_iban, status, created_at
                 FROM customers
                 WHERE organization_id = $1 AND (
                     national_id_hash = $2 OR
@@ -200,7 +697,7 @@ class WorkflowEngine:
         if not existing and tail_9:
             existing = await conn.fetchrow(
                 """
-                SELECT customer_id, first_name, last_name, company_name, mobile, email, national_id_hash, bank_name, bank_iban, status, created_at
+                SELECT customer_id, customer_type, first_name, last_name, company_name, mobile, email, national_id_hash, bank_name, bank_iban, status, created_at
                 FROM customers
                 WHERE organization_id = $1 AND (
                     mobile = $2 OR
@@ -220,7 +717,7 @@ class WorkflowEngine:
         if not existing and clean_email:
             existing = await conn.fetchrow(
                 """
-                SELECT customer_id, first_name, last_name, company_name, mobile, email, national_id_hash, bank_name, bank_iban, status, created_at
+                SELECT customer_id, customer_type, first_name, last_name, company_name, mobile, email, national_id_hash, bank_name, bank_iban, status, created_at
                 FROM customers
                 WHERE organization_id = $1 AND LOWER(TRIM(email)) = $2
                 ORDER BY created_at ASC
@@ -232,9 +729,20 @@ class WorkflowEngine:
                 matched_by = "البريد الإلكتروني (Email Address)"
                 matched_val = clean_email
 
+        norm_type = (customer_type or "INDIVIDUAL").upper()
+        is_company = norm_type == "COMPANY"
+        clean_company = company_name.strip() if company_name and company_name.strip() else None
+
         # If duplicate detected, enrich missing profile fields and return existing record
         if existing:
-            full_name = f"{existing['first_name'] or ''} {existing['last_name'] or ''}".strip() or existing['company_name'] or "Customer"
+            ex_type = (existing["customer_type"] or "INDIVIDUAL").upper()
+            ex_person = f"{existing['first_name'] or ''} {existing['last_name'] or ''}".strip()
+            if ex_person.lower() == "new customer":
+                ex_person = ""
+            if ex_type == "COMPANY":
+                full_name = (existing["company_name"] or "").strip() or ex_person or "Company"
+            else:
+                full_name = ex_person or (existing["company_name"] or "").strip() or "Customer"
             logger.info(f"Duplicate customer detected: Reusing {existing['customer_id']} ({full_name}) matched by {matched_by}: {matched_val}")
 
             # Auto-enrich missing fields on existing customer
@@ -261,6 +769,10 @@ class WorkflowEngine:
                 enrich_sets.append(f"bank_iban = ${p_idx}")
                 enrich_params.append(bank_iban.strip())
                 p_idx += 1
+            if not existing["company_name"] and clean_company:
+                enrich_sets.append(f"company_name = ${p_idx}")
+                enrich_params.append(clean_company)
+                p_idx += 1
 
             if enrich_sets:
                 enrich_params.append(existing["customer_id"])
@@ -286,9 +798,16 @@ class WorkflowEngine:
                 }
             )
 
-        # Create new customer
+        # Create new customer (for COMPANY: first_name/last_name represent optional Authorized Representative; never default to 'New'/'Customer')
         new_cust_id = await get_next_id(conn, "customers", "customer")
-        full_name = f"{first_name or 'New'} {last_name or 'Customer'}".strip() if customer_type == "INDIVIDUAL" else (company_name or "Company")
+        if is_company:
+            clean_fn = first_name.strip() if (first_name and first_name.strip() and first_name.strip().lower() != "new") else None
+            clean_ln = last_name.strip() if (last_name and last_name.strip() and last_name.strip().lower() != "customer") else None
+            full_name = clean_company or f"{clean_fn or ''} {clean_ln or ''}".strip() or "Company"
+        else:
+            clean_fn = first_name.strip() if (first_name and first_name.strip()) else "New"
+            clean_ln = last_name.strip() if (last_name and last_name.strip()) else "Customer"
+            full_name = f"{clean_fn} {clean_ln}".strip()
 
         await conn.execute(
             """
@@ -300,8 +819,8 @@ class WorkflowEngine:
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, 'ar', 'ACTIVE', $10, $11, NOW(), NOW()
             )
             """,
-            new_cust_id, org_id, customer_type, first_name or "New", last_name or "Customer",
-            company_name, norm_mobile or mobile, clean_email, nid_hash,
+            new_cust_id, org_id, norm_type, clean_fn, clean_ln,
+            clean_company, norm_mobile or mobile, clean_email, nid_hash,
             bank_name.strip() if bank_name else None,
             bank_iban.strip() if bank_iban else None
         )
@@ -326,18 +845,55 @@ class WorkflowEngine:
         city_id: Optional[str] = None
     ) -> Tuple[Optional[str], Optional[str]]:
         """
-        Locates the appropriate branch and its active Branch Manager (SALES_MANAGER).
+        Locates the appropriate branch and default manager assignee for lead intake:
         Rules:
-          1. If city_id is provided, match active branch for that city.
-          2. If not found or city_id is None, fallback to Head Office / Main Branch (BR-001 / branch-3) or first active branch.
+          1. If city_id is provided, match active branch for that city and select its active
+             Branch Manager (BRANCH_MANAGER / SALES_MANAGER).
+          2. If city_id is NOT provided (or no branch/manager exists for that city),
+             default to the General Manager (GENERAL_MANAGER / SYS_ADMIN).
           3. Returns (branch_id, manager_user_id).
         """
         branch_id = None
+        manager_user_id = None
+
         if city_id:
             branch_id = await conn.fetchval(
-                "SELECT branch_id FROM branches WHERE city_id = $1 AND status = 'ACTIVE' LIMIT 1",
+                "SELECT branch_id FROM branches WHERE city_id = $1 AND status = 'ACTIVE' ORDER BY branch_id ASC LIMIT 1",
                 city_id
             )
+            if branch_id:
+                manager_user_id = await conn.fetchval(
+                    """
+                    SELECT u.user_id
+                    FROM users u
+                    JOIN user_roles ur ON u.user_id = ur.user_id
+                    JOIN roles r ON ur.role_id = r.role_id
+                    WHERE u.branch_id = $1
+                      AND r.role_code IN ('BRANCH_MANAGER', 'SALES_MANAGER')
+                      AND u.status = 'ACTIVE'
+                    ORDER BY CASE WHEN r.role_code = 'BRANCH_MANAGER' THEN 0 ELSE 1 END, u.created_at ASC
+                    LIMIT 1
+                    """,
+                    branch_id
+                )
+
+        if not manager_user_id:
+            gm_row = await conn.fetchrow(
+                """
+                SELECT u.user_id, u.branch_id
+                FROM users u
+                JOIN user_roles ur ON u.user_id = ur.user_id
+                JOIN roles r ON ur.role_id = r.role_id
+                WHERE r.role_code IN ('GENERAL_MANAGER', 'SYS_ADMIN')
+                  AND u.status = 'ACTIVE'
+                ORDER BY CASE WHEN r.role_code = 'GENERAL_MANAGER' THEN 0 ELSE 1 END, u.created_at ASC
+                LIMIT 1
+                """
+            )
+            if gm_row:
+                manager_user_id = gm_row["user_id"]
+                if not branch_id:
+                    branch_id = gm_row["branch_id"]
 
         if not branch_id:
             branch_id = await conn.fetchval(
@@ -346,30 +902,14 @@ class WorkflowEngine:
                 "SELECT branch_id FROM branches WHERE status = 'ACTIVE' ORDER BY branch_id LIMIT 1"
             )
 
-        manager_user_id = None
-        if branch_id:
-            manager_user_id = await conn.fetchval(
-                """
-                SELECT u.user_id 
-                FROM users u 
-                JOIN user_roles ur ON u.user_id = ur.user_id 
-                JOIN roles r ON ur.role_id = r.role_id 
-                WHERE u.branch_id = $1 AND r.role_code = 'SALES_MANAGER' AND u.status = 'ACTIVE'
-                ORDER BY u.created_at ASC
-                LIMIT 1
-                """,
-                branch_id
-            )
-
         if not manager_user_id:
-            # Fallback to any active sales manager in the system
             manager_user_id = await conn.fetchval(
                 """
-                SELECT u.user_id 
-                FROM users u 
-                JOIN user_roles ur ON u.user_id = ur.user_id 
-                JOIN roles r ON ur.role_id = r.role_id 
-                WHERE r.role_code = 'SALES_MANAGER' AND u.status = 'ACTIVE'
+                SELECT u.user_id
+                FROM users u
+                JOIN user_roles ur ON u.user_id = ur.user_id
+                JOIN roles r ON ur.role_id = r.role_id
+                WHERE r.role_code IN ('BRANCH_MANAGER', 'SALES_MANAGER') AND u.status = 'ACTIVE'
                 ORDER BY u.created_at ASC
                 LIMIT 1
                 """
@@ -533,7 +1073,8 @@ class WorkflowEngine:
         priority: Optional[str] = None,
         custom_due_at: Optional[datetime] = None,
         parent_task_id: Optional[str] = None,
-        custom_title: Optional[str] = None
+        custom_title: Optional[str] = None,
+        campaign_id: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], bool]:
         """
         Spawns a standardized task from the template catalog.
@@ -546,42 +1087,50 @@ class WorkflowEngine:
         eff_lead_id = lead_id
         eff_opportunity_id = opportunity_id
         eff_customer_id = customer_id
+        eff_campaign_id = campaign_id
 
         # 1. Inherit from parent task if missing
-        if parent_task_id and (not eff_lead_id or not eff_opportunity_id or not eff_customer_id):
+        if parent_task_id and (not eff_lead_id or not eff_opportunity_id or not eff_customer_id or not eff_campaign_id):
             p_task = await conn.fetchrow(
-                "SELECT lead_id, opportunity_id, customer_id FROM tasks WHERE task_id = $1", parent_task_id
+                "SELECT lead_id, opportunity_id, customer_id, campaign_id FROM tasks WHERE task_id = $1", parent_task_id
             )
             if p_task:
                 eff_lead_id = eff_lead_id or p_task["lead_id"]
                 eff_opportunity_id = eff_opportunity_id or p_task["opportunity_id"]
                 eff_customer_id = eff_customer_id or p_task["customer_id"]
+                eff_campaign_id = eff_campaign_id or p_task["campaign_id"]
 
-        # 2. Cross-resolve between lead, opportunity and customer
-        if not eff_lead_id and eff_opportunity_id:
-            eff_lead_id = await conn.fetchval(
-                "SELECT lead_id FROM opportunities WHERE opportunity_id = $1", eff_opportunity_id
-            )
-        if not eff_opportunity_id and eff_lead_id:
-            eff_opportunity_id = await conn.fetchval(
-                "SELECT opportunity_id FROM opportunities WHERE lead_id = $1 ORDER BY created_at DESC LIMIT 1", eff_lead_id
-            )
-        if not eff_customer_id and eff_opportunity_id:
+        if eff_campaign_id and not eff_customer_id:
             eff_customer_id = await conn.fetchval(
-                "SELECT customer_id FROM opportunities WHERE opportunity_id = $1", eff_opportunity_id
+                "SELECT owner_customer_id FROM campaigns WHERE campaign_id = $1", eff_campaign_id
             )
-        if not eff_customer_id and eff_lead_id:
-            eff_customer_id = await conn.fetchval(
-                "SELECT customer_id FROM leads WHERE lead_id = $1", eff_lead_id
-            )
-        if not eff_opportunity_id and not eff_lead_id and eff_customer_id:
-            cust_opp = await conn.fetchrow(
-                "SELECT opportunity_id, lead_id FROM opportunities WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 1",
-                eff_customer_id
-            )
-            if cust_opp:
-                eff_opportunity_id = cust_opp["opportunity_id"]
-                eff_lead_id = cust_opp["lead_id"]
+
+        # 2. Cross-resolve between lead, opportunity and customer (only when not a standalone campaign task)
+        if not eff_campaign_id:
+            if not eff_lead_id and eff_opportunity_id:
+                eff_lead_id = await conn.fetchval(
+                    "SELECT lead_id FROM opportunities WHERE opportunity_id = $1", eff_opportunity_id
+                )
+            if not eff_opportunity_id and eff_lead_id:
+                eff_opportunity_id = await conn.fetchval(
+                    "SELECT opportunity_id FROM opportunities WHERE lead_id = $1 ORDER BY created_at DESC LIMIT 1", eff_lead_id
+                )
+            if not eff_customer_id and eff_opportunity_id:
+                eff_customer_id = await conn.fetchval(
+                    "SELECT customer_id FROM opportunities WHERE opportunity_id = $1", eff_opportunity_id
+                )
+            if not eff_customer_id and eff_lead_id:
+                eff_customer_id = await conn.fetchval(
+                    "SELECT customer_id FROM leads WHERE lead_id = $1", eff_lead_id
+                )
+            if not eff_opportunity_id and not eff_lead_id and eff_customer_id:
+                cust_opp = await conn.fetchrow(
+                    "SELECT opportunity_id, lead_id FROM opportunities WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 1",
+                    eff_customer_id
+                )
+                if cust_opp:
+                    eff_opportunity_id = cust_opp["opportunity_id"]
+                    eff_lead_id = cust_opp["lead_id"]
 
         if eff_lead_id and (not priority or priority == "NORMAL"):
             lead_pri = await conn.fetchval("SELECT priority FROM leads WHERE lead_id = $1", eff_lead_id)
@@ -593,18 +1142,19 @@ class WorkflowEngine:
         # 1. Anti-Duplication Check
         existing_task = await conn.fetchrow(
             """
-            SELECT task_id, title, due_at, status, priority, assigned_user_id, template_id, parent_task_id
+            SELECT task_id, title, due_at, status, priority, assigned_user_id, template_id, parent_task_id, campaign_id
             FROM tasks
             WHERE template_id = $1
               AND status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
               AND (
-                  ($2::text IS NOT NULL AND lead_id = $2) OR
-                  ($3::text IS NOT NULL AND opportunity_id = $3) OR
-                  ($2::text IS NULL AND $3::text IS NULL AND $4::text IS NOT NULL AND customer_id = $4)
+                  ($5::text IS NOT NULL AND campaign_id = $5) OR
+                  ($5::text IS NULL AND $2::text IS NOT NULL AND lead_id = $2) OR
+                  ($5::text IS NULL AND $3::text IS NOT NULL AND opportunity_id = $3) OR
+                  ($5::text IS NULL AND $2::text IS NULL AND $3::text IS NULL AND $4::text IS NOT NULL AND customer_id = $4)
               )
             LIMIT 1
             """,
-            template_id, eff_lead_id, eff_opportunity_id, eff_customer_id
+            template_id, eff_lead_id, eff_opportunity_id, eff_customer_id, eff_campaign_id
         )
 
         if existing_task:
@@ -658,19 +1208,33 @@ class WorkflowEngine:
         else:
             due_at = datetime.now(timezone.utc) + timedelta(minutes=sla_mins)
 
+        if not assigned_user_id and tmpl and tmpl["owner_role"]:
+            role_user = await conn.fetchval(
+                """
+                SELECT u.user_id FROM users u
+                JOIN user_roles ur ON u.user_id = ur.user_id
+                JOIN roles r ON ur.role_id = r.role_id
+                WHERE u.status = 'ACTIVE' AND r.role_code = $1
+                ORDER BY u.created_at ASC LIMIT 1
+                """,
+                tmpl["owner_role"],
+            )
+            if role_user:
+                assigned_user_id = role_user
+
         task_id = await get_next_id(conn, "tasks", "task")
 
         await conn.execute(
             """
             INSERT INTO tasks (
                 task_id, template_id, title, assigned_user_id, customer_id, lead_id,
-                opportunity_id, due_at, priority, status, escalation_level, created_at, parent_task_id
+                opportunity_id, campaign_id, due_at, priority, status, escalation_level, created_at, parent_task_id
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, 'PENDING', 0, NOW(), $10
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING', 0, NOW(), $11
             )
             """,
             task_id, template_id, standard_title, assigned_user_id, eff_customer_id, eff_lead_id,
-            eff_opportunity_id, due_at, priority, parent_task_id
+            eff_opportunity_id, eff_campaign_id, due_at, priority, parent_task_id
         )
 
         new_task = await conn.fetchrow("SELECT * FROM tasks WHERE task_id = $1", task_id)
@@ -689,7 +1253,8 @@ class WorkflowEngine:
         notes: Optional[str] = None,
         completed_at: Optional[datetime] = None,
         scheduled_at: Optional[datetime] = None,
-        status: Optional[str] = None
+        status: Optional[str] = None,
+        campaign_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Records an Activity representing real-world actions or planned appointments.
@@ -716,7 +1281,7 @@ class WorkflowEngine:
             act_type_code = "SYSTEM"
         elif template_id in ("ACT_OFFER_SUBMITTED",):
             act_type_code = "MEETING"
-        elif template_id in ("ACT_TASK_REOPENED", "ACT_INVOICE_GENERATED", "ACT_FEE_COLLECTED"):
+        elif template_id in ("ACT_TASK_REOPENED", "ACT_INVOICE_GENERATED", "ACT_FEE_COLLECTED", "ACT_CAMPAIGN_STEP_COMPLETED"):
             act_type_code = "SYSTEM"
 
         act_type_id = await conn.fetchval(
@@ -727,13 +1292,13 @@ class WorkflowEngine:
         await conn.execute(
             """
             INSERT INTO activities (
-                activity_id, template_id, user_id, customer_id, lead_id, opportunity_id,
+                activity_id, template_id, user_id, customer_id, lead_id, opportunity_id, campaign_id,
                 activity_type_id, subject, description, outcome, scheduled_at, completed_at, status, created_at, task_id
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW(), $14
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), $15
             )
             """,
-            activity_id, template_id, user_id, customer_id, lead_id, opportunity_id,
+            activity_id, template_id, user_id, customer_id, lead_id, opportunity_id, campaign_id,
             act_type_id, subject, notes, outcome, scheduled_at, comp_dt, act_status, task_id
         )
 
@@ -1002,7 +1567,8 @@ class WorkflowEngine:
             assigned_user_id=assigned_user,
             priority=priority,
             custom_due_at=custom_due_at,
-            parent_task_id=eff_parent_id
+            parent_task_id=eff_parent_id,
+            campaign_id=current_task.get("campaign_id"),
         )
         return next_task
 
@@ -1264,6 +1830,16 @@ class WorkflowEngine:
             assigned_user_id=effective_user_id,
             priority="HIGH",
             parent_task_id=parent_task_id
+        )
+
+        opp_val_num = await conn.fetchval("SELECT expected_value FROM opportunities WHERE opportunity_id = $1", opp_id)
+        await WorkflowEngine.sync_lead_stage_to_marketing(
+            conn,
+            lead_id=lead_id,
+            new_stage="QUALIFIED",
+            deal_value=float(opp_val_num) if opp_val_num is not None else None,
+            event_type="STATUS_CHANGED",
+            metadata={"from_status": lead["status"], "to_status": "QUALIFIED", "opportunity_id": opp_id},
         )
 
         return {
@@ -2126,6 +2702,15 @@ class WorkflowEngine:
             notes=act_notes,
             completed_at=now_dt
         )
+        if opp["lead_id"]:
+            await WorkflowEngine.sync_lead_stage_to_marketing(
+                conn,
+                lead_id=opp["lead_id"],
+                new_stage="OFFER_REQUESTED",
+                deal_value=float(offer_amount) if offer_amount is not None else None,
+                event_type="OFFER_REQUESTED",
+                metadata={"offer_id": offer_id, "opportunity_id": opportunity_id, "unit_id": unit_id, "offer_amount": float(offer_amount or 0)},
+            )
 
         mgr_task = None
         followup_task = None
@@ -2358,9 +2943,9 @@ class WorkflowEngine:
                 "UPDATE offers SET status = 'ACCEPTED' WHERE offer_id = $1",
                 offer_id
             )
-            new_opp_stage = "RESERVATION"
+            new_opp_stage = "NEGOTIATION"
             await conn.execute(
-                "UPDATE opportunities SET stage = 'RESERVATION', expected_value = $1, updated_at = NOW() WHERE opportunity_id = $2",
+                "UPDATE opportunities SET stage = 'NEGOTIATION', expected_value = $1, updated_at = NOW() WHERE opportunity_id = $2",
                 offer["offer_amount"], offer["opportunity_id"]
             )
             await conn.execute(
@@ -2495,7 +3080,7 @@ class WorkflowEngine:
         cust_full = f"{offer['first_name'] or ''} {offer['last_name'] or ''}".strip() or offer["company_name"]
         owner_name = await conn.fetchval(
             """
-            SELECT COALESCE(c.first_name || ' ' || c.last_name, c.company_name)
+            SELECT CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END
             FROM units u
             JOIN customers c ON u.owner_customer_id = c.customer_id
             WHERE u.unit_id = $1
@@ -2674,7 +3259,7 @@ class WorkflowEngine:
         eff_beneficiary = bank_beneficiary
         if not eff_bank_name or not eff_bank_iban or not eff_beneficiary:
             owner_bank = await conn.fetchrow("""
-                SELECT c.bank_name, c.bank_iban, COALESCE(c.first_name || ' ' || c.last_name, c.company_name) as owner_name
+                SELECT c.bank_name, c.bank_iban, CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END as owner_name
                 FROM units u
                 LEFT JOIN buildings b ON u.building_id = b.building_id
                 LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
@@ -2717,8 +3302,9 @@ class WorkflowEngine:
             lead_id, opportunity_id
         )
 
-        # 5. Atomically update unit status to RENTED
+        # 5. Atomically update unit status to RENTED + REGA Auto-Pause Listings
         await conn.execute("UPDATE units SET status = 'RENTED', updated_at = NOW() WHERE unit_id = $1", unit_id)
+        await WorkflowEngine.auto_pause_listings_for_unit(conn, unit_id)
         hist_id = await get_next_id(conn, "unit_status_history", "ush")
         await conn.execute(
             """
@@ -2897,7 +3483,7 @@ class WorkflowEngine:
 
         owner_name = await conn.fetchval(
             """
-            SELECT COALESCE(c.first_name || ' ' || c.last_name, c.company_name)
+            SELECT CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END
             FROM units u
             JOIN customers c ON u.owner_customer_id = c.customer_id
             WHERE u.unit_id = $1
@@ -3389,7 +3975,18 @@ class WorkflowEngine:
             )
 
         agent_id = user_id or res["assigned_user_id"]
-        v_notes = notes or f"تم التحقق من استلام العربون بمبلغ {amount_received:,.2f} ريال عبر {payment_method} (مرجع: {payment_ref or 'مؤكد'})."
+        method_labels_ar = {
+            "BANK_DEPOSIT": "إيداع بنكي",
+            "BANK_TRANSFER": "تحويل بنكي",
+            "CASHIER_CHECK": "شيك مصرفي مصدق",
+            "CHEQUE": "شيك مصرفي مصدق",
+            "SADAD": "نظام سداد",
+            "POS": "نقاط بيع مدى",
+            "CARD": "بطاقة مصرفية / مدى",
+            "CASH": "نقدي",
+        }
+        method_ar = method_labels_ar.get((payment_method or "").upper(), payment_method or "إيداع بنكي")
+        v_notes = notes or f"تم التحقق من استلام العربون بمبلغ {amount_received:,.2f} ريال عبر {method_ar} (مرجع: {payment_ref or receipt_num or 'مؤكد'})."
         activity = await WorkflowEngine.record_activity_from_template(
             conn=conn,
             template_id="ACT_RESERVATION_AVAILABILITY_VERIFIED",
@@ -3450,16 +4047,107 @@ class WorkflowEngine:
         }
 
     @staticmethod
+    def _coerce_date_value(val: Any, default_val: Optional[date] = None) -> Optional[date]:
+        if val is None or val == "":
+            return default_val
+        if isinstance(val, datetime):
+            return val.date()
+        if isinstance(val, date):
+            return val
+        try:
+            return date.fromisoformat(str(val)[:10])
+        except Exception:
+            return default_val
+
+    @staticmethod
+    async def _resolve_deal_installments_schedule(
+        conn: asyncpg.Connection,
+        opportunity_id: Optional[str] = None,
+        lead_id: Optional[str] = None,
+        contract_id: Optional[str] = None,
+        explicit_schedule: Any = None,
+    ) -> Optional[List[Dict[str, Any]]]:
+        """
+        Deterministically resolves a deal's multi-installment schedule from:
+        1) Explicit payload `installments_schedule`
+        2) `contracts.installments_schedule`
+        3) `offers.installments_schedule`
+        4) Historical `tasks.completion_payload->'installments_schedule'` on the same opportunity/lead
+        """
+        def _parse_list(raw: Any) -> Optional[List[Dict[str, Any]]]:
+            if not raw:
+                return None
+            parsed = raw
+            if isinstance(raw, str):
+                try:
+                    parsed = json.loads(raw)
+                except Exception:
+                    return None
+            if isinstance(parsed, list) and len(parsed) > 0:
+                return [x for x in parsed if isinstance(x, dict)]
+            return None
+
+        sched = _parse_list(explicit_schedule)
+        if sched:
+            return sched
+
+        if contract_id:
+            raw_c = await conn.fetchval(
+                "SELECT installments_schedule FROM contracts WHERE contract_id = $1",
+                contract_id,
+            )
+            sched = _parse_list(raw_c)
+            if sched:
+                return sched
+
+        if opportunity_id:
+            raw_o = await conn.fetchval(
+                "SELECT installments_schedule FROM offers WHERE opportunity_id = $1 AND installments_schedule IS NOT NULL ORDER BY submitted_at DESC LIMIT 1",
+                opportunity_id,
+            )
+            sched = _parse_list(raw_o)
+            if sched:
+                return sched
+
+        if opportunity_id or lead_id:
+            raw_t = await conn.fetchval(
+                """
+                SELECT completion_payload->'installments_schedule'
+                FROM tasks
+                WHERE (
+                    ($1::text IS NOT NULL AND opportunity_id = $1)
+                    OR ($2::text IS NOT NULL AND lead_id = $2)
+                )
+                  AND completion_payload IS NOT NULL
+                  AND jsonb_typeof(completion_payload->'installments_schedule') = 'array'
+                ORDER BY completed_at DESC NULLS LAST, created_at DESC
+                LIMIT 1
+                """,
+                opportunity_id,
+                lead_id,
+            )
+            sched = _parse_list(raw_t)
+            if sched:
+                return sched
+
+        return None
+
+    @staticmethod
     async def initiate_contract_draft(
         conn: asyncpg.Connection,
         reservation_id: str,
         contract_type: str = "SALE",
         contract_value: Optional[float] = None,
-        start_date: Optional[date] = None,
-        end_date: Optional[date] = None,
+        start_date: Optional[Any] = None,
+        end_date: Optional[Any] = None,
         user_id: Optional[str] = None,
         notes: Optional[str] = None,
-        parent_task_id: Optional[str] = None
+        parent_task_id: Optional[str] = None,
+        installments_schedule: Optional[List[Dict[str, Any]]] = None,
+        special_conditions: Optional[str] = None,
+        bank_name: Optional[str] = None,
+        bank_iban: Optional[str] = None,
+        bank_beneficiary: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Stage G: Contract Preparation, Signing and Closure
@@ -3518,15 +4206,32 @@ class WorkflowEngine:
         c_number = f"CON-{c_count:06d}"
         contract_id = await get_next_id(conn, "contracts", "con")
 
-        # Inherit structured installments schedule from offer if present
-        offer_sched = None
-        if res.get("opportunity_id"):
-            raw_sched = await conn.fetchval(
-                "SELECT installments_schedule FROM offers WHERE opportunity_id = $1 AND installments_schedule IS NOT NULL ORDER BY submitted_at DESC LIMIT 1",
-                res["opportunity_id"]
+        # Inherit or persist structured installments schedule from draft form, offer, or prior offer task payload
+        sched_list = await WorkflowEngine._resolve_deal_installments_schedule(
+            conn=conn,
+            opportunity_id=res.get("opportunity_id"),
+            lead_id=res.get("lead_id"),
+            explicit_schedule=installments_schedule,
+        )
+        offer_sched = json.dumps(sched_list, ensure_ascii=False) if sched_list else None
+        if sched_list and res.get("opportunity_id"):
+            await conn.execute(
+                """
+                UPDATE offers
+                SET installments_schedule = COALESCE(installments_schedule, $1::jsonb)
+                WHERE offer_id = (
+                    SELECT offer_id FROM offers
+                    WHERE opportunity_id = $2
+                    ORDER BY (status = 'ACCEPTED') DESC, submitted_at DESC
+                    LIMIT 1
+                )
+                """,
+                offer_sched,
+                res["opportunity_id"],
             )
-            if raw_sched:
-                offer_sched = json.dumps(raw_sched, ensure_ascii=False) if isinstance(raw_sched, (list, dict)) else str(raw_sched)
+
+        parsed_start = WorkflowEngine._coerce_date_value(start_date, default_val=date.today())
+        parsed_end = WorkflowEngine._coerce_date_value(end_date, default_val=None)
 
         await conn.execute(
             """
@@ -3536,11 +4241,12 @@ class WorkflowEngine:
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'DRAFT', $8, $9, $10::jsonb)
             """,
             contract_id, reservation_id, c_number, contract_type.upper(),
-            start_date or date.today(), end_date, val, res.get("lead_id"), res.get("opportunity_id"),
+            parsed_start, parsed_end, val, res.get("lead_id"), res.get("opportunity_id"),
             offer_sched
         )
 
         agent_id = user_id or res["assigned_user_id"]
+        effective_notes = special_conditions or notes
         activity = await WorkflowEngine.record_activity_from_template(
             conn=conn,
             template_id="ACT_CONTRACT_DRAFT_CREATED",
@@ -3557,6 +4263,29 @@ class WorkflowEngine:
         # Automatically Archive Contract Draft in Documents Vault
         doc_code = "LEASE" if contract_type.upper() == "LEASE" else "SALE_CONTRACT"
         doc_filename = f"مسودة_عقد_{res['unit_number']}_{c_number}.pdf"
+        draft_meta: Dict[str, Any] = {
+            "contract_id": contract_id,
+            "contract_number": c_number,
+            "contract_type": contract_type.upper(),
+            "contract_amount": val,
+            "unit_id": res["unit_id"],
+            "unit_number": res["unit_number"],
+            "customer_id": res["customer_id"],
+            "contract_status": "DRAFT",
+            "start_date": parsed_start.isoformat() if parsed_start else None,
+            "end_date": parsed_end.isoformat() if parsed_end else None,
+        }
+        if sched_list:
+            draft_meta["installments_schedule"] = sched_list
+        if effective_notes:
+            draft_meta["special_conditions"] = effective_notes
+        if bank_name:
+            draft_meta["bank_name"] = bank_name
+        if bank_iban:
+            draft_meta["bank_iban"] = bank_iban
+        if bank_beneficiary:
+            draft_meta["bank_beneficiary"] = bank_beneficiary
+
         await WorkflowEngine.archive_workflow_document(
             conn=conn,
             doc_type_code=doc_code,
@@ -3567,16 +4296,8 @@ class WorkflowEngine:
             customer_id=res["customer_id"],
             contract_id=contract_id,
             task_id=parent_task_id,
-            notes=notes or f"مسودة عقد رسمي رقم {c_number} بقيمة {val:,.2f} ريال معدة للمراجعة القانونية والاعتماد الداخلي.",
-            metadata={
-                "contract_id": contract_id,
-                "contract_number": c_number,
-                "contract_amount": val,
-                "unit_id": res["unit_id"],
-                "unit_number": res["unit_number"],
-                "customer_id": res["customer_id"],
-                "contract_status": "DRAFT"
-            },
+            notes=effective_notes or f"مسودة عقد رسمي رقم {c_number} بقيمة {val:,.2f} ريال معدة للمراجعة القانونية والاعتماد الداخلي.",
+            metadata=draft_meta,
             user_id=agent_id
         )
 
@@ -3662,13 +4383,14 @@ class WorkflowEngine:
 
         c = await conn.fetchrow(
             """
-            SELECT c.*, r.unit_id, r.customer_id, r.opportunity_id, r.deposit_amount,
-                   u.unit_number, u.asking_price, o.lead_id, o.assigned_user_id,
+            SELECT c.*, r.unit_id, r.customer_id, r.opportunity_id AS res_opportunity_id, r.deposit_amount,
+                   r.payment_method AS res_payment_method,
+                   u.unit_number, u.asking_price, COALESCE(c.lead_id, o.lead_id) AS resolved_lead_id, o.assigned_user_id,
                    cust.first_name, cust.last_name, cust.company_name
             FROM contracts c
             LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
             LEFT JOIN units u ON r.unit_id = u.unit_id
-            LEFT JOIN opportunities o ON r.opportunity_id = o.opportunity_id
+            LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
             LEFT JOIN customers cust ON r.customer_id = cust.customer_id
             WHERE c.contract_id = $1
             """,
@@ -3745,18 +4467,24 @@ class WorkflowEngine:
             deposit = float(c["deposit_amount"] or 0)
             contract_val = float(c["contract_value"] or 0)
 
-            # Deterministic resolution of structured installments schedule (No AI guessing)
-            sched_data = payload.get("installments_schedule")
-            if not sched_data and c.get("installments_schedule"):
-                raw_s = c["installments_schedule"]
-                sched_data = json.loads(raw_s) if isinstance(raw_s, str) else raw_s
-            if not sched_data and c.get("opportunity_id"):
-                raw_s = await conn.fetchval(
-                    "SELECT installments_schedule FROM offers WHERE opportunity_id = $1 AND installments_schedule IS NOT NULL ORDER BY submitted_at DESC LIMIT 1",
-                    c["opportunity_id"]
+            # Deterministic resolution of structured installments schedule (Contract -> Offer -> Task completion_payload)
+            eff_opp_id = c.get("opportunity_id") or c.get("res_opportunity_id")
+            eff_lead_id = c.get("lead_id") or c.get("resolved_lead_id")
+            sched_data = await WorkflowEngine._resolve_deal_installments_schedule(
+                conn=conn,
+                opportunity_id=eff_opp_id,
+                lead_id=eff_lead_id,
+                contract_id=contract_id,
+                explicit_schedule=payload.get("installments_schedule"),
+            )
+            if sched_data and not c.get("installments_schedule"):
+                await conn.execute(
+                    "UPDATE contracts SET installments_schedule = $1::jsonb WHERE contract_id = $2",
+                    json.dumps(sched_data, ensure_ascii=False),
+                    contract_id,
                 )
-                if raw_s:
-                    sched_data = json.loads(raw_s) if isinstance(raw_s, str) else raw_s
+
+            res_dep_method = c.get("res_payment_method") or "BANK_DEPOSIT"
 
             if sched_data and isinstance(sched_data, list) and len(sched_data) > 0:
                 for inst in sched_data:
@@ -3764,7 +4492,7 @@ class WorkflowEngine:
                     if inst_amt <= 0:
                         continue
                     inst_type = (inst.get("type") or "").upper()
-                    inst_method = inst.get("method") or ("BANK_TRANSFER" if inst_type == "DEPOSIT" else "CASHIER_CHECK")
+                    inst_method = inst.get("method") or (res_dep_method if inst_type == "DEPOSIT" else "CASHIER_CHECK")
                     inst_name = inst.get("name") or ("العربون المبدئي" if inst_type == "DEPOSIT" else "دفعة مجدولة")
 
                     pay_id = await get_next_id(conn, "payments", "pay")
@@ -3782,7 +4510,9 @@ class WorkflowEngine:
                     else:
                         days_after = int(inst.get("days_after") or 0)
                         timing_type = (inst.get("timing_type") or "").upper()
-                        if timing_type == "DAYS_AFTER" and days_after > 0:
+                        if timing_type == "DATE" and inst.get("due_date"):
+                            due_dt = WorkflowEngine._coerce_date_value(inst.get("due_date"), default_val=date.today())
+                        elif timing_type == "DAYS_AFTER" and days_after > 0:
                             due_dt = date.today() + timedelta(days=days_after)
                         else:
                             due_dt = date.today()
@@ -3800,9 +4530,9 @@ class WorkflowEngine:
                 await conn.execute(
                     """
                     INSERT INTO payments (payment_id, contract_id, payment_reference, due_date, amount_due, amount_paid, paid_at, method, status, notes)
-                    VALUES ($1, $2, $3, CURRENT_DATE, $4, $4, $5, 'BANK_TRANSFER', 'PAID', 'العربون المبدئي (تثبيت الحجز)')
+                    VALUES ($1, $2, $3, CURRENT_DATE, $4, $4, $5, $6, 'PAID', 'العربون المبدئي (تثبيت الحجز)')
                     """,
-                    pay_id1, contract_id, f"PAY-{p_count1:06d}", deposit, now_dt
+                    pay_id1, contract_id, f"PAY-{p_count1:06d}", deposit, now_dt, res_dep_method
                 )
                 remaining = max(0.0, contract_val - deposit)
                 if remaining > 0:
@@ -4004,6 +4734,7 @@ class WorkflowEngine:
                     "UPDATE units SET status = $1, updated_at = NOW() WHERE unit_id = $2",
                     new_unit_status, c["unit_id"]
                 )
+                await WorkflowEngine.auto_pause_listings_for_unit(conn, c["unit_id"])
                 hist_id = await get_next_id(conn, "unit_status_history", "ush")
                 await conn.execute(
                     """
@@ -4020,6 +4751,19 @@ class WorkflowEngine:
                 await conn.execute(
                     "UPDATE opportunities SET stage = 'CLOSED_WON', updated_at = NOW() WHERE opportunity_id = $1",
                     c["opportunity_id"]
+                )
+            if c["lead_id"]:
+                deal_amt = await conn.fetchval(
+                    "SELECT COALESCE(c2.total_amount, o.expected_value, 0) FROM contracts c2 LEFT JOIN opportunities o ON c2.opportunity_id = o.opportunity_id WHERE c2.contract_id = $1",
+                    contract_id,
+                )
+                await WorkflowEngine.sync_lead_stage_to_marketing(
+                    conn,
+                    lead_id=c["lead_id"],
+                    new_stage="CLOSED_WON",
+                    deal_value=float(deal_amt) if deal_amt is not None else None,
+                    event_type="STATUS_CHANGED",
+                    metadata={"to_status": "CLOSED_WON", "contract_id": contract_id, "contract_number": c["contract_number"]},
                 )
 
             activity = await WorkflowEngine.record_activity_from_template(
@@ -4283,7 +5027,7 @@ class WorkflowEngine:
         existing_invoices = await conn.fetch(
             """
             SELECT inv.*,
-                   COALESCE(c.first_name || ' ' || c.last_name, c.company_name) as payer_customer_name,
+                   CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END as payer_customer_name,
                    c.mobile as payer_customer_mobile,
                    u.unit_number
             FROM invoices inv
@@ -4580,9 +5324,13 @@ class WorkflowEngine:
         inv = await conn.fetchrow(
             """
             SELECT inv.*,
-                   COALESCE(c.first_name || ' ' || c.last_name, c.company_name) as payer_name
+                   CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END as payer_name,
+                   v.vendor_name,
+                   camp.name as campaign_name
             FROM invoices inv
             LEFT JOIN customers c ON inv.payer_customer_id = c.customer_id
+            LEFT JOIN vendors v ON inv.vendor_id = v.vendor_id
+            LEFT JOIN campaigns camp ON inv.campaign_id = camp.campaign_id
             WHERE inv.invoice_id = $1
             """,
             invoice_id
@@ -4611,8 +5359,34 @@ class WorkflowEngine:
             paid_val, now_dt, payment_method, p_ref, notes, invoice_id
         )
 
-        payer_type_ar = "العميل" if inv["payer_type"] == "CUSTOMER" else "المالك"
-        payer_name = inv.get("payer_name") or payer_type_ar
+        inv_direction = (inv.get("direction") or "AR").upper()
+        inv_camp_id = inv.get("campaign_id")
+
+        # Automatically synchronize campaigns.actual_spend when an AP vendor invoice is paid!
+        if inv_direction == "AP" and inv_camp_id:
+            paid_ap_net = await conn.fetchval(
+                """
+                SELECT COALESCE(ROUND(SUM(
+                    subtotal * LEAST(COALESCE(amount_paid, 0) / NULLIF(total_amount, 0), 1.0)
+                ), 2), 0)
+                FROM invoices
+                WHERE campaign_id = $1 AND direction = 'AP' AND status = 'PAID'
+                """,
+                inv_camp_id,
+            )
+            await conn.execute(
+                "UPDATE campaigns SET actual_spend = $1 WHERE campaign_id = $2",
+                float(paid_ap_net or 0.0), inv_camp_id,
+            )
+
+        if inv_direction == "AP":
+            payer_type_ar = "مورد الدعاية والإعلان"
+            payer_name = inv.get("vendor_name") or "المورد الإعلاني"
+            act_note = f"تم سداد وصرف مستحق {payer_type_ar} ({payer_name}) رقم {inv['invoice_number']} بمبلغ {paid_val:,.2f} ريال عبر {payment_method} (مرجع السداد: {p_ref})."
+        else:
+            payer_type_ar = "العميل" if inv["payer_type"] == "CUSTOMER" else "المالك"
+            payer_name = inv.get("payer_name") or payer_type_ar
+            act_note = f"تم تأكيد تحصيل وتوريد فاتورة {payer_type_ar} ({payer_name}) رقم {inv['invoice_number']} بمبلغ {paid_val:,.2f} ريال عبر {payment_method} (مرجع التحويل: {p_ref})."
 
         # Record ACT_FEE_COLLECTED Activity
         effective_user_id = user_id or (await conn.fetchval("SELECT user_id FROM users WHERE status = 'ACTIVE' LIMIT 1")) or "user-19"
@@ -4623,45 +5397,48 @@ class WorkflowEngine:
             customer_id=inv["payer_customer_id"],
             lead_id=inv["lead_id"],
             opportunity_id=inv["opportunity_id"],
-            outcome="COLLECTED",
-            notes=f"تم تأكيد تحصيل وتوريد فاتورة {payer_type_ar} ({payer_name}) رقم {inv['invoice_number']} بمبلغ {paid_val:,.2f} ريال عبر {payment_method} (مرجع التحويل: {p_ref}).",
+            campaign_id=inv_camp_id,
+            outcome="PAID_TO_VENDOR" if inv_direction == "AP" else "COLLECTED",
+            notes=act_note,
             completed_at=now_dt
         )
 
-        # Check if all fee invoices for this deal are now PAID
+        # Check if all fee invoices for this deal are now PAID (only when tied to a deal lead/opportunity)
         opp_id = inv["opportunity_id"]
         lead_id = inv["lead_id"]
-        unpaid_count = await conn.fetchval(
-            """
-            SELECT count(*) FROM invoices
-            WHERE (
-                ($1::text IS NOT NULL AND opportunity_id = $1) OR
-                ($2::text IS NOT NULL AND lead_id = $2)
-            ) AND status != 'PAID' AND status != 'CANCELLED'
-            """,
-            opp_id, lead_id
-        )
-
-        all_collected = (unpaid_count == 0)
-        if all_collected:
-            await conn.execute(
+        all_collected = False
+        if opp_id or lead_id:
+            unpaid_count = await conn.fetchval(
                 """
-                UPDATE tasks
-                SET status = 'COMPLETED', completed_at = $1
-                WHERE template_id = 'TASK_COLLECT_SAUDI_FEES'
-                  AND status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
-                  AND (
-                      ($2::text IS NOT NULL AND opportunity_id = $2) OR
-                      ($3::text IS NOT NULL AND lead_id = $3)
-                  )
+                SELECT count(*) FROM invoices
+                WHERE (
+                    ($1::text IS NOT NULL AND opportunity_id = $1) OR
+                    ($2::text IS NOT NULL AND lead_id = $2)
+                ) AND status != 'PAID' AND status != 'CANCELLED'
                 """,
-                now_dt, opp_id, lead_id
+                opp_id, lead_id
             )
+
+            all_collected = (unpaid_count == 0)
+            if all_collected:
+                await conn.execute(
+                    """
+                    UPDATE tasks
+                    SET status = 'COMPLETED', completed_at = $1
+                    WHERE template_id = 'TASK_COLLECT_SAUDI_FEES'
+                      AND status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
+                      AND (
+                          ($2::text IS NOT NULL AND opportunity_id = $2) OR
+                          ($3::text IS NOT NULL AND lead_id = $3)
+                      )
+                    """,
+                    now_dt, opp_id, lead_id
+                )
 
         updated_row = await conn.fetchrow(
             """
             SELECT inv.*,
-                   COALESCE(c.first_name || ' ' || c.last_name, c.company_name) as payer_customer_name,
+                   CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END as payer_customer_name,
                    c.mobile as payer_customer_mobile,
                    u.unit_number
             FROM invoices inv
@@ -4803,6 +5580,187 @@ class WorkflowEngine:
         }
 
     @staticmethod
+    async def release_unit_for_brokerage_readiness(
+        conn: asyncpg.Connection,
+        unit_id: Optional[str],
+        reason: str,
+        changed_by_user_id: Optional[str] = None,
+    ) -> bool:
+        """
+        Prepares a unit back to AVAILABLE for future brokerage/leasing when a time-bound contract expires
+        or is terminated, without ever deleting archived documents.
+        Never reverts SOLD units automatically.
+        """
+        if not unit_id:
+            return False
+        unit = await conn.fetchrow("SELECT unit_id, status FROM units WHERE unit_id = $1", unit_id)
+        if not unit:
+            return False
+        old_status = (unit["status"] or "").upper()
+        if old_status == "SOLD" or old_status == "AVAILABLE":
+            return False
+        if old_status not in ("RENTED", "RESERVED", "UNDER_CONTRACT", "HOLD", "MAINTENANCE"):
+            return False
+
+        active_ten_cnt = await conn.fetchval(
+            "SELECT count(*) FROM tenancies WHERE unit_id = $1 AND status = 'ACTIVE'",
+            unit_id,
+        ) or 0
+        active_res_cnt = await conn.fetchval(
+            "SELECT count(*) FROM reservations WHERE unit_id = $1 AND status = 'ACTIVE'",
+            unit_id,
+        ) or 0
+        if active_ten_cnt > 0 or active_res_cnt > 0:
+            return False
+
+        now_dt = datetime.now(timezone.utc)
+        await conn.execute("UPDATE units SET status = 'AVAILABLE', updated_at = $2 WHERE unit_id = $1", unit_id, now_dt)
+        hist_id = await get_next_id(conn, "unit_status_history", "ush")
+        await conn.execute(
+            """
+            INSERT INTO unit_status_history (
+                unit_status_history_id, unit_id, old_status, new_status,
+                changed_by_user_id, changed_at, reason
+            ) VALUES ($1, $2, $3, 'AVAILABLE', $4, $5, $6)
+            """,
+            hist_id, unit_id, old_status, changed_by_user_id, now_dt, reason,
+        )
+        return True
+
+    @staticmethod
+    async def process_expired_contracts(conn: asyncpg.Connection) -> Dict[str, Any]:
+        """
+        Marks expired Tenancies, non-SALE Contracts, and Management Contracts (end_date < CURRENT_DATE) as EXPIRED,
+        preserves all archived documents permanently, stamps missing expires_at on time-bound contract docs,
+        and transitions eligible units back to AVAILABLE with unit_status_history for future brokerage.
+        """
+        today_d = date.today()
+        expired_tenancies: List[str] = []
+        expired_contracts: List[str] = []
+        expired_pmcs: List[str] = []
+        released_units: List[str] = []
+
+        # 1. Expired active tenancies
+        ten_rows = await conn.fetch(
+            """
+            SELECT tenancy_id, unit_id, contract_number, end_date
+            FROM tenancies
+            WHERE status = 'ACTIVE' AND end_date IS NOT NULL AND end_date < $1
+            """,
+            today_d,
+        )
+        for t in ten_rows:
+            async with conn.transaction():
+                await conn.execute("UPDATE tenancies SET status = 'EXPIRED' WHERE tenancy_id = $1", t["tenancy_id"])
+                if t["contract_number"]:
+                    await conn.execute(
+                        """
+                        UPDATE contracts SET status = 'EXPIRED'
+                        WHERE (contract_number = $1 OR contract_id = $1)
+                          AND UPPER(COALESCE(contract_type, '')) != 'SALE'
+                          AND status IN ('ACTIVE', 'SIGNED', 'DRAFT')
+                        """,
+                        t["contract_number"],
+                    )
+                    await conn.execute(
+                        """
+                        UPDATE documents d
+                        SET expires_at = COALESCE(d.expires_at, $2)
+                        FROM contracts c
+                        WHERE d.contract_id = c.contract_id
+                          AND (c.contract_number = $1 OR c.contract_id = $1)
+                          AND d.expires_at IS NULL
+                        """,
+                        t["contract_number"], t["end_date"],
+                    )
+                released = await WorkflowEngine.release_unit_for_brokerage_readiness(
+                    conn,
+                    t["unit_id"],
+                    f"انتهاء عقد الإيجار {t['contract_number'] or t['tenancy_id']} وتهيئة الوحدة للوساطة والتأجير لاحقاً",
+                )
+                expired_tenancies.append(t["tenancy_id"])
+                if released and t["unit_id"] not in released_units:
+                    released_units.append(t["unit_id"])
+
+        # 2. Expired non-SALE contracts
+        con_rows = await conn.fetch(
+            """
+            SELECT c.contract_id, c.contract_number, c.contract_type, c.reservation_id, c.opportunity_id, c.end_date
+            FROM contracts c
+            WHERE c.status IN ('ACTIVE', 'SIGNED')
+              AND c.end_date IS NOT NULL AND c.end_date < $1
+              AND UPPER(COALESCE(c.contract_type, '')) != 'SALE'
+            """,
+            today_d,
+        )
+        for c in con_rows:
+            async with conn.transaction():
+                await conn.execute("UPDATE contracts SET status = 'EXPIRED' WHERE contract_id = $1", c["contract_id"])
+                await conn.execute(
+                    "UPDATE documents SET expires_at = COALESCE(expires_at, $2) WHERE contract_id = $1 AND expires_at IS NULL",
+                    c["contract_id"], c["end_date"],
+                )
+                unit_ids = set()
+                if c["contract_number"]:
+                    t_units = await conn.fetch(
+                        "SELECT tenancy_id, unit_id FROM tenancies WHERE (contract_number = $1 OR tenancy_id = $1) AND status = 'ACTIVE'",
+                        c["contract_number"],
+                    )
+                    for tu in t_units:
+                        await conn.execute("UPDATE tenancies SET status = 'EXPIRED' WHERE tenancy_id = $1", tu["tenancy_id"])
+                        if tu["unit_id"]:
+                            unit_ids.add(tu["unit_id"])
+                if c["reservation_id"]:
+                    r_uid = await conn.fetchval("SELECT unit_id FROM reservations WHERE reservation_id = $1", c["reservation_id"])
+                    if r_uid:
+                        unit_ids.add(r_uid)
+                if c["opportunity_id"]:
+                    o_uids = await conn.fetch("SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1", c["opportunity_id"])
+                    for ou in o_uids:
+                        unit_ids.add(ou["unit_id"])
+
+                for uid in unit_ids:
+                    released = await WorkflowEngine.release_unit_for_brokerage_readiness(
+                        conn, uid,
+                        f"انتهاء مدة العقد {c['contract_number'] or c['contract_id']} وتهيئة الوحدة للوساطة لاحقاً",
+                    )
+                    if released and uid not in released_units:
+                        released_units.append(uid)
+                expired_contracts.append(c["contract_id"])
+
+        # 3. Expired Property Management Contracts (documents remain preserved in vault)
+        pmc_rows = await conn.fetch(
+            """
+            SELECT management_contract_id, contract_number, end_date
+            FROM management_contracts
+            WHERE status = 'ACTIVE' AND end_date IS NOT NULL AND end_date < $1
+            """,
+            today_d,
+        )
+        for pmc in pmc_rows:
+            async with conn.transaction():
+                await conn.execute(
+                    "UPDATE management_contracts SET status = 'EXPIRED' WHERE management_contract_id = $1",
+                    pmc["management_contract_id"],
+                )
+                await conn.execute(
+                    """
+                    UPDATE documents
+                    SET expires_at = COALESCE(expires_at, $2)
+                    WHERE metadata->>'management_contract_id' = $1 AND expires_at IS NULL
+                    """,
+                    pmc["management_contract_id"], pmc["end_date"],
+                )
+                expired_pmcs.append(pmc["management_contract_id"])
+
+        return {
+            "expired_tenancies": expired_tenancies,
+            "expired_contracts": expired_contracts,
+            "expired_management_contracts": expired_pmcs,
+            "released_units": released_units,
+        }
+
+    @staticmethod
     async def complete_task_with_outcome(
         conn: asyncpg.Connection,
         task_id: str,
@@ -4882,6 +5840,187 @@ class WorkflowEngine:
             """,
             now_dt, outcome, task_id
         )
+
+        # 1.c Marketing Campaign Guided Sequential Workflow (TASK_MKT_*)
+        if tmpl_id and tmpl_id.startswith("TASK_MKT_"):
+            merged_in = {**(qualification_data or {}), **(viewing_data or {}), **(completion_payload or {})}
+            camp_id = task.get("campaign_id") or merged_in.get("campaign_id")
+            if not camp_id:
+                raise ValueError("Marketing workflow task requires a linked campaign_id.")
+
+            camp_row = await conn.fetchrow("SELECT * FROM campaigns WHERE campaign_id = $1", camp_id)
+            if not camp_row:
+                raise ValueError(f"Campaign '{camp_id}' not found.")
+
+            c_sets: List[str] = []
+            c_params: List[Any] = []
+            for col_name in (
+                "project_id", "building_id", "owner_customer_id", "management_contract_id",
+                "vendor_id", "rega_ad_license_number",
+            ):
+                val = merged_in.get(col_name)
+                if val is not None and str(val).strip() != "":
+                    c_params.append(str(val).strip())
+                    c_sets.append(f"{col_name} = ${len(c_params)}")
+
+            if merged_in.get("funding_source"):
+                fs = str(merged_in["funding_source"]).strip().upper()
+                if fs in ("AGENCY", "OWNER", "SHARED"):
+                    c_params.append(fs)
+                    c_sets.append(f"funding_source = ${len(c_params)}")
+                    if fs == "OWNER" and merged_in.get("owner_share_percent") is None:
+                        c_params.append(100.0)
+                        c_sets.append(f"owner_share_percent = ${len(c_params)}")
+                    elif fs == "AGENCY" and merged_in.get("owner_share_percent") is None:
+                        c_params.append(0.0)
+                        c_sets.append(f"owner_share_percent = ${len(c_params)}")
+
+            for num_col in ("owner_share_percent", "budget", "actual_spend"):
+                if merged_in.get(num_col) is not None:
+                    c_params.append(float(merged_in[num_col]))
+                    c_sets.append(f"{num_col} = ${len(c_params)}")
+
+            for int_col in ("impressions_count", "clicks_count"):
+                if merged_in.get(int_col) is not None:
+                    c_params.append(int(merged_in[int_col]))
+                    c_sets.append(f"{int_col} = ${len(c_params)}")
+
+            if c_sets:
+                c_params.append(camp_id)
+                await conn.execute(
+                    f"UPDATE campaigns SET {', '.join(c_sets)} WHERE campaign_id = ${len(c_params)}",
+                    *c_params,
+                )
+
+            from app.routers.documents import generate_workflow_document, _resolve_campaign_document_context
+            from app.schemas.documents import DocumentGenerateIn
+            from starlette.requests import Request as StarletteRequest
+
+            dummy_req = StarletteRequest({"type": "http", "client": ("127.0.0.1", 8000), "headers": []})
+            generated_docs: List[str] = []
+            generated_invoices: List[Dict[str, Any]] = []
+            paused_listings: List[str] = []
+            published_listings: List[str] = []
+
+            # Auto-enrich campaign links from hierarchy when scope is defined
+            camp_ctx = await _resolve_campaign_document_context(conn, camp_id)
+            if camp_ctx:
+                await conn.execute(
+                    """
+                    UPDATE campaigns
+                    SET owner_customer_id = COALESCE(owner_customer_id, $1),
+                        building_id = COALESCE(building_id, $2),
+                        project_id = COALESCE(project_id, $3),
+                        management_contract_id = COALESCE(management_contract_id, $4)
+                    WHERE campaign_id = $5
+                    """,
+                    camp_ctx.get("owner_customer_id"),
+                    camp_ctx.get("building_id"),
+                    camp_ctx.get("project_id"),
+                    camp_ctx.get("management_contract_id"),
+                    camp_id,
+                )
+
+            if tmpl_id == "TASK_MKT_OWNER_AD_AUTH":
+                fal_no = merged_in.get("rega_ad_license_number") or camp_ctx.get("rega_ad_license_number")
+                if fal_no:
+                    await conn.execute(
+                        "UPDATE listings SET external_listing_id = COALESCE(external_listing_id, $1) WHERE campaign_id = $2",
+                        str(fal_no).strip(), camp_id,
+                    )
+                doc_env = await generate_workflow_document(
+                    payload=DocumentGenerateIn(
+                        document_type_code="REGA_AD_AUTHORIZATION",
+                        task_id=task_id,
+                        custom_payload={"campaign_id": camp_id},
+                    ),
+                    request=dummy_req,
+                    conn=conn,
+                )
+                if doc_env and doc_env.data:
+                    generated_docs.append(doc_env.data.document_id)
+
+            elif tmpl_id == "TASK_MKT_BUDGET_APPROVAL" and outcome == "BUDGET_APPROVED":
+                for doc_code in ("ADVERTISING_MEDIA_CONTRACT", "CAMPAIGN_EXECUTION_ORDER"):
+                    doc_env = await generate_workflow_document(
+                        payload=DocumentGenerateIn(
+                            document_type_code=doc_code,
+                            task_id=task_id,
+                            custom_payload={"campaign_id": camp_id},
+                        ),
+                        request=dummy_req,
+                        conn=conn,
+                    )
+                    if doc_env and doc_env.data:
+                        generated_docs.append(doc_env.data.document_id)
+                bill_res = await WorkflowEngine.generate_campaign_billing_invoices(
+                    conn=conn, campaign_id=camp_id, user_id=user_id, notes=notes
+                )
+                generated_invoices = bill_res.get("invoices", [])
+
+            elif tmpl_id == "TASK_MKT_LAUNCH_LISTINGS":
+                await conn.execute("UPDATE campaigns SET status = 'ACTIVE' WHERE campaign_id = $1", camp_id)
+                pub_rows = await conn.fetch(
+                    """
+                    UPDATE listings
+                    SET status = 'PUBLISHED', published_at = COALESCE(published_at, NOW())
+                    WHERE campaign_id = $1 AND status = 'DRAFT'
+                    RETURNING listing_id
+                    """,
+                    camp_id,
+                )
+                published_listings = [r["listing_id"] for r in pub_rows]
+
+            elif tmpl_id == "TASK_MKT_CLOSE_SETTLE":
+                await conn.execute("UPDATE campaigns SET status = 'COMPLETED' WHERE campaign_id = $1", camp_id)
+                p_rows = await conn.fetch(
+                    """
+                    UPDATE listings
+                    SET status = 'PAUSED'
+                    WHERE campaign_id = $1 AND status = 'PUBLISHED'
+                    RETURNING listing_id
+                    """,
+                    camp_id,
+                )
+                paused_listings = [r["listing_id"] for r in p_rows]
+
+            act = await WorkflowEngine.record_activity_from_template(
+                conn=conn,
+                template_id="ACT_CAMPAIGN_STEP_COMPLETED",
+                user_id=user_id,
+                customer_id=task.get("customer_id") or camp_ctx.get("owner_customer_id"),
+                task_id=task_id,
+                campaign_id=camp_id,
+                outcome=outcome,
+                notes=notes or f"تم إنجاز مرحلة الحملة التسويقية ({tmpl_id}) بنتيجة {outcome}.",
+                completed_at=now_dt,
+            )
+
+            next_task = await WorkflowEngine.spawn_next_workflow_task(
+                conn=conn,
+                current_task={**dict(task), "campaign_id": camp_id, "customer_id": task.get("customer_id") or camp_ctx.get("owner_customer_id")},
+                outcome=outcome,
+                user_id=user_id,
+                priority=task.get("priority") or "NORMAL",
+                parent_task_id=task_id,
+            )
+
+            return {
+                "task_id": task_id,
+                "status": "COMPLETED",
+                "completed_at": now_dt.isoformat(),
+                "activity": act,
+                "business_transition": {
+                    "campaign_id": camp_id,
+                    "template_id": tmpl_id,
+                    "outcome": outcome,
+                    "generated_documents": generated_docs,
+                    "generated_invoices": generated_invoices,
+                    "published_listings": published_listings,
+                    "paused_listings": paused_listings,
+                    "next_task": next_task,
+                },
+            }
 
         # 2. Stage 2 Special Handling: TASK_LEAD_QUALIFY & Streamlined Contact & Followup (Sales, Rent, Invest)
         if lead_id and tmpl_id in ("TASK_LEAD_QUALIFY", "TASK_SALES_LEAD_CONTACT_QUALIFY", "TASK_RENT_LEAD_CONTACT_QUALIFY", "TASK_INVEST_LEAD_CONTACT_QUALIFY", "TASK_LEAD_FOLLOWUP_QUALIFY", "TASK_INVEST_FOLLOWUP_QUALIFY"):
@@ -5162,7 +6301,7 @@ class WorkflowEngine:
                         cust_name = f"{cust_row['first_name'] or ''} {cust_row['last_name'] or ''}".strip() or cust_row["company_name"]
                 if not cust_name and lead_id:
                     cust_name = await conn.fetchval("""
-                        SELECT COALESCE(c.first_name || ' ' || c.last_name, c.company_name)
+                        SELECT CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END
                         FROM leads l
                         JOIN customers c ON l.customer_id = c.customer_id
                         WHERE l.lead_id = $1
@@ -5786,8 +6925,8 @@ class WorkflowEngine:
             if norm_outcome in ("DEPOSIT_VERIFIED", "VERIFIED", "PAID"):
                 res_dep = await conn.fetchval("SELECT deposit_amount FROM reservations WHERE reservation_id = $1", res_id)
                 amt = float(v_data.get("amount_received") or v_data.get("deposit_amount") or res_dep or 25000.0)
-                method = v_data.get("payment_method") or "BANK_TRANSFER"
-                ref = v_data.get("payment_reference") or "DEP-VERIFIED"
+                method = v_data.get("payment_method") or "BANK_DEPOSIT"
+                ref = v_data.get("payment_reference") or v_data.get("payment_ref") or "DEP-VERIFIED"
                 res = await WorkflowEngine.verify_reservation_deposit(
                     conn=conn,
                     reservation_id=res_id,
@@ -5857,9 +6996,16 @@ class WorkflowEngine:
                 reservation_id=res_id,
                 contract_type=c_type,
                 contract_value=c_val,
+                start_date=v_data.get("start_date"),
+                end_date=v_data.get("end_date"),
                 user_id=user_id,
                 notes=notes,
-                parent_task_id=task_id
+                parent_task_id=task_id,
+                installments_schedule=v_data.get("installments_schedule"),
+                special_conditions=v_data.get("special_conditions") or v_data.get("contract_clauses"),
+                bank_name=v_data.get("bank_name"),
+                bank_iban=v_data.get("bank_iban"),
+                bank_beneficiary=v_data.get("bank_beneficiary"),
             )
             return {
                 "task_id": task_id,
@@ -7136,7 +8282,7 @@ class WorkflowEngine:
 
             insp_name = await conn.fetchval("SELECT full_name FROM users WHERE user_id = $1", user_id)
             cust_name = await conn.fetchval(
-                "SELECT COALESCE(first_name || ' ' || last_name, company_name) FROM customers WHERE customer_id = $1",
+                "SELECT CASE WHEN customer_type = 'COMPANY' AND COALESCE(TRIM(company_name), '') <> '' THEN company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))), ''), company_name) END FROM customers WHERE customer_id = $1",
                 task["customer_id"]
             )
             u_info = await conn.fetchrow(
@@ -7826,6 +8972,7 @@ class WorkflowEngine:
                     "UPDATE units SET status = 'SOLD', owner_customer_id = COALESCE($1, owner_customer_id), updated_at = NOW() WHERE unit_id = $2",
                     task.get("customer_id"), unit_id
                 )
+                await WorkflowEngine.auto_pause_listings_for_unit(conn, unit_id)
                 hist_id = await get_next_id(conn, "unit_status_history", "ush")
                 await conn.execute(
                     """
@@ -9219,7 +10366,7 @@ class WorkflowEngine:
         viewings = await conn.fetch(
             """
             SELECT v.*, u.unit_number, u.owner_customer_id,
-                   COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+                   CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                    owner_c.mobile AS unit_owner_mobile,
                    COALESCE(p.name_ar, p.name_en) as project_name, ag.full_name as agent_name
             FROM viewings v
@@ -9241,7 +10388,7 @@ class WorkflowEngine:
         offers = await conn.fetch(
             """
             SELECT o.*, u.unit_number, u.asking_price, u.owner_customer_id,
-                   COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+                   CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                    owner_c.mobile AS unit_owner_mobile
             FROM offers o
             LEFT JOIN units u ON o.unit_id = u.unit_id
@@ -9258,7 +10405,7 @@ class WorkflowEngine:
             reservations = await conn.fetch(
                 """
                 SELECT r.*, u.unit_number, u.owner_customer_id,
-                       COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+                       CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                        owner_c.mobile AS unit_owner_mobile
                 FROM reservations r
                 LEFT JOIN units u ON r.unit_id = u.unit_id
@@ -9271,7 +10418,7 @@ class WorkflowEngine:
             contracts = await conn.fetch(
                 """
                 SELECT c.*, u.unit_number, u.owner_customer_id,
-                       COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+                       CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                        owner_c.mobile AS unit_owner_mobile
                 FROM contracts c
                 LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
@@ -9286,7 +10433,7 @@ class WorkflowEngine:
             reservations = await conn.fetch(
                 """
                 SELECT r.*, u.unit_number, u.owner_customer_id,
-                       COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+                       CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                        owner_c.mobile AS unit_owner_mobile
                 FROM reservations r
                 LEFT JOIN units u ON r.unit_id = u.unit_id
@@ -9299,7 +10446,7 @@ class WorkflowEngine:
             contracts = await conn.fetch(
                 """
                 SELECT c.*, u.unit_number, u.owner_customer_id,
-                       COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+                       CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                        owner_c.mobile AS unit_owner_mobile
                 FROM contracts c
                 JOIN reservations r ON c.reservation_id = r.reservation_id
@@ -9323,7 +10470,7 @@ class WorkflowEngine:
             tenancies = await conn.fetch(
                 """
                 SELECT t.*, u.unit_number, u.owner_customer_id,
-                       COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+                       CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                        owner_c.mobile AS unit_owner_mobile
                 FROM tenancies t
                 JOIN units u ON t.unit_id = u.unit_id
@@ -9345,7 +10492,7 @@ class WorkflowEngine:
             tenancies = await conn.fetch(
                 """
                 SELECT t.*, u.unit_number, u.owner_customer_id,
-                       COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+                       CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                        owner_c.mobile AS unit_owner_mobile
                 FROM tenancies t
                 JOIN units u ON t.unit_id = u.unit_id
@@ -9363,7 +10510,7 @@ class WorkflowEngine:
             tenancies = await conn.fetch(
                 """
                 SELECT t.*, u.unit_number, u.owner_customer_id,
-                       COALESCE(NULLIF(TRIM(CONCAT(owner_c.first_name, ' ', owner_c.last_name)), ''), owner_c.company_name) AS unit_owner_name,
+                       CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                        owner_c.mobile AS unit_owner_mobile
                 FROM tenancies t
                 JOIN units u ON t.unit_id = u.unit_id
@@ -9491,7 +10638,7 @@ class WorkflowEngine:
         invoice_rows = await conn.fetch(
             """
             SELECT inv.*,
-                   COALESCE(c.first_name || ' ' || c.last_name, c.company_name) as payer_customer_name,
+                   CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END as payer_customer_name,
                    c.mobile as payer_customer_mobile,
                    u.unit_number
             FROM invoices inv
@@ -10397,7 +11544,7 @@ class WorkflowEngine:
             if ctx_type == "LEAD":
                 lead_row = await conn.fetchrow("""
                     SELECT l.lead_id, l.status, l.assigned_user_id,
-                           COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+                           CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                            u.full_name AS agent_name, u.branch_id
                     FROM leads l
                     LEFT JOIN customers c ON l.customer_id = c.customer_id
@@ -10419,7 +11566,7 @@ class WorkflowEngine:
             else:
                 opp_row = await conn.fetchrow("""
                     SELECT o.opportunity_id, o.stage, o.status, o.assigned_user_id,
-                           COALESCE(c.first_name || ' ' || c.last_name, c.company_name) AS customer_name,
+                           CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                            u.full_name AS agent_name, u.branch_id
                     FROM opportunities o
                     LEFT JOIN customers c ON o.customer_id = c.customer_id

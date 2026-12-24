@@ -115,6 +115,25 @@ class ConvertReservationIn(BaseModel):
     contract_value: Optional[float] = None
     start_date: Optional[date] = None
     end_date: Optional[date] = None
+    installments_schedule: Optional[List[Dict[str, Any]]] = None
+    special_conditions: Optional[str] = None
+
+
+class ContractDraftPreviewIn(BaseModel):
+    opportunity_id: Optional[str] = None
+    lead_id: Optional[str] = None
+    reservation_id: Optional[str] = None
+    unit_id: Optional[str] = None
+    customer_id: Optional[str] = None
+    contract_type: Optional[str] = "SALE"
+    contract_value: Optional[float] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    installments_schedule: Optional[List[Dict[str, Any]]] = None
+    special_conditions: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_iban: Optional[str] = None
+    bank_beneficiary: Optional[str] = None
 
 class AdvanceContractIn(BaseModel):
     action: str # APPROVE_DRAFT, RECORD_SIGNATURE, COMPLETE_HANDOVER
@@ -147,18 +166,23 @@ class InvoiceOut(BaseModel):
     invoice_id: str
     invoice_number: str
     invoice_type: str = "TAX_INVOICE"
-    payer_type: str # CUSTOMER or OWNER
-    payer_customer_id: str
+    direction: str = "AR" # AR (Receivable) or AP (Payable to Vendor)
+    payer_type: str # CUSTOMER, OWNER, or AGENCY
+    payer_customer_id: Optional[str] = None
     payer_customer_name: Optional[str] = None
     payer_customer_mobile: Optional[str] = None
     payer_name: Optional[str] = None
     payer_mobile: Optional[str] = None
+    vendor_id: Optional[str] = None
+    vendor_name: Optional[str] = None
+    campaign_id: Optional[str] = None
+    campaign_name: Optional[str] = None
     opportunity_id: Optional[str] = None
     lead_id: Optional[str] = None
     contract_id: Optional[str] = None
     unit_id: Optional[str] = None
     unit_number: Optional[str] = None
-    transaction_type: str # SALE or RENT
+    transaction_type: str # SALE, RENT, or MARKETING
     subtotal: float
     vat_rate: float = 15.0
     vat_amount: float = 0.0

@@ -93,8 +93,12 @@ class RentCollectionPaymentIn(BaseModel):
 
 class MaintenanceTicketOut(BaseModel):
     ticket_id: str
-    unit_id: str
+    unit_id: Optional[str] = None
     unit_number: Optional[str] = None
+    building_id: Optional[str] = None
+    building_name: Optional[str] = None
+    project_id: Optional[str] = None
+    project_name: Optional[str] = None
     reported_by_customer_id: Optional[str] = None
     reported_by_name: Optional[str] = None
     assigned_user_id: Optional[str] = None
@@ -109,7 +113,9 @@ class MaintenanceTicketOut(BaseModel):
     work_orders_count: Optional[int] = 0
 
 class MaintenanceTicketCreateIn(BaseModel):
-    unit_id: str
+    unit_id: Optional[str] = None
+    building_id: Optional[str] = None
+    project_id: Optional[str] = None
     reported_by_customer_id: Optional[str] = None
     assigned_user_id: Optional[str] = None
     priority: Optional[str] = "NORMAL"
@@ -199,8 +205,15 @@ class ManagementContractOut(BaseModel):
     end_date: Optional[date] = None
     fee_type: str
     fee_rate: Optional[float] = None
+    billing_cycle: Optional[str] = "ANNUAL"
+    management_scope: Optional[str] = "UNITS"
+    auto_include_future_units: Optional[bool] = True
+    notes: Optional[str] = None
     status: str
+    managed_projects_count: Optional[int] = 0
+    managed_buildings_count: Optional[int] = 0
     managed_units_count: Optional[int] = 0
+    scope_summary: Optional[str] = None
 
 class ManagementContractCreateIn(BaseModel):
     customer_id: str
@@ -209,6 +222,12 @@ class ManagementContractCreateIn(BaseModel):
     end_date: Optional[date] = None
     fee_type: Optional[str] = "PERCENT"
     fee_rate: Optional[float] = 5.0
+    billing_cycle: Optional[str] = "ANNUAL"
+    management_scope: Optional[str] = None
+    auto_include_future_units: Optional[bool] = True
+    notes: Optional[str] = None
+    project_ids: Optional[List[str]] = []
+    building_ids: Optional[List[str]] = []
     unit_ids: Optional[List[str]] = []
     status: Optional[str] = "ACTIVE"
 
@@ -217,6 +236,9 @@ class ManagementContractUpdateIn(BaseModel):
     end_date: Optional[date] = None
     fee_type: Optional[str] = None
     fee_rate: Optional[float] = None
+    billing_cycle: Optional[str] = None
+    auto_include_future_units: Optional[bool] = None
+    notes: Optional[str] = None
     status: Optional[str] = None
 
 class OwnerYieldDistributionOut(BaseModel):
@@ -231,9 +253,14 @@ class OwnerYieldDistributionOut(BaseModel):
     gross_rent_collected: float
     management_fee_rate: float
     management_fee_amount: float
+    management_fee_vat_amount: float = 0.0
+    management_fee_total_with_vat: float = 0.0
     maintenance_expenses_deducted: float
     other_deductions: float
+    carried_forward_deficit: float = 0.0
+    closing_deficit_balance: float = 0.0
     net_yield_amount: float
+    fee_invoice_id: Optional[str] = None
     status: str
     payment_reference: Optional[str] = None
     bank_name: Optional[str] = None
@@ -251,17 +278,24 @@ class OwnerYieldCalculationPreviewOut(BaseModel):
     period_end: date
     fee_type: str
     management_fee_rate: float
+    prorate_ratio: float = 1.0
     managed_units_count: int
     gross_rent_collected: float
     rent_collections_count: int
     management_fee_amount: float
+    management_fee_vat_amount: float = 0.0
+    management_fee_total_with_vat: float = 0.0
     maintenance_expenses_deducted: float
     work_orders_count: int
     other_deductions: float
+    carried_forward_deficit: float = 0.0
+    closing_deficit_balance: float = 0.0
     net_yield_amount: float
     bank_name: Optional[str] = None
     bank_iban: Optional[str] = None
     units_breakdown: List[dict] = []
+    settled_rent_collection_ids: List[str] = []
+    settled_work_order_ids: List[str] = []
 
 class OwnerYieldDistributionCalculateIn(BaseModel):
     management_contract_id: str

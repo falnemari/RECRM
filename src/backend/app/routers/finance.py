@@ -1,6 +1,6 @@
 import uuid
 import json
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from typing import Optional, List, Dict, Any
 from uuid import UUID
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Header
@@ -9,7 +9,7 @@ import asyncpg
 from app.database import get_db, get_next_id
 from app.schemas.common import CollectionEnvelope, CollectionMeta, ResponseEnvelope, BaseMeta
 from app.schemas.contracts import (
-    ContractOut, ContractCreate, ContractUpdateIn, ContractDetailOut, ConvertReservationIn, AdvanceContractIn,
+    ContractOut, ContractCreate, ContractUpdateIn, ContractDetailOut, ConvertReservationIn, ContractDraftPreviewIn, AdvanceContractIn,
     PaymentOut, PaymentCreate, RecordPaymentIn,
     CommissionOut, CommissionCreate,
     FinanceSummary,
@@ -19,6 +19,7 @@ from app.services.workflow_engine import WorkflowEngine
 from app.services.audit_service import AuditService
 from app.services.calculation_service import CalculationService
 from app.services.document_templates import render_invoice_document, render_commission_settlement, render_payment_receipt_document, get_base_html_wrapper
+from app.integrations.saudi import _encode_zatca_tlv, ZatcaFatooraAdapter
 
 router = APIRouter(tags=["Contracts, Payments & Commissions"])
 
@@ -111,20 +112,20 @@ CONTRACT_SELECT_QUERY = """
         r.reservation_number,
         COALESCE(r.customer_id, ten.tenant_customer_id, opp_r.customer_id, dir_l.customer_id) AS customer_id,
         COALESCE(
-            NULLIF(TRIM(cust.first_name || ' ' || cust.last_name), ''), cust.company_name,
-            NULLIF(TRIM(ten_cust.first_name || ' ' || ten_cust.last_name), ''), ten_cust.company_name,
-            NULLIF(TRIM(opp_cust.first_name || ' ' || opp_cust.last_name), ''), opp_cust.company_name,
-            NULLIF(TRIM(dir_l_cust.first_name || ' ' || dir_l_cust.last_name), ''), dir_l_cust.company_name
+            CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END,
+            CASE WHEN ten_cust.customer_type = 'COMPANY' AND COALESCE(TRIM(ten_cust.company_name), '') <> '' THEN ten_cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(ten_cust.first_name, ''), ' ', COALESCE(ten_cust.last_name, ''))), ''), ten_cust.company_name) END,
+            CASE WHEN opp_cust.customer_type = 'COMPANY' AND COALESCE(TRIM(opp_cust.company_name), '') <> '' THEN opp_cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(opp_cust.first_name, ''), ' ', COALESCE(opp_cust.last_name, ''))), ''), opp_cust.company_name) END,
+            CASE WHEN dir_l_cust.customer_type = 'COMPANY' AND COALESCE(TRIM(dir_l_cust.company_name), '') <> '' THEN dir_l_cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(dir_l_cust.first_name, ''), ' ', COALESCE(dir_l_cust.last_name, ''))), ''), dir_l_cust.company_name) END
         ) AS customer_name,
         COALESCE(cust.mobile, ten_cust.mobile, opp_cust.mobile, dir_l_cust.mobile) AS customer_mobile,
         COALESCE(r.unit_id, ten.unit_id, opp_u.unit_id, dir_l_u.unit_id) AS unit_id,
         COALESCE(u.unit_number, ten_u.unit_number, opp_u.unit_number, dir_l_u.unit_number) AS unit_number,
         COALESCE(u.owner_customer_id, ten_u.owner_customer_id, opp_u.owner_customer_id, dir_l_u.owner_customer_id) AS owner_customer_id,
         COALESCE(
-            NULLIF(TRIM(CONCAT(owner_cust.first_name, ' ', owner_cust.last_name)), ''), owner_cust.company_name,
-            NULLIF(TRIM(CONCAT(ten_owner.first_name, ' ', ten_owner.last_name)), ''), ten_owner.company_name,
-            NULLIF(TRIM(CONCAT(opp_owner.first_name, ' ', opp_owner.last_name)), ''), opp_owner.company_name,
-            NULLIF(TRIM(CONCAT(dir_l_owner.first_name, ' ', dir_l_owner.last_name)), ''), dir_l_owner.company_name
+            CASE WHEN owner_cust.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_cust.company_name), '') <> '' THEN owner_cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_cust.first_name, ''), ' ', COALESCE(owner_cust.last_name, ''))), ''), owner_cust.company_name) END,
+            CASE WHEN ten_owner.customer_type = 'COMPANY' AND COALESCE(TRIM(ten_owner.company_name), '') <> '' THEN ten_owner.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(ten_owner.first_name, ''), ' ', COALESCE(ten_owner.last_name, ''))), ''), ten_owner.company_name) END,
+            CASE WHEN opp_owner.customer_type = 'COMPANY' AND COALESCE(TRIM(opp_owner.company_name), '') <> '' THEN opp_owner.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(opp_owner.first_name, ''), ' ', COALESCE(opp_owner.last_name, ''))), ''), opp_owner.company_name) END,
+            CASE WHEN dir_l_owner.customer_type = 'COMPANY' AND COALESCE(TRIM(dir_l_owner.company_name), '') <> '' THEN dir_l_owner.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(dir_l_owner.first_name, ''), ' ', COALESCE(dir_l_owner.last_name, ''))), ''), dir_l_owner.company_name) END
         ) AS unit_owner_name,
         COALESCE(owner_cust.mobile, ten_owner.mobile, opp_owner.mobile, dir_l_owner.mobile) AS unit_owner_mobile,
         c.contract_number,
@@ -293,6 +294,254 @@ async def list_contracts(
         meta=CollectionMeta(page=page, page_size=page_size, total=total)
     )
 
+@router.get("/contracts/draft-context", response_model=ResponseEnvelope[dict])
+async def get_contract_draft_context(
+    opportunity_id: Optional[str] = Query(None),
+    lead_id: Optional[str] = Query(None),
+    reservation_id: Optional[str] = Query(None),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    """Returns pre-populated contract drafting parameters, party info, and installments schedule for TASK_CONTRACT_DRAFT."""
+    res_row = None
+    if reservation_id:
+        res_row = await conn.fetchrow("SELECT * FROM reservations WHERE reservation_id = $1", reservation_id)
+    if not res_row and opportunity_id:
+        res_row = await conn.fetchrow(
+            "SELECT * FROM reservations WHERE opportunity_id = $1 ORDER BY reserved_at DESC LIMIT 1",
+            opportunity_id,
+        )
+    if not res_row and lead_id:
+        opp_from_lead = await conn.fetchval(
+            "SELECT opportunity_id FROM opportunities WHERE lead_id = $1 ORDER BY created_at DESC LIMIT 1",
+            lead_id,
+        )
+        if opp_from_lead:
+            opportunity_id = opp_from_lead
+            res_row = await conn.fetchrow(
+                "SELECT * FROM reservations WHERE opportunity_id = $1 ORDER BY reserved_at DESC LIMIT 1",
+                opportunity_id,
+            )
+
+    eff_opp_id = opportunity_id or (res_row["opportunity_id"] if res_row else None)
+    eff_lead_id = lead_id
+    if not eff_lead_id and eff_opp_id:
+        eff_lead_id = await conn.fetchval("SELECT lead_id FROM opportunities WHERE opportunity_id = $1", eff_opp_id)
+
+    inq_type = "BUY"
+    if eff_lead_id:
+        inq_val = await conn.fetchval("SELECT inquiry_type FROM leads WHERE lead_id = $1", eff_lead_id)
+        if inq_val:
+            inq_type = str(inq_val).upper()
+
+    c_type = "LEASE" if inq_type == "RENT" else "SALE"
+    unit_id = res_row["unit_id"] if res_row else None
+    customer_id = res_row["customer_id"] if res_row else None
+    deposit_amt = float(res_row["deposit_amount"] or 0.0) if res_row else 0.0
+    dep_method = (res_row["payment_method"] or "BANK_DEPOSIT") if res_row else "BANK_DEPOSIT"
+
+    offer_row = None
+    if eff_opp_id:
+        offer_row = await conn.fetchrow(
+            "SELECT * FROM offers WHERE opportunity_id = $1 ORDER BY (status = 'ACCEPTED') DESC, submitted_at DESC LIMIT 1",
+            eff_opp_id,
+        )
+
+    unit_row = None
+    if unit_id:
+        unit_row = await conn.fetchrow(
+            """
+            SELECT u.unit_id, u.unit_number, u.asking_price, u.rent_price,
+                   b.name AS building_name, COALESCE(p.name_ar, p.name_en) AS project_name,
+                   CASE WHEN own.customer_type = 'COMPANY' AND COALESCE(TRIM(own.company_name), '') <> '' THEN own.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(own.first_name, ''), ' ', COALESCE(own.last_name, ''))), ''), own.company_name) END AS owner_name
+            FROM units u
+            LEFT JOIN buildings b ON u.building_id = b.building_id
+            LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
+            LEFT JOIN customers own ON u.owner_customer_id = own.customer_id
+            WHERE u.unit_id = $1
+            """,
+            unit_id,
+        )
+
+    cust_name = None
+    if customer_id:
+        c_row = await conn.fetchrow(
+            "SELECT CASE WHEN customer_type = 'COMPANY' AND COALESCE(TRIM(company_name), '') <> '' THEN company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))), ''), company_name) END AS full_name FROM customers WHERE customer_id = $1",
+            customer_id,
+        )
+        if c_row:
+            cust_name = c_row["full_name"]
+
+    contract_val = 0.0
+    if offer_row and offer_row["offer_amount"]:
+        contract_val = float(offer_row["offer_amount"])
+    elif eff_opp_id:
+        exp_val = await conn.fetchval("SELECT expected_value FROM opportunities WHERE opportunity_id = $1", eff_opp_id)
+        if exp_val:
+            contract_val = float(exp_val)
+    if contract_val <= 0 and unit_row:
+        contract_val = float((unit_row["rent_price"] if c_type == "LEASE" else unit_row["asking_price"]) or unit_row["asking_price"] or 0.0)
+
+    sched = await WorkflowEngine._resolve_deal_installments_schedule(
+        conn=conn,
+        opportunity_id=eff_opp_id,
+        lead_id=eff_lead_id,
+    )
+    if not sched and contract_val > 0:
+        if deposit_amt > 0 and deposit_amt < contract_val:
+            sched = [
+                {
+                    "seq": 1,
+                    "name": "العربون المبدئي (تثبيت الحجز)",
+                    "type": "DEPOSIT",
+                    "method": dep_method,
+                    "timing_type": "IMMEDIATE",
+                    "timing_desc": "مسدد ومثبت بموجب سند الحجز",
+                    "amount": round(deposit_amt, 2),
+                },
+                {
+                    "seq": 2,
+                    "name": "باقي ثمن العقار لدى مجلس الإفراغ العقاري" if c_type == "SALE" else "الدفعة التعاقدية المتبقية",
+                    "type": "CONVEYANCE_CHECK",
+                    "method": "CASHIER_CHECK",
+                    "timing_type": "AT_CONVEYANCE",
+                    "days_after": 0,
+                    "timing_desc": "لدى مجلس الإفراغ العقاري (يوم الإفراغ)",
+                    "amount": round(contract_val - deposit_amt, 2),
+                },
+            ]
+        else:
+            sched = [
+                {
+                    "seq": 1,
+                    "name": "إجمالي قيمة العقد لدى الإفراغ والتوثيق",
+                    "type": "CONVEYANCE_CHECK",
+                    "method": "CASHIER_CHECK",
+                    "timing_type": "AT_CONVEYANCE",
+                    "days_after": 0,
+                    "timing_desc": "لدى مجلس الإفراغ العقاري",
+                    "amount": round(contract_val, 2),
+                }
+            ]
+
+    default_conditions = ""
+    if offer_row and offer_row.get("concessions_details"):
+        default_conditions = str(offer_row["concessions_details"])
+
+    return ResponseEnvelope(
+        data={
+            "reservation_id": res_row["reservation_id"] if res_row else None,
+            "reservation_number": res_row["reservation_number"] if res_row else None,
+            "opportunity_id": eff_opp_id,
+            "lead_id": eff_lead_id,
+            "unit_id": unit_id,
+            "unit_number": unit_row["unit_number"] if unit_row else None,
+            "property_name": (
+                f"{unit_row['project_name'] or unit_row['building_name'] or 'العقار'} - وحدة {unit_row['unit_number']}"
+                if unit_row else None
+            ),
+            "owner_name": unit_row["owner_name"] if unit_row else None,
+            "customer_id": customer_id,
+            "customer_name": cust_name,
+            "contract_type": c_type,
+            "contract_value": contract_val,
+            "deposit_amount": deposit_amt,
+            "deposit_payment_method": dep_method,
+            "start_date": date.today().isoformat(),
+            "end_date": (date.today() + timedelta(days=365 if c_type == "LEASE" else 30)).isoformat(),
+            "installments_schedule": sched or [],
+            "special_conditions": default_conditions,
+        },
+        meta=BaseMeta(),
+    )
+
+
+@router.post("/contracts/draft-preview-html", response_class=HTMLResponse)
+async def preview_contract_draft_html(
+    payload: ContractDraftPreviewIn,
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    """
+    Renders a live, non-mutating HTML preview of the official contract draft (Sale or Lease)
+    with full DB party/unit hydration and the drafter's live clauses & installment schedule
+    so the executor can review and verify the contract before submitting for legal approval.
+    """
+    from app.routers.documents import hydrate_document_metadata
+    from app.services.document_templates import render_document_html
+
+    res_row = None
+    if payload.reservation_id:
+        res_row = await conn.fetchrow("SELECT * FROM reservations WHERE reservation_id = $1", payload.reservation_id)
+    elif payload.opportunity_id:
+        res_row = await conn.fetchrow(
+            "SELECT * FROM reservations WHERE opportunity_id = $1 ORDER BY reserved_at DESC LIMIT 1",
+            payload.opportunity_id,
+        )
+
+    eff_opp_id = payload.opportunity_id or (res_row["opportunity_id"] if res_row else None)
+    eff_lead_id = payload.lead_id
+    if not eff_lead_id and eff_opp_id:
+        eff_lead_id = await conn.fetchval("SELECT lead_id FROM opportunities WHERE opportunity_id = $1", eff_opp_id)
+    eff_unit_id = payload.unit_id or (res_row["unit_id"] if res_row else None)
+    eff_cust_id = payload.customer_id or (res_row["customer_id"] if res_row else None)
+
+    c_type = (payload.contract_type or "SALE").upper()
+    doc_type_code = "LEASE" if c_type == "LEASE" else "SALE_CONTRACT"
+    doc_type_name = (
+        "مسودة عقد إيجار موحد — للمراجعة قبل الاعتماد القانوني"
+        if c_type == "LEASE"
+        else "مسودة عقد بيع وتمليك عقاري رسمي — للمراجعة قبل الاعتماد القانوني"
+    )
+    c_count = await conn.fetchval("SELECT count(*) + 1 FROM contracts")
+    preview_c_num = f"DRAFT-CON-{int(c_count or 1):06d}"
+
+    synthetic_doc: Dict[str, Any] = {
+        "document_id": preview_c_num,
+        "document_type_code": doc_type_code,
+        "document_type_name": doc_type_name,
+        "customer_id": eff_cust_id,
+        "unit_id": eff_unit_id,
+        "lead_id": eff_lead_id,
+        "opportunity_id": eff_opp_id,
+        "contract_number": preview_c_num,
+        "issued_at": payload.start_date or date.today().isoformat(),
+        "status": "DRAFT",
+        "notes": payload.special_conditions,
+        "metadata": {},
+    }
+    hydrated_meta = await hydrate_document_metadata(conn, synthetic_doc)
+    hydrated_meta["contract_number"] = preview_c_num
+    hydrated_meta["contract_status"] = "DRAFT"
+    hydrated_meta["is_draft_preview"] = True
+    hydrated_meta["inquiry_type"] = "RENT" if c_type == "LEASE" else "BUY"
+    if payload.contract_value is not None and payload.contract_value > 0:
+        hydrated_meta["contract_amount"] = float(payload.contract_value)
+        hydrated_meta["offer_amount"] = float(payload.contract_value)
+    if payload.start_date:
+        hydrated_meta["start_date"] = payload.start_date
+    if payload.end_date:
+        hydrated_meta["end_date"] = payload.end_date
+    if payload.installments_schedule:
+        hydrated_meta["installments_schedule"] = payload.installments_schedule
+    if payload.special_conditions is not None:
+        hydrated_meta["special_conditions"] = payload.special_conditions
+    if payload.bank_name:
+        hydrated_meta["bank_name"] = payload.bank_name
+    if payload.bank_iban:
+        hydrated_meta["bank_iban"] = payload.bank_iban
+    if payload.bank_beneficiary:
+        hydrated_meta["bank_beneficiary"] = payload.bank_beneficiary
+
+    synthetic_doc["metadata"] = hydrated_meta
+    html_out = render_document_html(synthetic_doc)
+    draft_banner = """
+    <div style="background:#fffbeb; border:2px dashed #f59e0b; color:#92400e; padding:10px 16px; margin:12px auto; max-width:900px; border-radius:8px; font-family:'Cairo','Tajawal',sans-serif; font-weight:700; text-align:center; direction:rtl;">
+        📝 معاينة مسودة العقد الرسمي قبل الإرسال للمراجعة القانونية والاعتماد الداخلي — (نسخة مسودة غير نهائية قابلة للتعديل قبل الاعتماد)
+    </div>
+    """
+    html_out = html_out.replace("<body>", f"<body>{draft_banner}", 1)
+    return HTMLResponse(content=html_out)
+
+
 @router.get("/contracts/{contract_id}", response_model=ResponseEnvelope[ContractDetailOut])
 async def get_contract_detail(
     contract_id: str,
@@ -313,10 +562,10 @@ async def get_contract_detail(
             CAST(amount_due AS FLOAT) AS amount_due,
             CAST(amount_paid AS FLOAT) AS amount_paid,
             CAST(amount_due - amount_paid AS FLOAT) AS remaining_balance,
-            paid_at, method, status
+            paid_at, method, status, notes
         FROM payments
         WHERE contract_id = $1
-        ORDER BY due_date ASC
+        ORDER BY due_date ASC, payment_id ASC
         """,
         contract_id
     )
@@ -428,10 +677,50 @@ async def update_contract(
         params.append(contract_id)
         async with conn.transaction():
             await conn.execute(f"UPDATE contracts SET {', '.join(sets)} WHERE contract_id = ${len(params)}", *params)
+            if data.get("status") in ("EXPIRED", "TERMINATED", "CANCELLED") and (existing.get("contract_type") or "").upper() != "SALE":
+                if existing.get("contract_number"):
+                    await conn.execute(
+                        "UPDATE tenancies SET status = $1 WHERE (contract_number = $2 OR tenancy_id = $2) AND status = 'ACTIVE'",
+                        data["status"], existing["contract_number"],
+                    )
+                unit_ids = set()
+                if existing.get("contract_number"):
+                    t_units = await conn.fetch(
+                        "SELECT unit_id FROM tenancies WHERE contract_number = $1 OR tenancy_id = $1",
+                        existing["contract_number"],
+                    )
+                    for tu in t_units:
+                        if tu["unit_id"]:
+                            unit_ids.add(tu["unit_id"])
+                if existing.get("reservation_id"):
+                    r_uid = await conn.fetchval("SELECT unit_id FROM reservations WHERE reservation_id = $1", existing["reservation_id"])
+                    if r_uid:
+                        unit_ids.add(r_uid)
+                if existing.get("opportunity_id"):
+                    o_uids = await conn.fetch("SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1", existing["opportunity_id"])
+                    for ou in o_uids:
+                        unit_ids.add(ou["unit_id"])
+                for uid in unit_ids:
+                    await WorkflowEngine.release_unit_for_brokerage_readiness(
+                        conn, uid,
+                        f"انتهاء/إنهاء العقد {existing.get('contract_number') or contract_id} ({data['status']}) مع حفظ الوثائق وتهيئة الوحدة للوساطة",
+                        changed_by_user_id=x_user_id,
+                    )
             await AuditService.record(conn, "CONTRACT", contract_id, "UPDATE", user_id=x_user_id, old_val=dict(existing), new_val=data)
 
     row = await conn.fetchrow(f"{CONTRACT_SELECT_QUERY} WHERE c.contract_id = $1", contract_id)
     return ResponseEnvelope(data=ContractOut(**dict(row)), meta=BaseMeta())
+
+
+@router.post("/contracts/process-expirations", response_model=ResponseEnvelope[Dict[str, Any]])
+async def trigger_contract_expirations(
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    """Runs contract expiration check: marks expired non-SALE contracts & tenancies EXPIRED, preserves documents, and returns units to AVAILABLE."""
+    await verify_finance_access(conn, x_user_id)
+    result = await WorkflowEngine.process_expired_contracts(conn)
+    return ResponseEnvelope(data=result, meta=BaseMeta())
 
 
 @router.get("/contracts/{contract_id}/payments", response_model=CollectionEnvelope[PaymentOut])
@@ -610,7 +899,9 @@ async def initiate_contract(
                 contract_value=payload.contract_value,
                 start_date=payload.start_date,
                 end_date=payload.end_date,
-                user_id=x_user_id
+                user_id=x_user_id,
+                installments_schedule=payload.installments_schedule,
+                special_conditions=payload.special_conditions,
             )
             contract_id = res["contract_id"]
             row = await conn.fetchrow(f"{CONTRACT_SELECT_QUERY} WHERE c.contract_id = $1", contract_id)
@@ -651,7 +942,7 @@ async def convert_reservation_to_contract(
         # 1. Fetch reservation
         res = await conn.fetchrow(
             """
-            SELECT reservation_id, opportunity_id, unit_id, customer_id, deposit_amount, status
+            SELECT reservation_id, opportunity_id, unit_id, customer_id, deposit_amount, payment_method, status
             FROM reservations
             WHERE reservation_id = $1
             """,
@@ -696,6 +987,13 @@ async def convert_reservation_to_contract(
         contract_number = payload.contract_number or f"CON-{next_num:06d}"
 
         res_lead_id = await conn.fetchval("SELECT lead_id FROM opportunities WHERE opportunity_id = $1", res["opportunity_id"]) if res["opportunity_id"] else None
+        sched_data = await WorkflowEngine._resolve_deal_installments_schedule(
+            conn=conn,
+            opportunity_id=res["opportunity_id"],
+            lead_id=res_lead_id,
+            explicit_schedule=payload.installments_schedule,
+        )
+        sched_json = json.dumps(sched_data, ensure_ascii=False) if sched_data else None
 
         # 4. Insert contract
         contract_id = await conn.fetchval(
@@ -703,14 +1001,14 @@ async def convert_reservation_to_contract(
             INSERT INTO contracts (
                 reservation_id, contract_number, contract_type,
                 start_date, end_date, contract_value, signed_at, status,
-                lead_id, opportunity_id
+                lead_id, opportunity_id, installments_schedule
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, now(), 'SIGNED', $7, $8
+                $1, $2, $3, $4, $5, $6, now(), 'SIGNED', $7, $8, $9::jsonb
             ) RETURNING contract_id
             """,
             reservation_id, contract_number, payload.contract_type.upper(),
             payload.start_date or date.today(), payload.end_date, contract_val,
-            res_lead_id, res["opportunity_id"]
+            res_lead_id, res["opportunity_id"], sched_json
         )
 
         # 5. Mark reservation as CONVERTED
@@ -729,32 +1027,66 @@ async def convert_reservation_to_contract(
             hist_id, res["unit_id"], x_user_id, f"تم تحويل الحجز إلى عقد بيع نافذ {contract_number}"
         )
 
-        # 7. Create default payment schedule (Installment 1 = deposit if any, Installment 2 = remaining)
+        # 7. Create payment schedule (multi-installment if defined, otherwise deposit + remaining)
         deposit = float(res["deposit_amount"] or 0)
+        res_dep_method = res.get("payment_method") or "BANK_DEPOSIT"
         pay_idx = await conn.fetchval("SELECT count(*) + 1 FROM payments")
-        if deposit > 0:
+        if sched_data and isinstance(sched_data, list) and len(sched_data) > 0:
+            for inst in sched_data:
+                inst_amt = float(inst.get("amount") or 0)
+                if inst_amt <= 0:
+                    continue
+                inst_type = (inst.get("type") or "").upper()
+                inst_method = inst.get("method") or (res_dep_method if inst_type == "DEPOSIT" else "CASHIER_CHECK")
+                inst_name = inst.get("name") or ("العربون المبدئي (تثبيت الحجز)" if inst_type == "DEPOSIT" else "دفعة مجدولة")
+                if inst_type == "DEPOSIT":
+                    await conn.execute(
+                        """
+                        INSERT INTO payments (contract_id, payment_reference, due_date, amount_due, amount_paid, paid_at, method, status, notes)
+                        VALUES ($1, $2, CURRENT_DATE, $3, $3, now(), $4, 'PAID', $5)
+                        """,
+                        contract_id, f"PAY-{pay_idx:06d}", inst_amt, inst_method, inst_name
+                    )
+                else:
+                    days_after = int(inst.get("days_after") or 0)
+                    timing_type = (inst.get("timing_type") or "").upper()
+                    if timing_type == "DATE" and inst.get("due_date"):
+                        due_dt = WorkflowEngine._coerce_date_value(inst.get("due_date"), default_val=date.today())
+                    elif timing_type == "DAYS_AFTER" and days_after > 0:
+                        due_dt = date.today() + timedelta(days=days_after)
+                    else:
+                        due_dt = date.today()
+                    await conn.execute(
+                        """
+                        INSERT INTO payments (contract_id, payment_reference, due_date, amount_due, amount_paid, method, status, notes)
+                        VALUES ($1, $2, $3, $4, $5, 0, $6, 'DUE', $7)
+                        """,
+                        contract_id, f"PAY-{pay_idx:06d}", due_dt, inst_amt, inst_method, inst_name
+                    )
+                pay_idx += 1
+        elif deposit > 0:
             await conn.execute(
                 """
-                INSERT INTO payments (contract_id, payment_reference, due_date, amount_due, amount_paid, paid_at, method, status)
-                VALUES ($1, $2, CURRENT_DATE, $3, $3, now(), 'BANK_TRANSFER', 'PAID')
+                INSERT INTO payments (contract_id, payment_reference, due_date, amount_due, amount_paid, paid_at, method, status, notes)
+                VALUES ($1, $2, CURRENT_DATE, $3, $3, now(), $4, 'PAID', 'العربون المبدئي (تثبيت الحجز)')
                 """,
-                contract_id, f"PAY-{pay_idx:06d}", deposit
+                contract_id, f"PAY-{pay_idx:06d}", deposit, res_dep_method
             )
             pay_idx += 1
             remaining = max(0.0, contract_val - deposit)
             if remaining > 0:
                 await conn.execute(
                     """
-                    INSERT INTO payments (contract_id, payment_reference, due_date, amount_due, amount_paid, status)
-                    VALUES ($1, $2, CURRENT_DATE + 30, $3, 0, 'DUE')
+                    INSERT INTO payments (contract_id, payment_reference, due_date, amount_due, amount_paid, status, notes)
+                    VALUES ($1, $2, CURRENT_DATE + 30, $3, 0, 'DUE', 'باقي قيمة العقد')
                     """,
                     contract_id, f"PAY-{pay_idx:06d}", remaining
                 )
         else:
             await conn.execute(
                 """
-                INSERT INTO payments (contract_id, payment_reference, due_date, amount_due, amount_paid, status)
-                VALUES ($1, $2, CURRENT_DATE + 14, $3, 0, 'DUE')
+                INSERT INTO payments (contract_id, payment_reference, due_date, amount_due, amount_paid, status, notes)
+                VALUES ($1, $2, CURRENT_DATE + 14, $3, 0, 'DUE', 'إجمالي قيمة العقد')
                 """,
                 contract_id, f"PAY-{pay_idx:06d}", contract_val
             )
@@ -881,7 +1213,7 @@ async def list_payments(
                 p.paid_at, p.method, p.status, p.notes,
                 c.contract_number,
                 c.status AS contract_status,
-                COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+                CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
                 u.unit_number,
                 c.lead_id,
                 c.opportunity_id
@@ -907,7 +1239,7 @@ async def list_payments(
                 CAST(NULL AS text) AS notes,
                 ten.contract_number,
                 ten.status AS contract_status,
-                COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+                CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
                 u.unit_number,
                 COALESCE(con.lead_id, ten.lead_id) AS lead_id,
                 COALESCE(con.opportunity_id, ten.opportunity_id) AS opportunity_id
@@ -983,7 +1315,7 @@ async def record_payment(payment_id: str, payload: RecordPaymentIn, conn: asyncp
                 rc.status,
                 ten.contract_number,
                 ten.status AS contract_status,
-                COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+                CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
                 u.unit_number
             FROM rent_collections rc
             JOIN tenancies ten ON rc.tenancy_id = ten.tenancy_id
@@ -1026,7 +1358,7 @@ async def record_payment(payment_id: str, payload: RecordPaymentIn, conn: asyncp
             p.paid_at, p.method, p.status,
             c.contract_number,
             c.status AS contract_status,
-            COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+            CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
             u.unit_number
         FROM payments p
         LEFT JOIN contracts c ON p.contract_id = c.contract_id
@@ -1060,7 +1392,7 @@ async def get_payment_html(
             p.status,
             p.method,
             c.contract_number,
-            COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+            CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
             u.unit_number,
             COALESCE(cust.bank_name, 'مصرف الراجحي') AS bank_name,
             COALESCE(cust.bank_iban, 'SA0380000000608010167890') AS bank_iban,
@@ -1092,7 +1424,7 @@ async def get_payment_html(
                 rc.status,
                 'EJAR_ONLINE' AS method,
                 ten.contract_number,
-                COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+                CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
                 u.unit_number,
                 COALESCE(ten.bank_name, cust.bank_name, 'مصرف الراجحي') AS bank_name,
                 COALESCE(ten.bank_iban, cust.bank_iban, 'SA0380000000608010167890') AS bank_iban,
@@ -1227,7 +1559,11 @@ async def list_commissions(
             c.calculation_notes,
             con.contract_number,
             con.status AS contract_status,
-            COALESCE(NULLIF(TRIM(cust.first_name || ' ' || cust.last_name), ''), cust.company_name, NULLIF(TRIM(opp_cust.first_name || ' ' || opp_cust.last_name), ''), opp_cust.company_name, NULLIF(TRIM(dir_l_cust.first_name || ' ' || dir_l_cust.last_name), ''), dir_l_cust.company_name) AS customer_name,
+            COALESCE(
+                CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END,
+                CASE WHEN opp_cust.customer_type = 'COMPANY' AND COALESCE(TRIM(opp_cust.company_name), '') <> '' THEN opp_cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(opp_cust.first_name, ''), ' ', COALESCE(opp_cust.last_name, ''))), ''), opp_cust.company_name) END,
+                CASE WHEN dir_l_cust.customer_type = 'COMPANY' AND COALESCE(TRIM(dir_l_cust.company_name), '') <> '' THEN dir_l_cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(dir_l_cust.first_name, ''), ' ', COALESCE(dir_l_cust.last_name, ''))), ''), dir_l_cust.company_name) END
+            ) AS customer_name,
             COALESCE(un.unit_number, opp_u.unit_number, dir_l_u.unit_number) AS unit_number,
             COALESCE(con.lead_id, opp_con.lead_id, ten.lead_id, dir_l.lead_id, (SELECT lead_id FROM tasks WHERE (title LIKE '%' || con.contract_number || '%' OR title LIKE '%' || con.contract_id || '%') AND lead_id IS NOT NULL LIMIT 1), (SELECT lead_id FROM leads WHERE customer_id = cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS lead_id,
             COALESCE(con.opportunity_id, r.opportunity_id, ten.opportunity_id, (SELECT opportunity_id FROM tasks WHERE (title LIKE '%' || con.contract_number || '%' OR title LIKE '%' || con.contract_id || '%') AND opportunity_id IS NOT NULL LIMIT 1), (SELECT opportunity_id FROM opportunities WHERE customer_id = cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS opportunity_id
@@ -1275,7 +1611,7 @@ async def approve_commission(commission_id: str, conn: asyncpg.Connection = Depe
             c.calculation_notes,
             con.contract_number,
             con.status AS contract_status,
-            COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+            CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
             un.unit_number
         FROM commissions c
         LEFT JOIN users u ON c.user_id = u.user_id
@@ -1313,7 +1649,7 @@ async def get_commission_html(
             c.calculation_notes,
             COALESCE(con.contract_number, ten.contract_number, c.contract_id) AS contract_number,
             COALESCE(con.status, ten.status) AS contract_status,
-            COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+            CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
             COALESCE(un.unit_number, un2.unit_number) AS unit_number
         FROM commissions c
         LEFT JOIN users u ON c.user_id = u.user_id
@@ -1411,7 +1747,7 @@ async def payout_commission(commission_id: str, conn: asyncpg.Connection = Depen
             c.calculation_notes,
             COALESCE(con.contract_number, ten.contract_number, c.contract_id) AS contract_number,
             COALESCE(con.status, ten.status) AS contract_status,
-            COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS customer_name,
+            CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS customer_name,
             COALESCE(un.unit_number, un2.unit_number) AS unit_number,
             COALESCE(con.opportunity_id, r.opportunity_id) AS opp_id,
             COALESCE(con.lead_id, cust.customer_id) AS lead_or_cust_id,
@@ -1480,10 +1816,15 @@ INVOICE_SELECT_QUERY = """
         inv.invoice_id,
         inv.invoice_number,
         inv.invoice_type,
+        COALESCE(inv.direction, 'AR') AS direction,
         inv.payer_type,
         inv.payer_customer_id,
-        COALESCE(cust.first_name || ' ' || cust.last_name, cust.company_name) AS payer_customer_name,
+        CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END AS payer_customer_name,
         cust.mobile AS payer_customer_mobile,
+        inv.vendor_id,
+        v.vendor_name,
+        inv.campaign_id,
+        camp.name AS campaign_name,
         inv.opportunity_id,
         inv.lead_id,
         inv.contract_id,
@@ -1505,6 +1846,8 @@ INVOICE_SELECT_QUERY = """
         inv.created_at
     FROM invoices inv
     LEFT JOIN customers cust ON inv.payer_customer_id = cust.customer_id
+    LEFT JOIN vendors v ON inv.vendor_id = v.vendor_id
+    LEFT JOIN campaigns camp ON inv.campaign_id = camp.campaign_id
     LEFT JOIN units u ON inv.unit_id = u.unit_id
 """
 
@@ -1517,16 +1860,23 @@ def parse_invoice_line_items(row_dict: dict) -> dict:
             row_dict["line_items"] = []
     elif not isinstance(items, list):
         row_dict["line_items"] = []
-    row_dict["payer_name"] = row_dict.get("payer_customer_name")
+    if (row_dict.get("direction") or "AR").upper() == "AP" and row_dict.get("vendor_name"):
+        row_dict["payer_name"] = row_dict.get("vendor_name")
+        row_dict["payer_customer_name"] = row_dict.get("payer_customer_name") or row_dict.get("vendor_name")
+    else:
+        row_dict["payer_name"] = row_dict.get("payer_customer_name")
     row_dict["payer_mobile"] = row_dict.get("payer_customer_mobile")
     return row_dict
 
 @router.get("/invoices", response_model=CollectionEnvelope[InvoiceOut])
 async def list_invoices(
     payer_type: Optional[str] = None,
+    direction: Optional[str] = None,
     status: Optional[str] = None,
     opportunity_id: Optional[str] = None,
     lead_id: Optional[str] = None,
+    campaign_id: Optional[str] = None,
+    vendor_id: Optional[str] = None,
     unit_id: Optional[str] = None,
     contract_id: Optional[str] = None,
     tenancy_id: Optional[str] = None,
@@ -1539,13 +1889,28 @@ async def list_invoices(
 ):
     await verify_finance_access(conn, x_user_id)
     effective_limit = page_size if page_size is not None else limit
-    conditions = ["(inv.lead_id IS NOT NULL OR inv.opportunity_id IS NOT NULL)"]
+    conditions = ["(inv.lead_id IS NOT NULL OR inv.opportunity_id IS NOT NULL OR inv.campaign_id IS NOT NULL)"]
     params = []
     p_idx = 1
 
     if payer_type:
         conditions.append(f"inv.payer_type = ${p_idx}")
         params.append(payer_type.upper())
+        p_idx += 1
+
+    if direction:
+        conditions.append(f"COALESCE(inv.direction, 'AR') = ${p_idx}")
+        params.append(direction.upper())
+        p_idx += 1
+
+    if campaign_id:
+        conditions.append(f"inv.campaign_id = ${p_idx}")
+        params.append(campaign_id)
+        p_idx += 1
+
+    if vendor_id:
+        conditions.append(f"inv.vendor_id = ${p_idx}")
+        params.append(vendor_id)
         p_idx += 1
 
     if status:
@@ -1601,6 +1966,9 @@ async def list_invoices(
             inv.unit_id ILIKE ${p_idx} OR
             inv.opportunity_id ILIKE ${p_idx} OR
             inv.lead_id ILIKE ${p_idx} OR
+            inv.campaign_id ILIKE ${p_idx} OR
+            camp.name ILIKE ${p_idx} OR
+            v.vendor_name ILIKE ${p_idx} OR
             inv.contract_id ILIKE ${p_idx} OR
             inv.notes ILIKE ${p_idx}
         )""")
@@ -1609,7 +1977,7 @@ async def list_invoices(
 
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
-    count_query = f"SELECT count(*) FROM invoices inv LEFT JOIN customers cust ON inv.payer_customer_id = cust.customer_id LEFT JOIN units u ON inv.unit_id = u.unit_id {where_clause}"
+    count_query = f"SELECT count(*) FROM invoices inv LEFT JOIN customers cust ON inv.payer_customer_id = cust.customer_id LEFT JOIN vendors v ON inv.vendor_id = v.vendor_id LEFT JOIN campaigns camp ON inv.campaign_id = camp.campaign_id LEFT JOIN units u ON inv.unit_id = u.unit_id {where_clause}"
     total = await conn.fetchval(count_query, *params)
 
     query = f"{INVOICE_SELECT_QUERY} {where_clause} ORDER BY CAST(substring(inv.invoice_id from '[0-9]+') AS INTEGER) DESC, inv.created_at DESC LIMIT ${p_idx} OFFSET ${p_idx + 1}"
@@ -1646,13 +2014,46 @@ async def get_invoice_html(
 
     inv_dict = parse_invoice_line_items(dict(row))
     html_content = render_invoice_document(inv_dict, meta=inv_dict)
+    doc_dt_str = str(inv_dict.get("due_date") or date.today())[:10]
+    zatca_qr = _encode_zatca_tlv(
+        seller_name=ZatcaFatooraAdapter.SELLER_NAME,
+        vat_no=ZatcaFatooraAdapter.SELLER_VAT_NO,
+        timestamp_iso=f"{doc_dt_str}T12:00:00Z",
+        total_with_vat=f"{float(inv_dict.get('total_amount') or 0.0):.2f}",
+        vat_total=f"{float(inv_dict.get('vat_amount') or 0.0):.2f}",
+    )
     full_html = get_base_html_wrapper(
         title=f"فاتورة ضريبية - {inv_dict.get('invoice_number', invoice_id)}",
         content=html_content,
         doc_ref=inv_dict.get("invoice_number", invoice_id),
-        doc_date=str(inv_dict.get("due_date") or date.today())
+        doc_date=doc_dt_str,
+        qr_payload=zatca_qr,
+        qr_caption="QR فاتورة ZATCA",
     )
     return HTMLResponse(content=full_html)
+
+
+@router.get("/invoices/{invoice_id}/pdf")
+async def get_invoice_pdf(
+    invoice_id: str,
+    download: bool = Query(False),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db)
+):
+    from fastapi.responses import Response
+    from app.services.pdf_service import async_render_html_to_pdf_bytes, safe_content_disposition
+
+    html_resp = await get_invoice_html(invoice_id=invoice_id, x_user_id=x_user_id, conn=conn)
+    html_str = html_resp.body.decode("utf-8") if isinstance(html_resp.body, (bytes, bytearray)) else str(html_resp.body)
+    pdf_bytes = await async_render_html_to_pdf_bytes(html_str)
+    if not pdf_bytes:
+        return html_resp
+    disp = "attachment" if download else "inline"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": safe_content_disposition(disp, f"{invoice_id}.pdf", f"{invoice_id}.pdf")},
+    )
 
 @router.post("/invoices/{invoice_id}/collect", response_model=ResponseEnvelope[InvoiceOut])
 async def collect_invoice(

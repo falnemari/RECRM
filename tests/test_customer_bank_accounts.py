@@ -96,6 +96,8 @@ class TestCustomerBankAccountsSlice(unittest.IsolatedAsyncioTestCase):
             try:
                 if created_dist_id:
                     await conn.execute("DELETE FROM owner_yield_distributions WHERE distribution_id = $1", created_dist_id)
+                if created_cust_id:
+                    await conn.execute("DELETE FROM invoices WHERE payer_customer_id = $1", created_cust_id)
                 if created_pmc_id:
                     await conn.execute("DELETE FROM managed_units WHERE management_contract_id = $1", created_pmc_id)
                     await conn.execute("DELETE FROM management_contracts WHERE management_contract_id = $1", created_pmc_id)
