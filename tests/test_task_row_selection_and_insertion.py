@@ -85,8 +85,11 @@ class TestTaskRowSelectionAndWorkflowInsertion(unittest.TestCase):
                 asyncio.run(_cleanup_tasks())
 
     def test_ui_contains_task_row_selection_and_requirements(self):
-        with open("src/ui/tasks.html", "r", encoding="utf-8") as f:
-            html_content = f.read()
+        from pathlib import Path
+        ui_parts = [Path("src/ui/tasks.html").read_text(encoding="utf-8")]
+        for js_mod in sorted(Path("src/ui/js/tasks").glob("*.js")):
+            ui_parts.append(js_mod.read_text(encoding="utf-8"))
+        html_content = "\n".join(ui_parts)
 
         # Verify UI elements for row highlighting & context recognition
         self.assertIn("selected-task-row", html_content)

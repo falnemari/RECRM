@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Marketing & Campaigns - Real Estate CRM</title>
+    <link rel="icon" type="image/svg+xml" href="/ui/favicon.svg">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" sizes="180x180" href="/ui/apple-touch-icon.png">
     <!-- Professional Arabic Typography (High-Speed Local Assets) -->
     <link rel="stylesheet" href="fonts/fonts.css">
     <style>
@@ -375,7 +378,10 @@
 <body>
     <div class="header">
         <div class="logo-wrap">
-            <div class="logo">RE CRM</div>
+            <div class="logo" style="display: inline-flex; align-items: center; gap: 9px;">
+                <img src="/ui/favicon.svg" alt="RE CRM" width="32" height="32" style="width: 32px; height: 32px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.28); flex-shrink: 0;">
+                <span>RE CRM</span>
+            </div>
             <span class="ar-font" style="font-size: 1.05em; color: #f8fafc; font-weight: 700; margin: 0 10px;" data-i18n="nav_brand">Muath Khidr Al-Nemari Real Estate Office</span>
             <span class="badge-header" data-i18n="badge_marketing">Marketing & Campaigns</span>
         </div>
@@ -716,10 +722,24 @@
                                 </select>
                             </div>
                         </div>
-                        <div class="form-row">
+                        <div class="form-row" style="margin-top: 10px;">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label>آلية السداد والتشغيل المالي *</label>
+                                <select id="fc-payment-terms">
+                                    <option value="PREPAID">دفع مسبق إلزامي قبل الإطلاق (PREPAID)</option>
+                                    <option value="POSTPAID">آجل / حد ائتماني معتمد (POSTPAID)</option>
+                                    <option value="WALLET">خصم من رصيد محفظة المنصة (WALLET)</option>
+                                </select>
+                            </div>
                             <div class="form-group" style="margin-bottom: 0;">
                                 <label>المصروف الفعلي المسدد حتى الآن (Actual Spend SAR)</label>
                                 <input type="number" id="fc-actual-spend" step="any" min="0" value="0">
+                            </div>
+                        </div>
+                        <div class="form-row" style="margin-top: 10px;">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label>مرجع / ملاحظات شروط السداد</label>
+                                <input type="text" id="fc-payment-terms-notes" placeholder="مثال: سداد مسبق قبل البث / حد ائتماني">
                             </div>
                             <div class="form-group" style="margin-bottom: 0;">
                                 <label data-i18n="lbl_status">Campaign Status</label>
@@ -976,42 +996,76 @@
         async function ensureMarketingCatalogs() {
             if (mktCatalogsLoaded) return;
             try {
-                const [pRes, bRes, cRes, mcRes, vRes] = await Promise.all([
-                    fetch(`${API_BASE}/api/v1/projects?page=1&page_size=200`).then(r => r.ok ? r.json() : {data:[]}),
-                    fetch(`${API_BASE}/api/v1/buildings?page=1&page_size=300`).then(r => r.ok ? r.json() : {data:[]}),
-                    fetch(`${API_BASE}/api/v1/customers?page=1&page_size=300`).then(r => r.ok ? r.json() : {data:[]}),
-                    fetch(`${API_BASE}/api/v1/management-contracts?page=1&page_size=200`).then(r => r.ok ? r.json() : {data:[]}),
-                    fetch(`${API_BASE}/api/v1/marketing/vendors`).then(r => r.ok ? r.json() : {data:[]})
-                ]);
-                mktProjects = pRes.data || [];
-                mktBuildings = bRes.data || [];
-                mktCustomers = cRes.data || [];
-                mktPmcs = mcRes.data || [];
-                mktVendors = vRes.data || [];
+                const res = await fetch(`${API_BASE}/api/v1/marketing/form-catalogs`);
+                if (!res.ok) throw new Error('form-catalogs fetch failed');
+                const d = (await res.json()).data || {};
+                mktProjects = d.projects || [];
+                mktBuildings = d.buildings || [];
+                mktCustomers = d.owners || [];
+                mktPmcs = d.management_contracts || [];
+                mktVendors = d.vendors || [];
                 mktCatalogsLoaded = true;
             } catch (e) {
-                console.warn('Failed to preload marketing catalogs', e);
+                console.warn('Failed to preload marketing catalogs, trying fallback endpoints', e);
+                try {
+                    const [pRes, bRes, cRes, mcRes, vRes] = await Promise.all([
+                        fetch(`${API_BASE}/api/v1/projects?page=1&page_size=100`).then(r => r.ok ? r.json() : {data:[]}),
+                        fetch(`${API_BASE}/api/v1/buildings?page=1&page_size=100`).then(r => r.ok ? r.json() : {data:[]}),
+                        fetch(`${API_BASE}/api/v1/customers?page=1&page_size=100`).then(r => r.ok ? r.json() : {data:[]}),
+                        fetch(`${API_BASE}/api/v1/management-contracts?page=1&page_size=100`).then(r => r.ok ? r.json() : {data:[]}),
+                        fetch(`${API_BASE}/api/v1/marketing/vendors`).then(r => r.ok ? r.json() : {data:[]})
+                    ]);
+                    mktProjects = pRes.data || [];
+                    mktBuildings = bRes.data || [];
+                    mktCustomers = cRes.data || [];
+                    mktPmcs = mcRes.data || [];
+                    mktVendors = vRes.data || [];
+                    mktCatalogsLoaded = true;
+                } catch (e2) {
+                    console.error('Fallback catalogs load error', e2);
+                }
             }
             populateCampaignCatalogDropdowns();
         }
 
+        function formatBldLabel(b) {
+            if (!b) return '';
+            const nm = b.building_name || b.name || b.building_code || b.building_id;
+            const prj = b.project_name || b.project_name_ar || '';
+            return `${nm}${prj ? ' — ' + prj : ''} (${b.building_id})`;
+        }
+
         function formatCustLabel(c) {
             if (!c) return '';
+            if (c.display_name) return c.display_name;
+            if (c.full_name) return c.full_name;
             const full = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
             if (c.customer_type === 'COMPANY' && c.company_name) return `${c.company_name}${full ? ' (' + full + ')' : ''}`;
             return full || c.company_name || c.customer_id;
+        }
+
+        function ensureSelectOption(selEl, val, label) {
+            if (!selEl || !val) return;
+            const exists = Array.from(selEl.options).some(o => o.value === val);
+            if (!exists) {
+                const opt = document.createElement('option');
+                opt.value = val;
+                opt.textContent = label || val;
+                selEl.appendChild(opt);
+            }
+            selEl.value = val;
         }
 
         function populateCampaignCatalogDropdowns() {
             const pSel = document.getElementById('fc-project');
             if (pSel) {
                 pSel.innerHTML = `<option value="">-- بدون مشروع محدد --</option>` +
-                    mktProjects.map(p => `<option value="${p.project_id}">${p.name_ar || p.name_en || p.project_id} (${p.project_id})</option>`).join('');
+                    mktProjects.map(p => `<option value="${p.project_id}">${p.display_name || p.name_ar || p.name_en || p.project_id} (${p.project_id})</option>`).join('');
             }
             const bSel = document.getElementById('fc-building');
             if (bSel) {
                 bSel.innerHTML = `<option value="">-- بدون مبنى محدد --</option>` +
-                    mktBuildings.map(b => `<option value="${b.building_id}">${b.name} (${b.building_id})</option>`).join('');
+                    mktBuildings.map(b => `<option value="${b.building_id}">${formatBldLabel(b)}</option>`).join('');
             }
             const oSel = document.getElementById('fc-owner');
             if (oSel) {
@@ -1033,8 +1087,12 @@
         function onCampaignProjectChange() {
             const pid = document.getElementById('fc-project').value;
             const p = mktProjects.find(x => x.project_id === pid);
-            if (p && (p.owner_customer_id || p.developer_customer_id) && !document.getElementById('fc-owner').value) {
-                document.getElementById('fc-owner').value = p.owner_customer_id || p.developer_customer_id;
+            if (p && (p.owner_customer_id || p.developer_customer_id)) {
+                ensureSelectOption(document.getElementById('fc-owner'), p.owner_customer_id || p.developer_customer_id);
+            }
+            if (pid) {
+                const matchMc = mktPmcs.find(mc => Array.isArray(mc.project_ids) && mc.project_ids.includes(pid));
+                if (matchMc) ensureSelectOption(document.getElementById('fc-pmc'), matchMc.management_contract_id);
             }
         }
 
@@ -1042,8 +1100,41 @@
             const bid = document.getElementById('fc-building').value;
             const b = mktBuildings.find(x => x.building_id === bid);
             if (b) {
-                if (b.project_id) document.getElementById('fc-project').value = b.project_id;
-                if (b.owner_customer_id) document.getElementById('fc-owner').value = b.owner_customer_id;
+                if (b.project_id) ensureSelectOption(document.getElementById('fc-project'), b.project_id);
+                if (b.owner_customer_id) ensureSelectOption(document.getElementById('fc-owner'), b.owner_customer_id);
+                const matchMc = mktPmcs.find(mc => (Array.isArray(mc.building_ids) && mc.building_ids.includes(bid)) || (b.project_id && Array.isArray(mc.project_ids) && mc.project_ids.includes(b.project_id)));
+                if (matchMc) ensureSelectOption(document.getElementById('fc-pmc'), matchMc.management_contract_id);
+            }
+        }
+
+        function onWfScopeProjectChange() {
+            const pid = document.getElementById('wf-in-project')?.value;
+            const p = mktProjects.find(x => x.project_id === pid);
+            if (p && (p.owner_customer_id || p.developer_customer_id)) {
+                ensureSelectOption(document.getElementById('wf-in-owner'), p.owner_customer_id || p.developer_customer_id);
+            }
+            if (pid) {
+                const matchMc = mktPmcs.find(mc => Array.isArray(mc.project_ids) && mc.project_ids.includes(pid));
+                if (matchMc) ensureSelectOption(document.getElementById('wf-in-pmc'), matchMc.management_contract_id);
+            }
+        }
+
+        function onWfScopeBuildingChange() {
+            const bid = document.getElementById('wf-in-building')?.value;
+            const b = mktBuildings.find(x => x.building_id === bid);
+            if (b) {
+                if (b.project_id) ensureSelectOption(document.getElementById('wf-in-project'), b.project_id);
+                if (b.owner_customer_id) ensureSelectOption(document.getElementById('wf-in-owner'), b.owner_customer_id);
+                const matchMc = mktPmcs.find(mc => (Array.isArray(mc.building_ids) && mc.building_ids.includes(bid)) || (b.project_id && Array.isArray(mc.project_ids) && mc.project_ids.includes(b.project_id)));
+                if (matchMc) ensureSelectOption(document.getElementById('wf-in-pmc'), matchMc.management_contract_id);
+            }
+        }
+
+        function onWfScopePmcChange() {
+            const mcid = document.getElementById('wf-in-pmc')?.value;
+            const mc = mktPmcs.find(x => x.management_contract_id === mcid);
+            if (mc && mc.customer_id) {
+                ensureSelectOption(document.getElementById('wf-in-owner'), mc.customer_id, `${mc.owner_name || mc.customer_id} (${mc.customer_id})`);
             }
         }
 
@@ -1391,13 +1482,19 @@
             try {
                 const res = await fetch(`${API_BASE}/api/v1/documents/generate`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-User-ID': localStorage.getItem('recrm_user_id') || 'user-51'
+                    },
                     body: JSON.stringify({
                         document_type_code: docTypeCode,
                         custom_payload: { campaign_id: campaignId, force_new_version: !!forceNewVersion }
                     })
                 });
-                if (!res.ok) throw new Error('تعذر إصدار المستند الرسمي للحملة');
+                if (!res.ok) {
+                    const errBody = await res.json().catch(() => ({}));
+                    throw new Error(errBody.detail || errBody?.error?.message || 'تعذر إصدار المستند الرسمي للحملة');
+                }
                 const json = await res.json();
                 if (json && json.data && json.data.document_id) {
                     window.open(`${API_BASE}/api/v1/documents/${json.data.document_id}/html`, '_blank');
@@ -1567,6 +1664,8 @@
             document.getElementById('fc-funding').value = 'AGENCY';
             document.getElementById('fc-owner-pct').value = '0';
             document.getElementById('fc-owner-pct').readOnly = true;
+            document.getElementById('fc-payment-terms').value = 'PREPAID';
+            document.getElementById('fc-payment-terms-notes').value = '';
             document.getElementById('fc-budget').value = '';
             document.getElementById('fc-actual-spend').value = '0';
             document.getElementById('fc-status').value = 'ACTIVE';
@@ -1582,6 +1681,7 @@
 
         async function openEditCampaignModal(campaignId) {
             await ensureMarketingCatalogs();
+            populateCampaignCatalogDropdowns();
             const c = cachedCampaigns.find(x => x.campaign_id === campaignId);
             if (!c) return;
             document.getElementById('fc-campaign-id').value = c.campaign_id;
@@ -1591,10 +1691,16 @@
             document.getElementById('btn-submit-camp').textContent = currentLang === 'ar' ? 'حفظ التعديلات' : 'Save Changes';
             document.getElementById('fc-name').value = c.name || '';
             document.getElementById('fc-channel').value = c.channel || 'AQAR';
-            document.getElementById('fc-project').value = c.project_id || '';
-            document.getElementById('fc-building').value = c.building_id || '';
-            document.getElementById('fc-owner').value = c.owner_customer_id || '';
-            document.getElementById('fc-pmc').value = c.management_contract_id || '';
+            document.getElementById('fc-project').value = '';
+            document.getElementById('fc-building').value = '';
+            document.getElementById('fc-owner').value = '';
+            document.getElementById('fc-pmc').value = '';
+            document.getElementById('fc-vendor').value = '';
+            if (c.project_id) ensureSelectOption(document.getElementById('fc-project'), c.project_id, `${c.project_name || c.project_id} (${c.project_id})`);
+            if (c.building_id) ensureSelectOption(document.getElementById('fc-building'), c.building_id, `${c.building_name || c.building_id} (${c.building_id})`);
+            if (c.owner_customer_id) ensureSelectOption(document.getElementById('fc-owner'), c.owner_customer_id, `${c.owner_name || c.owner_customer_id} (${c.owner_customer_id})`);
+            if (c.management_contract_id) ensureSelectOption(document.getElementById('fc-pmc'), c.management_contract_id, `${c.management_contract_number || c.management_contract_id}${c.owner_name ? ' — ' + c.owner_name : ''}`);
+            if (c.vendor_id) ensureSelectOption(document.getElementById('fc-vendor'), c.vendor_id, c.vendor_name || c.vendor_id);
             document.getElementById('fc-rega-license').value = c.rega_ad_license_number || '';
             document.getElementById('fc-funding').value = c.funding_source || 'AGENCY';
             document.getElementById('fc-owner-pct').value = c.owner_share_percent != null ? c.owner_share_percent : 0;
@@ -1602,8 +1708,9 @@
             if (c.funding_source === 'SHARED' && c.owner_share_percent != null) {
                 document.getElementById('fc-owner-pct').value = c.owner_share_percent;
             }
+            document.getElementById('fc-payment-terms').value = c.payment_terms || 'PREPAID';
+            document.getElementById('fc-payment-terms-notes').value = c.payment_terms_notes || '';
             document.getElementById('fc-budget').value = c.budget != null ? c.budget : 0;
-            document.getElementById('fc-vendor').value = c.vendor_id || '';
             document.getElementById('fc-actual-spend').value = c.actual_spend != null ? c.actual_spend : 0;
             document.getElementById('fc-status').value = c.status || 'ACTIVE';
             document.getElementById('fc-start').value = c.start_date || '';
@@ -1634,15 +1741,16 @@
             }
             const { campaign: c, invoices, tasks, documents } = (await res.json()).data;
             document.getElementById('wf-modal-title').textContent = `⚙️ مسار المهام والفوترة المالية — ${c.name} (${c.campaign_id})`;
-            document.getElementById('wf-modal-sub').textContent = `القناة: ${c.channel} | التمويل: ${c.funding_source} | الميزانية: ${Number(c.budget).toLocaleString()} ريال | المصروف المسدد: ${Number(c.actual_spend).toLocaleString()} ريال | صافي ربح/خسارة المكتب: ${Number(c.net_agency_profit).toLocaleString()} ريال`;
+            document.getElementById('wf-modal-sub').textContent = `القناة: ${c.channel} | التمويل: ${c.funding_source} (${c.payment_terms || 'PREPAID'}) | الميزانية: ${Number(c.budget).toLocaleString()} ريال | المصروف المسدد: ${Number(c.actual_spend).toLocaleString()} ريال | صافي ربح/خسارة المكتب: ${Number(c.net_agency_profit).toLocaleString()} ريال`;
 
+            const pendingInvs = (invoices || []).filter(i => i.status === 'PENDING');
             const openTask = tasks.find(t => ['OPEN', 'PENDING', 'IN_PROGRESS'].includes(t.status));
             let wfSectionHtml = '';
             if (tasks.length === 0) {
                 wfSectionHtml = `
                     <div style="background:#eff6ff; border:1px dashed #93c5fd; border-radius:8px; padding:14px; text-align:center; margin-bottom:16px;">
                         <div style="font-weight:700; color:#1e3a8a; margin-bottom:8px;">لم يتم بدء مسار المهام التوجيهي المتسلسل لهذه الحملة بعد</div>
-                        <button class="btn btn-primary btn-sm" onclick="startCampaignWorkflow('${c.campaign_id}')">🚀 بدء مسار المهام التوجيهي (6 مراحل متتابعة)</button>
+                        <button class="btn btn-primary btn-sm" onclick="startCampaignWorkflow('${c.campaign_id}')">🚀 بدء مسار المهام التوجيهي (7 مراحل متتابعة)</button>
                     </div>
                 `;
             } else {
@@ -1678,13 +1786,29 @@
                     let extraInputs = '';
                     const tmpl = openTask.template_id;
                     if (tmpl === 'TASK_MKT_DEFINE_SCOPE') {
+                        const prjOpts = mktProjects.map(p => `<option value="${p.project_id}" ${c.project_id === p.project_id ? 'selected' : ''}>${p.display_name || p.name_ar || p.name_en || p.project_id} (${p.project_id})</option>`).join('');
+                        const bldOpts = mktBuildings.map(b => `<option value="${b.building_id}" ${c.building_id === b.building_id ? 'selected' : ''}>${formatBldLabel(b)}</option>`).join('');
+                        let ownList = [...mktCustomers];
+                        if (c.owner_customer_id && !ownList.some(x => x.customer_id === c.owner_customer_id)) {
+                            ownList.unshift({ customer_id: c.owner_customer_id, display_name: c.owner_name || c.owner_customer_id });
+                        }
+                        const ownOpts = ownList.map(cu => `<option value="${cu.customer_id}" ${c.owner_customer_id === cu.customer_id ? 'selected' : ''}>${formatCustLabel(cu)} (${cu.customer_id})</option>`).join('');
+                        const pmcOpts = mktPmcs.map(mc => `<option value="${mc.management_contract_id}" ${c.management_contract_id === mc.management_contract_id ? 'selected' : ''}>${mc.contract_number} — ${mc.owner_name || mc.customer_id || ''}</option>`).join('');
                         extraInputs = `
                             <div class="form-row">
-                                <div class="form-group"><label>المبنى المستهدف</label>
-                                    <select id="wf-in-building"><option value="">-- اختر المبنى --</option>${mktBuildings.map(b => `<option value="${b.building_id}" ${c.building_id === b.building_id ? 'selected' : ''}>${b.name}</option>`).join('')}</select>
+                                <div class="form-group"><label>المشروع العقاري المستهدف</label>
+                                    <select id="wf-in-project" onchange="onWfScopeProjectChange()"><option value="">-- بدون مشروع محدد --</option>${prjOpts}</select>
                                 </div>
-                                <div class="form-group"><label>مالك العقار</label>
-                                    <select id="wf-in-owner"><option value="">-- اختر المالك --</option>${mktCustomers.map(cu => `<option value="${cu.customer_id}" ${c.owner_customer_id === cu.customer_id ? 'selected' : ''}>${formatCustLabel(cu)}</option>`).join('')}</select>
+                                <div class="form-group"><label>المبنى / البرج المستهدف</label>
+                                    <select id="wf-in-building" onchange="onWfScopeBuildingChange()"><option value="">-- اختر المبنى --</option>${bldOpts}</select>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group"><label>مالك العقار / طالب الإعلان</label>
+                                    <select id="wf-in-owner"><option value="">-- اختر المالك --</option>${ownOpts}</select>
+                                </div>
+                                <div class="form-group"><label>عقد إدارة الأملاك المرتبط (PMC)</label>
+                                    <select id="wf-in-pmc" onchange="onWfScopePmcChange()"><option value="">-- بدون عقد إدارة أملاك --</option>${pmcOpts}</select>
                                 </div>
                             </div>
                         `;
@@ -1716,6 +1840,40 @@
                                 <div class="form-group"><label>المورد / المنصة الإعلانية</label>
                                     <select id="wf-in-vendor"><option value="">-- اختر المورد --</option>${mktVendors.map(v => `<option value="${v.vendor_id}" ${c.vendor_id === v.vendor_id ? 'selected' : ''}>${v.vendor_name}</option>`).join('')}</select>
                                 </div>
+                            </div>
+                            <div class="form-group">
+                                <label>آلية السداد والتشغيل المالي</label>
+                                <select id="wf-in-payment-terms">
+                                    <option value="PREPAID" ${(c.payment_terms || 'PREPAID') === 'PREPAID' ? 'selected' : ''}>دفع مسبق إلزامي (PREPAID)</option>
+                                    <option value="POSTPAID" ${c.payment_terms === 'POSTPAID' ? 'selected' : ''}>آجل / تسهيل ائتماني (POSTPAID)</option>
+                                    <option value="WALLET" ${c.payment_terms === 'WALLET' ? 'selected' : ''}>رصيد محفظة المنصة (WALLET)</option>
+                                </select>
+                            </div>
+                        `;
+                    } else if ((tmpl === 'TASK_MKT_FINANCE_SETTLEMENT' || tmpl === 'TASK_MKT_LAUNCH_LISTINGS') && pendingInvs.length > 0 && (c.payment_terms || 'PREPAID') === 'PREPAID') {
+                        extraInputs = `
+                            <div style="background:#fef2f2; border:1.5px solid #f87171; border-radius:8px; padding:10px 12px; margin-bottom:10px;">
+                                <div style="font-weight:800; color:#991b1b; font-size:0.88em; margin-bottom:6px;">
+                                    ⚠️ تنبيه مالي قبل الإطلاق: توجد ${pendingInvs.length} فاتورة غير مسددة (${pendingInvs.map(pi => pi.invoice_number + ' : ' + Number(pi.total_amount).toLocaleString() + ' ر.س').join(' ، ')})
+                                </div>
+                                <label style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.83em; color:#14532d; background:#f0fdf4; border:1px solid #86efac; padding:6px 10px; border-radius:6px; cursor:pointer; margin-bottom:6px;">
+                                    <input type="checkbox" id="wf-in-pay-now" onchange="if(this.checked && document.getElementById('wf-in-postpaid-override')) document.getElementById('wf-in-postpaid-override').checked=false;">
+                                    <span>💳 سداد الفواتير المعلقة الآن مع إتمام المهمة (تحديث actual_spend تلقائياً)</span>
+                                </label>
+                                <div class="form-row" style="margin-bottom:6px;">
+                                    <div class="form-group" style="margin:0;"><select id="wf-in-pay-method"><option value="BANK_TRANSFER">حوالة بنكية (BANK_TRANSFER)</option><option value="SADAD">سداد (SADAD)</option><option value="CREDIT_CARD">بطاقة / مدى</option></select></div>
+                                    <div class="form-group" style="margin:0;"><input type="text" id="wf-in-pay-ref" placeholder="رقم المرجع البنكي / السداد..."></div>
+                                </div>
+                                ${tmpl === 'TASK_MKT_LAUNCH_LISTINGS' ? `
+                                    <label style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.83em; color:#1e3a8a; background:#eff6ff; border:1px solid #93c5fd; padding:6px 10px; border-radius:6px; cursor:pointer; margin-bottom:6px;">
+                                        <input type="checkbox" id="wf-in-postpaid-override" onchange="if(this.checked && document.getElementById('wf-in-pay-now')) document.getElementById('wf-in-pay-now').checked=false;">
+                                        <span>⏳ أو اعتماد النشر بالدفع الآجل (POSTPAID) / رصيد المحفظة (WALLET)</span>
+                                    </label>
+                                    <div class="form-row" style="margin:0;">
+                                        <div class="form-group" style="margin:0;"><select id="wf-in-override-terms"><option value="POSTPAID">آجل (POSTPAID)</option><option value="WALLET">رصيد محفظة (WALLET)</option></select></div>
+                                        <div class="form-group" style="margin:0;"><input type="text" id="wf-in-override-notes" placeholder="مرجع ومبرر موافقة المالية..."></div>
+                                    </div>
+                                ` : ''}
                             </div>
                         `;
                     } else if (tmpl === 'TASK_MKT_MID_REVIEW' || tmpl === 'TASK_MKT_CLOSE_SETTLE') {
@@ -1758,6 +1916,7 @@
                         </div>
                         <div style="display:flex; gap:6px; align-items:center;">
                             <span class="badge ${inv.status === 'PAID' ? 'badge-active' : 'badge-paused'}">${inv.status}</span>
+                            ${inv.status === 'PENDING' ? `<button class="btn btn-sm" style="background:#16a34a; color:#fff;" onclick="payCampaignInvoiceInline('${inv.invoice_id}', '${inv.invoice_number}', ${Number(inv.total_amount)})">💳 سداد الآن</button>` : ''}
                             <a class="btn btn-outline btn-sm" href="${API_BASE}/api/v1/invoices/${inv.invoice_id}/html" target="_blank">👁️ معاينة</a>
                         </div>
                     </div>
@@ -1810,10 +1969,14 @@
             const payload = { outcome, notes, campaign_id: activeWfCampaignId };
 
             if (templateId === 'TASK_MKT_DEFINE_SCOPE') {
+                const p = document.getElementById('wf-in-project')?.value;
                 const b = document.getElementById('wf-in-building')?.value;
                 const o = document.getElementById('wf-in-owner')?.value;
+                const mc = document.getElementById('wf-in-pmc')?.value;
+                if (p) payload.project_id = p;
                 if (b) payload.building_id = b;
                 if (o) payload.owner_customer_id = o;
+                if (mc) payload.management_contract_id = mc;
             } else if (templateId === 'TASK_MKT_OWNER_AD_AUTH') {
                 const fal = document.getElementById('wf-in-fal')?.value;
                 if (fal) payload.rega_ad_license_number = fal;
@@ -1822,10 +1985,30 @@
                 const pct = document.getElementById('wf-in-owner-pct')?.value;
                 const bdg = document.getElementById('wf-in-budget')?.value;
                 const ven = document.getElementById('wf-in-vendor')?.value;
+                const pTerms = document.getElementById('wf-in-payment-terms')?.value;
                 if (fs) payload.funding_source = fs;
                 if (pct !== undefined && pct !== '') payload.owner_share_percent = parseFloat(pct);
                 if (bdg !== undefined && bdg !== '') payload.budget = parseFloat(bdg);
                 if (ven) payload.vendor_id = ven;
+                if (pTerms) payload.payment_terms = pTerms;
+            } else if (templateId === 'TASK_MKT_FINANCE_SETTLEMENT' || templateId === 'TASK_MKT_LAUNCH_LISTINGS') {
+                const payNow = document.getElementById('wf-in-pay-now')?.checked;
+                const postOver = document.getElementById('wf-in-postpaid-override')?.checked;
+                if (payNow) {
+                    payload.pay_pending_invoices = true;
+                    payload.payment_method = document.getElementById('wf-in-pay-method')?.value || 'BANK_TRANSFER';
+                    const pRef = document.getElementById('wf-in-pay-ref')?.value?.trim();
+                    if (pRef) payload.payment_reference = pRef;
+                } else if (postOver) {
+                    payload.approve_postpaid = true;
+                    payload.payment_terms = document.getElementById('wf-in-override-terms')?.value || 'POSTPAID';
+                    const oNotes = document.getElementById('wf-in-override-notes')?.value?.trim();
+                    if (oNotes) payload.payment_terms_notes = oNotes;
+                }
+                if (outcome === 'APPROVED_POSTPAID') {
+                    payload.payment_terms = 'POSTPAID';
+                    if (notes) payload.payment_terms_notes = notes;
+                }
             } else if (templateId === 'TASK_MKT_MID_REVIEW' || templateId === 'TASK_MKT_CLOSE_SETTLE') {
                 const imp = document.getElementById('wf-in-impressions')?.value;
                 const clk = document.getElementById('wf-in-clicks')?.value;
@@ -1844,6 +2027,30 @@
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
                 alert(err.detail || 'تعذر إنجاز المهمة');
+                return;
+            }
+            await refreshCampaignWorkflowModal();
+            fetchMarketingSummary();
+            fetchCampaigns();
+        }
+
+        async function payCampaignInvoiceInline(invoiceId, invoiceNumber, totalAmount) {
+            const pRef = prompt(`تأكيد سداد الفاتورة رقم ${invoiceNumber} بمبلغ ${Number(totalAmount).toLocaleString()} ر.س\nأدخل رقم المرجع البنكي / إيصال السداد:`, `TRX-${new Date().toISOString().slice(0,10).replace(/-/g,'')}`);
+            if (pRef === null) return;
+            const res = await fetch(`${API_BASE}/api/v1/invoices/${encodeURIComponent(invoiceId)}/collect`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-User-ID': localStorage.getItem('recrm_user_id') || 'user-51'
+                },
+                body: JSON.stringify({
+                    payment_method: 'BANK_TRANSFER',
+                    payment_reference: pRef.trim() || undefined
+                })
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                alert(err.detail || 'تعذر سداد الفاتورة');
                 return;
             }
             await refreshCampaignWorkflowModal();
@@ -1915,6 +2122,8 @@
                 rega_ad_license_number: document.getElementById('fc-rega-license').value.trim() || null,
                 funding_source: document.getElementById('fc-funding').value,
                 owner_share_percent: parseFloat(document.getElementById('fc-owner-pct').value) || 0,
+                payment_terms: document.getElementById('fc-payment-terms').value || 'PREPAID',
+                payment_terms_notes: document.getElementById('fc-payment-terms-notes').value.trim() || null,
                 budget: parseFloat(document.getElementById('fc-budget').value) || 0,
                 vendor_id: document.getElementById('fc-vendor').value || null,
                 actual_spend: parseFloat(document.getElementById('fc-actual-spend').value) || 0,

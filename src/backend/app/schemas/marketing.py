@@ -53,6 +53,8 @@ class CampaignOut(BaseModel):
     vendor_name: Optional[str] = None
     funding_source: str = "AGENCY"
     owner_share_percent: float = 0.0
+    payment_terms: str = "PREPAID"
+    payment_terms_notes: Optional[str] = None
     actual_spend: float = 0.0
     rega_ad_license_number: Optional[str] = None
     start_date: Optional[date] = None
@@ -100,6 +102,8 @@ class CampaignCreateIn(BaseModel):
     vendor_id: Optional[str] = None
     funding_source: Optional[str] = Field("AGENCY", description="AGENCY, OWNER, or SHARED")
     owner_share_percent: Optional[float] = Field(0.0, ge=0, le=100)
+    payment_terms: Optional[str] = Field("PREPAID", description="PREPAID, POSTPAID, or WALLET")
+    payment_terms_notes: Optional[str] = None
     actual_spend: Optional[float] = Field(0.0, ge=0)
     rega_ad_license_number: Optional[str] = None
     start_date: Optional[date] = None
@@ -122,6 +126,8 @@ class CampaignUpdateIn(BaseModel):
     vendor_id: Optional[str] = None
     funding_source: Optional[str] = None
     owner_share_percent: Optional[float] = Field(None, ge=0, le=100)
+    payment_terms: Optional[str] = None
+    payment_terms_notes: Optional[str] = None
     actual_spend: Optional[float] = Field(None, ge=0)
     rega_ad_license_number: Optional[str] = None
     start_date: Optional[date] = None

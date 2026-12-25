@@ -31,6 +31,25 @@ VAULT_STORAGE_ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
 MAX_DOC_UPLOAD_BYTES = 25 * 1024 * 1024
 
 
+def _build_safe_vault_disk_name(doc_id: str, version_no: int, raw_file_name: str, force_pdf: bool = False) -> str:
+    """
+    Constructs a filesystem-safe disk filename strictly <= 180 UTF-8 bytes
+    so long Arabic document titles + Arabic project/building names never trigger Errno 36 (NAME_MAX=255 bytes).
+    """
+    base = os.path.basename(raw_file_name or "document.pdf").replace(" ", "_").replace("/", "_").replace("\\", "_")
+    if force_pdf and not base.lower().endswith(".pdf"):
+        base = f"{base}.pdf"
+    stem, ext = os.path.splitext(base)
+    if force_pdf and not ext:
+        ext = ".pdf"
+    prefix = f"{doc_id}_v{version_no}_"
+    max_stem_bytes = max(32, 180 - len(prefix.encode("utf-8")) - len(ext.encode("utf-8")))
+    while len(stem.encode("utf-8")) > max_stem_bytes and len(stem) > 1:
+        stem = stem[:-1]
+    stem = stem.rstrip("_-") or "doc"
+    return f"{prefix}{stem}{ext}"
+
+
 def _sign_document_token(doc_id: str, action: str, exp_ts: int) -> str:
     msg = f"{doc_id}:{action}:{exp_ts}".encode("utf-8")
     return hmac.new(settings.AUTH_SECRET_KEY.encode("utf-8"), msg, hashlib.sha256).hexdigest()
@@ -835,8 +854,7 @@ async def create_document(
             raise HTTPException(status_code=400, detail="Uploaded document exceeds 25MB limit.")
         file_hash = hashlib.sha256(raw_file_bytes).hexdigest()
         VAULT_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
-        safe_base = os.path.basename(payload.file_name).replace(" ", "_")
-        disk_name = f"{doc_id}_v1_{safe_base}"
+        disk_name = _build_safe_vault_disk_name(doc_id, 1, payload.file_name, force_pdf=False)
         (VAULT_STORAGE_ROOT / disk_name).write_bytes(raw_file_bytes)
         storage_uri = f"vault://documents/{disk_name}"
     else:
@@ -1886,15 +1904,16 @@ async def _resolve_campaign_document_context(conn: asyncpg.Connection, camp_id: 
                 asking_price = float(agg_rent)
 
     project_name = None
+    project_deed_fallback = None
     if prj_id:
         p_row = await conn.fetchrow(
-            "SELECT COALESCE(name_ar, name_en) AS pname, owner_customer_id, developer_customer_id, master_deed_number FROM projects WHERE project_id = $1",
+            "SELECT COALESCE(name_ar, name_en) AS pname, owner_customer_id, developer_customer_id, title_deed_number FROM projects WHERE project_id = $1",
             prj_id,
         )
         if p_row:
             project_name = p_row["pname"]
             own_id = own_id or p_row["owner_customer_id"] or p_row["developer_customer_id"]
-            deed_number = deed_number or p_row["master_deed_number"]
+            project_deed_fallback = p_row["title_deed_number"]
 
     # Resolve PMC contract if missing
     pmc_number = None
@@ -1925,7 +1944,7 @@ async def _resolve_campaign_document_context(conn: asyncpg.Connection, camp_id: 
             pmc_number = mc_row["contract_number"]
             own_id = own_id or mc_row["customer_id"]
 
-    # Resolve deed_number from asset_deeds hierarchy if not on building/project
+    # Resolve most specific deed_number from asset_deeds hierarchy (Unit -> Building -> Project), then fallback to project title_deed_number
     if not deed_number and (unit_id or bld_id or prj_id):
         deed_number = await conn.fetchval(
             """
@@ -1935,10 +1954,15 @@ async def _resolve_campaign_document_context(conn: asyncpg.Connection, camp_id: 
                 OR ($2::text IS NOT NULL AND building_id = $2)
                 OR ($3::text IS NOT NULL AND project_id = $3)
             )
-            ORDER BY is_primary DESC NULLS LAST, created_at DESC LIMIT 1
+            ORDER BY ($1::text IS NOT NULL AND unit_id = $1) DESC,
+                     ($2::text IS NOT NULL AND building_id = $2) DESC,
+                     is_primary DESC NULLS LAST,
+                     created_at DESC
+            LIMIT 1
             """,
             unit_id, bld_id, prj_id,
         )
+    deed_number = deed_number or project_deed_fallback
 
     owner_name = None
     if own_id:
@@ -2065,11 +2089,8 @@ async def _seal_and_get_document_bytes(
         return file_name, None, "text/html"
 
     ver = int(doc["version_no"] or 1)
-    safe_base = os.path.basename(file_name).replace(" ", "_")
-    if not safe_base.lower().endswith(".pdf"):
-        safe_base = f"{safe_base}.pdf"
     VAULT_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
-    disk_name = f"{document_id}_v{ver}_{safe_base}"
+    disk_name = _build_safe_vault_disk_name(document_id, ver, file_name, force_pdf=True)
     (VAULT_STORAGE_ROOT / disk_name).write_bytes(pdf_bytes)
 
     real_uri = f"vault://documents/{disk_name}"
@@ -2226,19 +2247,72 @@ async def generate_workflow_document(
                 eff_cust_id = existing_camp_doc["customer_id"] or cust_id
                 eff_bld_id = existing_camp_doc["building_id"] or building_id
                 eff_prj_id = existing_camp_doc["project_id"] or project_id
+                eff_unit_id = existing_camp_doc["unit_id"] or unit_id
                 eff_cust_name = camp_ctx.get("owner_name") or ex_meta.get("owner_name") or ex_meta.get("customer_name")
+                asset_res = await _resolve_doc_asset_hierarchy(conn, eff_prj_id, eff_bld_id, eff_unit_id)
+
+                # Re-seal stored PDF if metadata/owner was upgraded from generic fallback
+                eff_storage_uri = existing_camp_doc["storage_uri"]
+                eff_file_hash = existing_camp_doc["file_hash"]
+                prev_meta_raw = existing_camp_doc["metadata"]
+                prev_meta = json.loads(prev_meta_raw) if isinstance(prev_meta_raw, str) else dict(prev_meta_raw or {})
+                if prev_meta.get("customer_name") in (None, "العميل المستثمر") or prev_meta.get("property_name") in (None, "العقار الاستثماري") or not existing_camp_doc["customer_id"]:
+                    doc_render_ctx = {
+                        "document_id": existing_camp_doc["document_id"],
+                        "document_type_code": code,
+                        "document_type_name": dt["name"],
+                        "customer_id": eff_cust_id,
+                        "customer_name": eff_cust_name,
+                        "unit_id": eff_unit_id,
+                        "unit_number": camp_ctx.get("unit_number"),
+                        "asking_price": float(ex_meta.get("asking_price") or camp_ctx.get("asking_price") or 0.0),
+                        "building_id": asset_res["building_id"],
+                        "building_name": asset_res["building_name"],
+                        "project_id": asset_res["project_id"],
+                        "project_name": asset_res["project_name"],
+                        "contract_id": existing_camp_doc["contract_id"],
+                        "contract_number": ex_meta.get("contract_number") or camp_ctx.get("management_contract_number"),
+                        "lead_id": existing_camp_doc["lead_id"],
+                        "opportunity_id": existing_camp_doc["opportunity_id"],
+                        "task_id": existing_camp_doc["task_id"],
+                        "metadata": ex_meta,
+                        "file_name": existing_camp_doc["file_name"],
+                        "issued_at": existing_camp_doc["issued_at"] or date.today(),
+                        "created_at": existing_camp_doc["created_at"],
+                        "status": "ACTIVE",
+                        "version_no": int(existing_camp_doc["version_no"] or 1),
+                    }
+                    up_html = render_document_html(doc_render_ctx)
+                    up_pdf = await async_render_html_to_pdf_bytes(up_html)
+                    if up_pdf:
+                        VAULT_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+                        disk_name = _build_safe_vault_disk_name(
+                            existing_camp_doc["document_id"],
+                            int(existing_camp_doc["version_no"] or 1),
+                            existing_camp_doc["file_name"],
+                            force_pdf=True,
+                        )
+                        (VAULT_STORAGE_ROOT / disk_name).write_bytes(up_pdf)
+                        eff_storage_uri = f"vault://documents/{disk_name}"
+                        eff_file_hash = hashlib.sha256(up_pdf).hexdigest()
+
                 await conn.execute(
                     """
                     UPDATE documents
                     SET customer_id = COALESCE(customer_id, $1),
                         building_id = COALESCE(building_id, $2),
                         project_id = COALESCE(project_id, $3),
-                        metadata = $4::jsonb
-                    WHERE document_id = $5
+                        unit_id = COALESCE(unit_id, $4),
+                        metadata = $5::jsonb,
+                        storage_uri = $6,
+                        file_hash = $7
+                    WHERE document_id = $8
                     """,
-                    eff_cust_id, eff_bld_id, eff_prj_id, json.dumps(ex_meta, ensure_ascii=False), existing_camp_doc["document_id"]
+                    eff_cust_id, eff_bld_id, eff_prj_id, eff_unit_id,
+                    json.dumps(ex_meta, ensure_ascii=False),
+                    eff_storage_uri, eff_file_hash,
+                    existing_camp_doc["document_id"],
                 )
-                asset_res = await _resolve_doc_asset_hierarchy(conn, eff_prj_id, eff_bld_id, existing_camp_doc["unit_id"] or unit_id)
                 return ResponseEnvelope(data=DocumentOut(
                     document_id=existing_camp_doc["document_id"],
                     organization_id=existing_camp_doc["organization_id"],
@@ -2247,7 +2321,7 @@ async def generate_workflow_document(
                     document_type_name=dt["name"],
                     customer_id=eff_cust_id,
                     customer_name=eff_cust_name,
-                    unit_id=existing_camp_doc["unit_id"] or unit_id,
+                    unit_id=eff_unit_id,
                     unit_number=camp_ctx.get("unit_number"),
                     building_id=asset_res["building_id"],
                     building_name=asset_res["building_name"],
@@ -2260,8 +2334,8 @@ async def generate_workflow_document(
                     notes=existing_camp_doc["notes"],
                     metadata=ex_meta,
                     file_name=existing_camp_doc["file_name"],
-                    storage_uri=existing_camp_doc["storage_uri"],
-                    file_hash=existing_camp_doc["file_hash"],
+                    storage_uri=eff_storage_uri,
+                    file_hash=eff_file_hash,
                     version_no=int(existing_camp_doc["version_no"] or 1),
                     issued_at=existing_camp_doc["issued_at"],
                     expires_at=existing_camp_doc["expires_at"],
@@ -2469,9 +2543,10 @@ async def generate_workflow_document(
         },
     )
 
-    # Determine file name
+    # Determine file name (strip long English parenthetical subtitle so filenames stay concise and readable)
     doc_id = await get_next_id(conn, "documents", "document")
-    type_name_clean = dt["name"].replace(" ", "_")
+    short_dt_name = dt["name"].split("(")[0].strip() or dt["name"]
+    type_name_clean = short_dt_name.replace(" ", "_")
     prop_clean = property_name.replace(" ", "_").replace("-", "_")
     file_name = f"{type_name_clean}_{prop_clean}_{doc_id}.pdf"
     if payload.custom_title:
@@ -2520,10 +2595,7 @@ async def generate_workflow_document(
     pdf_bytes = await async_render_html_to_pdf_bytes(rendered_html)
     if pdf_bytes:
         VAULT_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
-        safe_base = os.path.basename(file_name).replace(" ", "_")
-        if not safe_base.lower().endswith(".pdf"):
-            safe_base = f"{safe_base}.pdf"
-        disk_name = f"{doc_id}_v{next_version_no}_{safe_base}"
+        disk_name = _build_safe_vault_disk_name(doc_id, next_version_no, file_name, force_pdf=True)
         (VAULT_STORAGE_ROOT / disk_name).write_bytes(pdf_bytes)
         storage_uri = f"vault://documents/{disk_name}"
         file_hash = hashlib.sha256(pdf_bytes).hexdigest()
@@ -2637,8 +2709,7 @@ async def upload_document_version(
             raise HTTPException(status_code=400, detail="Uploaded version file is empty.")
         file_hash = hashlib.sha256(raw_file_bytes).hexdigest()
         VAULT_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
-        safe_base = os.path.basename(new_file_name).replace(" ", "_")
-        disk_name = f"{document_id}_v{next_ver}_{safe_base}"
+        disk_name = _build_safe_vault_disk_name(document_id, next_ver, new_file_name, force_pdf=False)
         (VAULT_STORAGE_ROOT / disk_name).write_bytes(raw_file_bytes)
         new_uri = f"vault://documents/{disk_name}"
     else:

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="RE CRM Logo">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e3a8a"/>
+      <stop offset="60%" stop-color="#172554"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Brand Rounded Badge -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bgGrad)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.5"/>
+
+  <!-- Modern Real Estate Tower (Left/Center) -->
+  <path d="M16 50V20l14-8v38H16z" fill="#ffffff"/>
+  <!-- Tower Accent Windows -->
+  <rect x="20" y="23" width="3.5" height="4" rx="0.8" fill="#1e3a8a"/>
+  <rect x="20" y="30" width="3.5" height="4" rx="0.8" fill="#1e3a8a"/>
+  <rect x="20" y="37" width="3.5" height="4" rx="0.8" fill="#1e3a8a"/>
+  <rect x="25.5" y="19" width="2.5" height="23" rx="0.8" fill="#0ea5e9" fill-opacity="0.85"/>
+
+  <!-- Residential Villa / Roof Wing (Right) -->
+  <path d="M32 50V30l16 8.5V50H32z" fill="#e0f2fe"/>
+  <path d="M30 29l19 10" stroke="url(#goldGrad)" stroke-width="3.2" stroke-linecap="round"/>
+
+  <!-- Golden Real Estate Arch / Portal -->
+  <path d="M37 50v-7.5a3.5 3.5 0 0 1 7 0V50h-7z" fill="url(#goldGrad)"/>
+
+  <!-- Base Horizon Line -->
+  <rect x="12" y="49.5" width="40" height="2.5" rx="1.25" fill="#38bdf8"/>
+</svg>

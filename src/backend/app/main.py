@@ -3,7 +3,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request, status, HTTPException
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
@@ -264,6 +264,32 @@ app.include_router(webhooks.saudi_router, prefix=settings.API_PREFIX)
 
 # Mount Static UI prototype
 UI_DIR = Path(__file__).resolve().parent.parent.parent / "ui"
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def serve_root_favicon_ico():
+    ico_path = UI_DIR / "favicon.ico"
+    if ico_path.exists():
+        return FileResponse(str(ico_path), media_type="image/x-icon", headers={"Cache-Control": "public, max-age=86400"})
+    raise HTTPException(status_code=404, detail="Favicon not found")
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+async def serve_root_favicon_svg():
+    svg_path = UI_DIR / "favicon.svg"
+    if svg_path.exists():
+        return FileResponse(str(svg_path), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+    raise HTTPException(status_code=404, detail="Favicon SVG not found")
+
+
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+async def serve_root_apple_touch_icon():
+    png_path = UI_DIR / "apple-touch-icon.png"
+    if png_path.exists():
+        return FileResponse(str(png_path), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    raise HTTPException(status_code=404, detail="Apple touch icon not found")
+
+
 if UI_DIR.exists():
     app.mount("/ui", StaticFiles(directory=str(UI_DIR), html=True), name="ui")
 

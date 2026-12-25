@@ -5313,7 +5313,8 @@ class WorkflowEngine:
         payment_reference: Optional[str] = None,
         amount: Optional[float] = None,
         user_id: Optional[str] = None,
-        notes: Optional[str] = None
+        notes: Optional[str] = None,
+        _skip_campaign_auto_unlock: bool = False,
     ) -> Dict[str, Any]:
         """
         Registers payment collection for a statutory Saudi fee invoice.
@@ -5435,6 +5436,61 @@ class WorkflowEngine:
                     now_dt, opp_id, lead_id
                 )
 
+        # Auto-unlock Marketing Launch when all campaign invoices (AP/AR) are paid
+        all_campaign_settled = False
+        unlocked_launch_task = None
+        if inv_camp_id and not _skip_campaign_auto_unlock:
+            unpaid_camp_cnt = await conn.fetchval(
+                """
+                SELECT count(*) FROM invoices
+                WHERE campaign_id = $1 AND status NOT IN ('PAID', 'CANCELLED')
+                """,
+                inv_camp_id,
+            )
+            all_campaign_settled = (unpaid_camp_cnt == 0)
+            if all_campaign_settled:
+                fin_task = await conn.fetchrow(
+                    """
+                    SELECT * FROM tasks
+                    WHERE campaign_id = $1
+                      AND template_id = 'TASK_MKT_FINANCE_SETTLEMENT'
+                      AND status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
+                    ORDER BY created_at ASC LIMIT 1
+                    """,
+                    inv_camp_id,
+                )
+                if fin_task:
+                    await conn.execute(
+                        """
+                        UPDATE tasks
+                        SET status = 'COMPLETED',
+                            completed_at = $1,
+                            completion_payload = $2::jsonb
+                        WHERE task_id = $3
+                        """,
+                        now_dt,
+                        json.dumps({"outcome": "PAYMENT_CONFIRMED", "auto_unlocked_by_invoice": invoice_id, "payment_reference": p_ref}),
+                        fin_task["task_id"],
+                    )
+                    mkt_user = await conn.fetchval(
+                        """
+                        SELECT u.user_id FROM users u
+                        JOIN user_roles ur ON u.user_id = ur.user_id
+                        JOIN roles r ON ur.role_id = r.role_id
+                        WHERE u.status = 'ACTIVE' AND r.role_code = 'MARKETING'
+                        ORDER BY u.created_at ASC LIMIT 1
+                        """
+                    ) or effective_user_id
+                    unlocked_launch_task, _ = await WorkflowEngine.spawn_task_from_template(
+                        conn=conn,
+                        template_id="TASK_MKT_LAUNCH_LISTINGS",
+                        customer_id=fin_task.get("customer_id"),
+                        assigned_user_id=mkt_user,
+                        priority=fin_task.get("priority") or "NORMAL",
+                        parent_task_id=fin_task["task_id"],
+                        campaign_id=inv_camp_id,
+                    )
+
         updated_row = await conn.fetchrow(
             """
             SELECT inv.*,
@@ -5450,6 +5506,8 @@ class WorkflowEngine:
         )
         res = dict(updated_row)
         res["all_fees_collected"] = all_collected
+        res["all_campaign_invoices_settled"] = all_campaign_settled
+        res["unlocked_launch_task"] = unlocked_launch_task
         res["subtotal"] = float(res.get("subtotal") or 0)
         res["vat_rate"] = float(res.get("vat_rate") or 0)
         res["vat_amount"] = float(res.get("vat_amount") or 0)
@@ -5885,12 +5943,23 @@ class WorkflowEngine:
                     c_params.append(int(merged_in[int_col]))
                     c_sets.append(f"{int_col} = ${len(c_params)}")
 
+            if merged_in.get("payment_terms"):
+                pt_val = str(merged_in["payment_terms"]).strip().upper()
+                if pt_val in ("PREPAID", "POSTPAID", "WALLET"):
+                    c_params.append(pt_val)
+                    c_sets.append(f"payment_terms = ${len(c_params)}")
+
+            if merged_in.get("payment_terms_notes"):
+                c_params.append(str(merged_in["payment_terms_notes"]).strip())
+                c_sets.append(f"payment_terms_notes = ${len(c_params)}")
+
             if c_sets:
                 c_params.append(camp_id)
                 await conn.execute(
                     f"UPDATE campaigns SET {', '.join(c_sets)} WHERE campaign_id = ${len(c_params)}",
                     *c_params,
                 )
+                camp_row = await conn.fetchrow("SELECT * FROM campaigns WHERE campaign_id = $1", camp_id)
 
             from app.routers.documents import generate_workflow_document, _resolve_campaign_document_context
             from app.schemas.documents import DocumentGenerateIn
@@ -5899,8 +5968,43 @@ class WorkflowEngine:
             dummy_req = StarletteRequest({"type": "http", "client": ("127.0.0.1", 8000), "headers": []})
             generated_docs: List[str] = []
             generated_invoices: List[Dict[str, Any]] = []
+            settled_invoices: List[str] = []
             paused_listings: List[str] = []
             published_listings: List[str] = []
+            override_next_tmpl: Optional[str] = None
+            override_next_user: Optional[str] = None
+
+            async def _ensure_actor_can_settle_or_override() -> bool:
+                r_codes = await conn.fetch(
+                    "SELECT r.role_code FROM user_roles ur JOIN roles r ON ur.role_id = r.role_id WHERE ur.user_id = $1",
+                    user_id,
+                )
+                role_set = {r["role_code"] for r in r_codes}
+                return bool(role_set & {"SYS_ADMIN", "ADMIN", "FINANCE", "ACCOUNTANT", "SALES_MANAGER", "BRANCH_MANAGER"})
+
+            async def _settle_all_pending_campaign_invoices() -> List[str]:
+                can_pay = await _ensure_actor_can_settle_or_override()
+                if not can_pay:
+                    raise ValueError("سداد فواتير الدعاية والإعلان يتطلب صلاحية المالية أو المحاسبة أو الإدارة. يمكنك اختيار 'إحالة لفريق المالية' ليقوم المحاسب بسداد الفاتورة أولاً.")
+                pending_rows = await conn.fetch(
+                    "SELECT invoice_id, invoice_number, total_amount FROM invoices WHERE campaign_id = $1 AND status = 'PENDING'",
+                    camp_id,
+                )
+                paid_ids: List[str] = []
+                p_method = str(merged_in.get("payment_method") or "BANK_TRANSFER").strip()
+                p_ref = str(merged_in.get("payment_reference") or "").strip() or None
+                for pr in pending_rows:
+                    await WorkflowEngine.collect_fee_invoice(
+                        conn=conn,
+                        invoice_id=pr["invoice_id"],
+                        payment_method=p_method,
+                        payment_reference=p_ref,
+                        user_id=user_id,
+                        notes=notes,
+                        _skip_campaign_auto_unlock=True,
+                    )
+                    paid_ids.append(pr["invoice_number"])
+                return paid_ids
 
             # Auto-enrich campaign links from hierarchy when scope is defined
             camp_ctx = await _resolve_campaign_document_context(conn, camp_id)
@@ -5958,18 +6062,87 @@ class WorkflowEngine:
                 )
                 generated_invoices = bill_res.get("invoices", [])
 
+                eff_terms = (camp_row.get("payment_terms") or "PREPAID").upper()
+                has_unpaid = any(inv.get("status") == "PENDING" for inv in generated_invoices)
+                if eff_terms == "PREPAID" and has_unpaid:
+                    override_next_tmpl = "TASK_MKT_FINANCE_SETTLEMENT"
+                else:
+                    override_next_tmpl = "TASK_MKT_LAUNCH_LISTINGS"
+
+            elif tmpl_id == "TASK_MKT_FINANCE_SETTLEMENT":
+                if outcome == "APPROVED_POSTPAID":
+                    can_override = await _ensure_actor_can_settle_or_override()
+                    if not can_override:
+                        raise ValueError("اعتماد الدفع الآجل أو الرصيد المسبق يتطلب صلاحية المالية أو الإدارة.")
+                    new_terms = str(merged_in.get("payment_terms") or "POSTPAID").strip().upper()
+                    if new_terms not in ("POSTPAID", "WALLET"):
+                        new_terms = "POSTPAID"
+                    terms_note = str(merged_in.get("payment_terms_notes") or notes or "").strip()
+                    if not terms_note:
+                        raise ValueError("يرجى توضيح مبرر ومرجع الموافقة على الدفع الآجل أو الرصيد المسبق في الملاحظات.")
+                    await conn.execute(
+                        "UPDATE campaigns SET payment_terms = $1, payment_terms_notes = $2 WHERE campaign_id = $3",
+                        new_terms, terms_note, camp_id,
+                    )
+                else:
+                    # PAYMENT_CONFIRMED: settle pending invoices if requested inline, otherwise assert all are PAID
+                    if merged_in.get("pay_pending_invoices"):
+                        settled_invoices = await _settle_all_pending_campaign_invoices()
+                    unpaid_invs = await conn.fetch(
+                        "SELECT invoice_number, total_amount FROM invoices WHERE campaign_id = $1 AND status = 'PENDING'",
+                        camp_id,
+                    )
+                    if unpaid_invs:
+                        inv_desc = "، ".join(f"{r['invoice_number']} ({float(r['total_amount']):,.2f} ر.س)" for r in unpaid_invs)
+                        raise ValueError(f"لا يمكن تأكيد السداد: لا تزال توجد فواتير معلقة غير مسددة: {inv_desc}. يرجى السداد عبر شاشة المالية أو تفعيل خيار تأكيد السداد المباشر.")
+
             elif tmpl_id == "TASK_MKT_LAUNCH_LISTINGS":
-                await conn.execute("UPDATE campaigns SET status = 'ACTIVE' WHERE campaign_id = $1", camp_id)
-                pub_rows = await conn.fetch(
-                    """
-                    UPDATE listings
-                    SET status = 'PUBLISHED', published_at = COALESCE(published_at, NOW())
-                    WHERE campaign_id = $1 AND status = 'DRAFT'
-                    RETURNING listing_id
-                    """,
-                    camp_id,
-                )
-                published_listings = [r["listing_id"] for r in pub_rows]
+                if outcome == "RETURN_TO_FINANCE":
+                    override_next_tmpl = "TASK_MKT_FINANCE_SETTLEMENT"
+                else:
+                    # Pre-launch financial clearance gate (supports inline payment OR approved Postpaid/Wallet override)
+                    if merged_in.get("pay_pending_invoices"):
+                        settled_invoices = await _settle_all_pending_campaign_invoices()
+                    elif merged_in.get("approve_postpaid"):
+                        can_override = await _ensure_actor_can_settle_or_override()
+                        if not can_override:
+                            raise ValueError("اعتماد الدفع الآجل (POSTPAID) يتطلب صلاحية المالية أو الإدارة. اختر 'إحالة لفريق المالية' ليقوم المحاسب باعتمادها.")
+                        new_terms = str(merged_in.get("payment_terms") or "POSTPAID").strip().upper()
+                        if new_terms not in ("POSTPAID", "WALLET"):
+                            new_terms = "POSTPAID"
+                        terms_note = str(merged_in.get("payment_terms_notes") or notes or "").strip()
+                        if not terms_note:
+                            raise ValueError("يرجى إدخال مرجع أو مبرر الموافقة على الدفع الآجل / رصيد المحفظة قبل إطلاق الحملة.")
+                        await conn.execute(
+                            "UPDATE campaigns SET payment_terms = $1, payment_terms_notes = $2 WHERE campaign_id = $3",
+                            new_terms, terms_note, camp_id,
+                        )
+                        camp_row = await conn.fetchrow("SELECT * FROM campaigns WHERE campaign_id = $1", camp_id)
+
+                    eff_terms = (camp_row.get("payment_terms") or "PREPAID").upper()
+                    if eff_terms == "PREPAID":
+                        unpaid_invs = await conn.fetch(
+                            "SELECT invoice_number, total_amount, direction FROM invoices WHERE campaign_id = $1 AND status = 'PENDING'",
+                            camp_id,
+                        )
+                        if unpaid_invs:
+                            inv_desc = "، ".join(f"{r['invoice_number']} ({float(r['total_amount']):,.2f} ر.س)" for r in unpaid_invs)
+                            raise ValueError(
+                                f"تنبيه حوكمة مالية — حظر الإطلاق قبل السداد: توجد فواتير حملة غير مسددة ({inv_desc}) وآلية الدفع مسبقة (PREPAID). "
+                                f"الحلول المتاحة: (1) سداد الفاتورة عبر المالية أو تفعيل خيار السداد المباشر، أو (2) اعتماد الدفع الآجل/المحفظة بموافقة مالية، أو (3) إحالة المهمة لفريق المالية."
+                            )
+
+                    await conn.execute("UPDATE campaigns SET status = 'ACTIVE' WHERE campaign_id = $1", camp_id)
+                    pub_rows = await conn.fetch(
+                        """
+                        UPDATE listings
+                        SET status = 'PUBLISHED', published_at = COALESCE(published_at, NOW())
+                        WHERE campaign_id = $1 AND status = 'DRAFT'
+                        RETURNING listing_id
+                        """,
+                        camp_id,
+                    )
+                    published_listings = [r["listing_id"] for r in pub_rows]
 
             elif tmpl_id == "TASK_MKT_CLOSE_SETTLE":
                 await conn.execute("UPDATE campaigns SET status = 'COMPLETED' WHERE campaign_id = $1", camp_id)
@@ -5996,14 +6169,49 @@ class WorkflowEngine:
                 completed_at=now_dt,
             )
 
-            next_task = await WorkflowEngine.spawn_next_workflow_task(
-                conn=conn,
-                current_task={**dict(task), "campaign_id": camp_id, "customer_id": task.get("customer_id") or camp_ctx.get("owner_customer_id")},
-                outcome=outcome,
-                user_id=user_id,
-                priority=task.get("priority") or "NORMAL",
-                parent_task_id=task_id,
-            )
+            if override_next_tmpl:
+                next_role = await conn.fetchval(
+                    "SELECT owner_role FROM workflow_templates WHERE template_id = $1",
+                    override_next_tmpl,
+                )
+                if next_role in ("ACCOUNTANT", "FINANCE"):
+                    override_next_user = await conn.fetchval(
+                        """
+                        SELECT u.user_id FROM users u
+                        JOIN user_roles ur ON u.user_id = ur.user_id
+                        JOIN roles r ON ur.role_id = r.role_id
+                        WHERE u.status = 'ACTIVE' AND r.role_code IN ('ACCOUNTANT', 'FINANCE')
+                        ORDER BY u.created_at ASC LIMIT 1
+                        """
+                    )
+                elif next_role == "MARKETING":
+                    override_next_user = await conn.fetchval(
+                        """
+                        SELECT u.user_id FROM users u
+                        JOIN user_roles ur ON u.user_id = ur.user_id
+                        JOIN roles r ON ur.role_id = r.role_id
+                        WHERE u.status = 'ACTIVE' AND r.role_code = 'MARKETING'
+                        ORDER BY u.created_at ASC LIMIT 1
+                        """
+                    )
+                next_task, _ = await WorkflowEngine.spawn_task_from_template(
+                    conn=conn,
+                    template_id=override_next_tmpl,
+                    customer_id=task.get("customer_id") or camp_ctx.get("owner_customer_id"),
+                    assigned_user_id=override_next_user or task.get("assigned_user_id") or user_id,
+                    priority=task.get("priority") or "NORMAL",
+                    parent_task_id=task_id,
+                    campaign_id=camp_id,
+                )
+            else:
+                next_task = await WorkflowEngine.spawn_next_workflow_task(
+                    conn=conn,
+                    current_task={**dict(task), "campaign_id": camp_id, "customer_id": task.get("customer_id") or camp_ctx.get("owner_customer_id")},
+                    outcome=outcome,
+                    user_id=user_id,
+                    priority=task.get("priority") or "NORMAL",
+                    parent_task_id=task_id,
+                )
 
             return {
                 "task_id": task_id,
@@ -6016,6 +6224,7 @@ class WorkflowEngine:
                     "outcome": outcome,
                     "generated_documents": generated_docs,
                     "generated_invoices": generated_invoices,
+                    "settled_invoices": settled_invoices,
                     "published_listings": published_listings,
                     "paused_listings": paused_listings,
                     "next_task": next_task,

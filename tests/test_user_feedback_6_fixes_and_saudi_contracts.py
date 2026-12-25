@@ -82,7 +82,10 @@ def test_item2_unit_status_displayed_in_task_qualification_tab():
     Unit_Status (حالة الوحدة) is displayed in task execution modals under
     سجلات ومعطيات دعم اتخاذ القرار -> تاب بيانات التأهيل (#comp-solvency-content) whenever unitCardHtml renders.
     """
-    tasks_html = (ROOT_DIR / "src" / "ui" / "tasks.html").read_text(encoding="utf-8")
+    tasks_ui_parts = [(ROOT_DIR / "src" / "ui" / "tasks.html").read_text(encoding="utf-8")]
+    for js_mod in sorted((ROOT_DIR / "src" / "ui" / "js" / "tasks").glob("*.js")):
+        tasks_ui_parts.append(js_mod.read_text(encoding="utf-8"))
+    tasks_html = "\n".join(tasks_ui_parts)
     assert "data-unit-status=" in tasks_html
     assert "حالة الوحدة:" in tasks_html
     assert "unitStatusBadgeHtml" in tasks_html

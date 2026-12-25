@@ -26,6 +26,7 @@ async def test_marketing_contracts_billing_workflow_pnl_and_autopaused_listings(
     created_inv_ids = []
     created_comm_ids = []
     created_con_ids = []
+    created_prj_id = None
     created_bld_id = None
     created_cust_id = None
 
@@ -46,8 +47,9 @@ async def test_marketing_contracts_billing_workflow_pnl_and_autopaused_listings(
         ) or "user-51"
         headers = {"X-User-ID": admin_id}
 
-        # Seed dedicated test owner & building with real title deed
+        # Seed dedicated test owner, project, & building with real title deed
         created_cust_id = "test-mkt-owner-9901"
+        created_prj_id = "test-mkt-prj-9901"
         created_bld_id = "test-mkt-bld-9901"
         await conn.execute(
             """
@@ -59,15 +61,30 @@ async def test_marketing_contracts_billing_workflow_pnl_and_autopaused_listings(
         )
         await conn.execute(
             """
-            INSERT INTO buildings (building_id, building_code, name, city_id, owner_customer_id, title_deed_number, floors_count)
-            VALUES ($1, 'BLD-MKT-9901', 'برج العيادات الطبية النموذجي', $2, $3, '3409988771', 4)
-            ON CONFLICT (building_id) DO UPDATE SET owner_customer_id = EXCLUDED.owner_customer_id, title_deed_number = EXCLUDED.title_deed_number
+            INSERT INTO projects (project_id, organization_id, name_ar, name_en, owner_customer_id, city_id, title_deed_number, status)
+            VALUES ($1, $2, 'مشروع المجمع الطبي الحديث', 'Modern Medical Park', $3, $4, '1000998877', 'ACTIVE')
+            ON CONFLICT (project_id) DO UPDATE SET title_deed_number = EXCLUDED.title_deed_number
             """,
-            created_bld_id, city_id, created_cust_id,
+            created_prj_id, org_id, created_cust_id, city_id,
+        )
+        await conn.execute(
+            """
+            INSERT INTO buildings (building_id, project_id, building_code, name, city_id, owner_customer_id, title_deed_number, floors_count)
+            VALUES ($1, $2, 'BLD-MKT-9901', 'برج العيادات الطبية النموذجي', $3, $4, '3409988771', 4)
+            ON CONFLICT (building_id) DO UPDATE SET project_id = EXCLUDED.project_id, owner_customer_id = EXCLUDED.owner_customer_id, title_deed_number = EXCLUDED.title_deed_number
+            """,
+            created_bld_id, created_prj_id, city_id, created_cust_id,
         )
 
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # Verify /api/v1/marketing/form-catalogs returns projects, buildings, owners, management_contracts, vendors without 422
+            cat_res = await client.get("/api/v1/marketing/form-catalogs", headers=headers)
+            assert cat_res.status_code == 200, cat_res.text
+            cats = cat_res.json()["data"]
+            assert any(b["building_id"] == created_bld_id and b["building_name"] == "برج العيادات الطبية النموذجي" for b in cats["buildings"])
+            assert any(o["customer_id"] == created_cust_id for o in cats["owners"])
+            assert len(cats["vendors"]) > 0
             # ------------------------------------------------------------------
             # 1. Campaign Creation + Document Anti-Duplication & Real Hydration
             # ------------------------------------------------------------------
@@ -120,6 +137,16 @@ async def test_marketing_contracts_billing_workflow_pnl_and_autopaused_listings(
             assert "سلمان العقيل" in (doc2.get("customer_name") or "")
             assert doc2["metadata"].get("deed_number") == "3409988771"
             assert doc2["metadata"].get("property_name") != "العقار الاستثماري"
+
+            # Verify REGA_AD_AUTHORIZATION & CAMPAIGN_EXECUTION_ORDER also generate cleanly on project-linked campaign
+            for extra_code in ("REGA_AD_AUTHORIZATION", "CAMPAIGN_EXECUTION_ORDER"):
+                ex_res = await client.post(
+                    "/api/v1/documents/generate",
+                    headers=headers,
+                    json={"document_type_code": extra_code, "custom_payload": {"campaign_id": camp1_id}},
+                )
+                assert ex_res.status_code == 201, ex_res.text
+                created_doc_ids.append(ex_res.json()["data"]["document_id"])
 
             # Force new version -> archives v1 and creates v2
             d3_res = await client.post(
@@ -259,11 +286,11 @@ async def test_marketing_contracts_billing_workflow_pnl_and_autopaused_listings(
             t3 = bt2["next_task"]
             assert t3["template_id"] == "TASK_MKT_BUDGET_APPROVAL"
 
-            # Step 3/6: TASK_MKT_BUDGET_APPROVAL -> generates Ad Contract + Exec Order + AP invoice & spawns TASK_MKT_LAUNCH_LISTINGS
+            # Step 3/7: TASK_MKT_BUDGET_APPROVAL (PREPAID) -> generates Ad Contract + Exec Order + AP invoice & spawns TASK_MKT_FINANCE_SETTLEMENT
             s3 = await client.post(
                 f"/api/v1/tasks/{t3['task_id']}/complete",
                 headers=headers,
-                json={"outcome": "BUDGET_APPROVED", "funding_source": "AGENCY", "budget": 5000.0, "vendor_id": "ven-mkt-meta"},
+                json={"outcome": "BUDGET_APPROVED", "funding_source": "AGENCY", "payment_terms": "PREPAID", "budget": 5000.0, "vendor_id": "ven-mkt-meta"},
             )
             assert s3.status_code == 200, s3.text
             bt3 = s3.json()["data"]["business_transition"]
@@ -271,10 +298,57 @@ async def test_marketing_contracts_billing_workflow_pnl_and_autopaused_listings(
             created_doc_ids.extend(bt3["generated_documents"])
             assert len(bt3["generated_invoices"]) == 1
             created_inv_ids.extend([i["invoice_id"] for i in bt3["generated_invoices"]])
-            t4 = bt3["next_task"]
-            assert t4["template_id"] == "TASK_MKT_LAUNCH_LISTINGS"
+            camp2_ap_inv_id = bt3["generated_invoices"][0]["invoice_id"]
+            t_fin = bt3["next_task"]
+            assert t_fin["template_id"] == "TASK_MKT_FINANCE_SETTLEMENT"
 
-            # Step 4/6: TASK_MKT_LAUNCH_LISTINGS -> activates campaign, publishes draft listing & spawns TASK_MKT_MID_REVIEW
+            # Trying to confirm Finance settlement BEFORE paying invoice MUST fail (400)
+            s_fin_block = await client.post(
+                f"/api/v1/tasks/{t_fin['task_id']}/complete",
+                headers=headers,
+                json={"outcome": "PAYMENT_CONFIRMED"},
+            )
+            assert s_fin_block.status_code == 400
+
+            # Paying the AP invoice via Finance auto-updates actual_spend, completes TASK_MKT_FINANCE_SETTLEMENT, and unlocks TASK_MKT_LAUNCH_LISTINGS!
+            pay_camp2 = await client.post(
+                f"/api/v1/invoices/{camp2_ap_inv_id}/collect",
+                headers=headers,
+                json={"payment_method": "BANK_TRANSFER", "payment_reference": "AP-VCH-CAMP2"},
+            )
+            assert pay_camp2.status_code == 200, pay_camp2.text
+            fin_st = await conn.fetchval("SELECT status FROM tasks WHERE task_id = $1", t_fin["task_id"])
+            assert fin_st == "COMPLETED"
+            t4 = await conn.fetchrow(
+                "SELECT * FROM tasks WHERE campaign_id = $1 AND template_id = 'TASK_MKT_LAUNCH_LISTINGS' AND status = 'PENDING' LIMIT 1",
+                camp2_id,
+            )
+            assert t4 is not None
+
+            # Also verify Pre-Launch Payment Gate directly on TASK_MKT_LAUNCH_LISTINGS when an unpaid invoice is introduced under PREPAID:
+            extra_unpaid_inv = "test-mkt-unpaid-gate"
+            created_inv_ids.append(extra_unpaid_inv)
+            await conn.execute(
+                """
+                INSERT INTO invoices (
+                    invoice_id, invoice_number, invoice_type, direction, payer_type,
+                    vendor_id, campaign_id, transaction_type, subtotal, vat_rate, vat_amount, total_amount, amount_paid, status
+                ) VALUES ($1, 'VCH-TEST-GATE-9901', 'VENDOR_PAYABLE', 'AP', 'AGENCY', 'ven-mkt-meta', $2, 'MARKETING', 100, 15, 15, 115, 0, 'PENDING')
+                """,
+                extra_unpaid_inv, camp2_id,
+            )
+            s4_blocked = await client.post(
+                f"/api/v1/tasks/{t4['task_id']}/complete",
+                headers=headers,
+                json={"outcome": "LAUNCHED"},
+            )
+            assert s4_blocked.status_code == 400
+            assert "VCH-TEST-GATE-9901" in s4_blocked.text
+
+            # Cancel extra dummy unpaid gate invoice and proceed with clean Step 5/7 launch
+            await conn.execute("UPDATE invoices SET status = 'CANCELLED' WHERE invoice_id = $1", extra_unpaid_inv)
+
+            # Step 5/7: TASK_MKT_LAUNCH_LISTINGS -> activates campaign, publishes draft listing & spawns TASK_MKT_MID_REVIEW
             s4 = await client.post(
                 f"/api/v1/tasks/{t4['task_id']}/complete",
                 headers=headers,
@@ -286,7 +360,7 @@ async def test_marketing_contracts_billing_workflow_pnl_and_autopaused_listings(
             t5 = bt4["next_task"]
             assert t5["template_id"] == "TASK_MKT_MID_REVIEW"
 
-            # Step 5/6: TASK_MKT_MID_REVIEW -> logs impressions & clicks, computes CTR/CPC & spawns TASK_MKT_CLOSE_SETTLE
+            # Step 6/7: TASK_MKT_MID_REVIEW -> logs impressions & clicks, computes CTR/CPC & spawns TASK_MKT_CLOSE_SETTLE
             s5 = await client.post(
                 f"/api/v1/tasks/{t5['task_id']}/complete",
                 headers=headers,
@@ -468,6 +542,8 @@ async def test_marketing_contracts_billing_workflow_pnl_and_autopaused_listings(
             await conn.execute("DELETE FROM units WHERE unit_id = ANY($1::text[])", created_unit_ids)
         if created_bld_id:
             await conn.execute("DELETE FROM buildings WHERE building_id = $1", created_bld_id)
+        if created_prj_id:
+            await conn.execute("DELETE FROM projects WHERE project_id = $1", created_prj_id)
         if created_cust_id:
             await conn.execute("DELETE FROM customers WHERE customer_id = $1", created_cust_id)
         await conn.close()

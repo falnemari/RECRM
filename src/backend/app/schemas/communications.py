@@ -163,6 +163,10 @@ class TaskCompleteIn(BaseModel):
     vendor_id: Optional[str] = None
     funding_source: Optional[str] = None
     owner_share_percent: Optional[float] = None
+    payment_terms: Optional[str] = None
+    payment_terms_notes: Optional[str] = None
+    pay_pending_invoices: Optional[bool] = False
+    approve_postpaid: Optional[bool] = False
     budget: Optional[float] = None
     actual_spend: Optional[float] = None
     rega_ad_license_number: Optional[str] = None

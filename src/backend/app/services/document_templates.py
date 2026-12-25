@@ -3545,8 +3545,8 @@ def render_advertising_media_contract(doc: Dict[str, Any], meta: Dict[str, Any])
         <div class="info-item"><span class="info-label">رقم ترخيص الإعلان العقاري (فال):</span><span class="info-val" style="font-family:monospace; font-weight:800; color:#15803d;">{rega_ad_lic}</span></div>
         <div class="info-item"><span class="info-label">الطرف الأول (طالب الإعلان / المالك):</span><span class="info-val" style="font-weight:700;">{advertiser_name}</span></div>
         <div class="info-item"><span class="info-label">الطرف الثاني (المنشأة المعلنة المرخصة):</span><span class="info-val" style="font-weight:700;">مكتب معاذ خضر النمري للخدمات العقارية (فال: 1200050420)</span></div>
-        <div class="info-item"><span class="info-label">مسمى الحملة / المشروع المعلن عنه:</span><span class="info-val">{camp_name}</span></div>
-        <div class="info-item"><span class="info-label">فترة التشغيل والنشر الإعلاني:</span><span class="info-val">من {start_dt} إلى {end_dt}</span></div>
+        <div class="info-item"><span class="info-label">مسمى الحملة / المشروع المعلن عنه:</span><span class="info-val">{camp_name}{f" ({meta.get('property_name')})" if meta.get('property_name') and meta.get('property_name') != camp_name else ""}</span></div>
+        <div class="info-item"><span class="info-label">فترة التشغيل والنشر الإعلاني:</span><span class="info-val">من {start_dt} إلى {end_dt}{f" • صك ({meta.get('deed_number')})" if meta.get('deed_number') else ""}</span></div>
         <div class="info-item" style="grid-column: 1 / -1;"><span class="info-label">القنوات والمنصات الإعلانية المعتمدة:</span><span class="info-val">{channels} (معرف تتبع الأداء UTM: <code>{utm_code}</code>)</span></div>
     </div>
 
@@ -3659,8 +3659,8 @@ def render_campaign_execution_order(doc: Dict[str, Any], meta: Dict[str, Any]) -
     </div>
 
     <div class="info-grid">
-        <div class="info-item"><span class="info-label">مسمى الحملة المعتمدة:</span><span class="info-val" style="font-weight:700;">{camp_name}</span></div>
-        <div class="info-item"><span class="info-label">فترة التشغيل المعتمدة:</span><span class="info-val">من {start_dt} إلى {end_dt}</span></div>
+        <div class="info-item"><span class="info-label">مسمى الحملة المعتمدة:</span><span class="info-val" style="font-weight:700;">{camp_name}{f" — {meta.get('property_name')}" if meta.get('property_name') and meta.get('property_name') != camp_name else ""}</span></div>
+        <div class="info-item"><span class="info-label">فترة التشغيل المعتمدة:</span><span class="info-val">من {start_dt} إلى {end_dt}{f" • المالك: {meta.get('owner_name')}" if meta.get('owner_name') else ""}</span></div>
         <div class="info-item"><span class="info-label">معلمات التتبع الذكي (UTM):</span><span class="info-val" style="font-family:monospace;">source={utm_src} | medium={utm_med} | campaign={utm_cmp}</span></div>
         <div class="info-item"><span class="info-label">الجهة المنفذة والمشرفة:</span><span class="info-val">إدارة التسويق والحملات — مكتب معاذ خضر النمري (فال: 1200050420)</span></div>
     </div>

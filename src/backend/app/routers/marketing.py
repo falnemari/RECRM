@@ -77,6 +77,8 @@ async def compute_campaigns_pnl_rows(
             ven.vendor_name,
             COALESCE(c.funding_source, 'AGENCY') AS funding_source,
             COALESCE(c.owner_share_percent, 0) AS owner_share_percent,
+            COALESCE(c.payment_terms, 'PREPAID') AS payment_terms,
+            c.payment_terms_notes,
             COALESCE(c.actual_spend, 0) AS actual_spend,
             c.rega_ad_license_number,
             c.start_date,
@@ -138,7 +140,7 @@ async def compute_campaigns_pnl_rows(
             COALESCE((
                 SELECT ROUND(SUM(
                     CASE
-                        WHEN mc_t.fee_type = 'PERCENTAGE' THEN COALESCE(ten.rent_amount, 0) * (COALESCE(mc_t.fee_rate, 0) / 100.0)
+                        WHEN UPPER(mc_t.fee_type) IN ('PERCENT', 'PERCENTAGE') THEN COALESCE(ten.rent_amount, 0) * (COALESCE(mc_t.fee_rate, 0) / 100.0)
                         WHEN mc_t.fee_type IS NOT NULL THEN COALESCE(mc_t.fee_rate, 0) / GREATEST(
                             (SELECT count(*) FROM units u_cnt
                              WHERE (c.building_id IS NOT NULL AND u_cnt.building_id = c.building_id)
@@ -260,6 +262,8 @@ async def compute_campaigns_pnl_rows(
             vendor_name=r["vendor_name"],
             funding_source=r["funding_source"] or "AGENCY",
             owner_share_percent=float(r["owner_share_percent"] or 0.0),
+            payment_terms=r["payment_terms"] or "PREPAID",
+            payment_terms_notes=r["payment_terms_notes"],
             actual_spend=actual_spend,
             rega_ad_license_number=r["rega_ad_license_number"],
             start_date=r["start_date"],
@@ -305,6 +309,88 @@ async def list_marketing_vendors(conn: asyncpg.Connection = Depends(get_db)):
         "SELECT vendor_id, vendor_name, phone, email, tax_number, status FROM vendors WHERE status = 'ACTIVE' ORDER BY vendor_id LIKE 'ven-mkt-%' DESC, vendor_name ASC"
     )
     return ResponseEnvelope(data=[dict(r) for r in rows])
+
+
+@router.get("/marketing/form-catalogs", response_model=ResponseEnvelope[Dict[str, Any]])
+async def get_marketing_form_catalogs(conn: asyncpg.Connection = Depends(get_db)):
+    """
+    Unified, pagination-safe catalog endpoint for Campaign Create/Edit & Guided Workflow modals:
+    Returns all projects, buildings, property owners/customers, management contracts, and active vendors.
+    """
+    proj_rows = await conn.fetch(
+        """
+        SELECT p.project_id, p.name_ar, p.name_en,
+               COALESCE(p.name_ar, p.name_en, p.project_id) AS display_name,
+               p.owner_customer_id, p.developer_customer_id, p.city_id, p.title_deed_number
+        FROM projects p
+        ORDER BY COALESCE(p.name_ar, p.name_en) ASC
+        """
+    )
+    bld_rows = await conn.fetch(
+        """
+        SELECT b.building_id, b.name AS building_name, b.name, b.building_code,
+               b.project_id, COALESCE(p.name_ar, p.name_en) AS project_name,
+               COALESCE(b.owner_customer_id, p.owner_customer_id, p.developer_customer_id) AS owner_customer_id,
+               b.title_deed_number
+        FROM buildings b
+        LEFT JOIN projects p ON b.project_id = p.project_id
+        ORDER BY b.name ASC
+        """
+    )
+    # Prioritize all actual asset/PMC/campaign owners first, plus companies and active customers
+    owner_rows = await conn.fetch(
+        """
+        WITH asset_owner_ids AS (
+            SELECT owner_customer_id AS cid FROM projects WHERE owner_customer_id IS NOT NULL
+            UNION SELECT developer_customer_id FROM projects WHERE developer_customer_id IS NOT NULL
+            UNION SELECT owner_customer_id FROM buildings WHERE owner_customer_id IS NOT NULL
+            UNION SELECT owner_customer_id FROM units WHERE owner_customer_id IS NOT NULL
+            UNION SELECT customer_id FROM management_contracts WHERE customer_id IS NOT NULL
+            UNION SELECT owner_customer_id FROM campaigns WHERE owner_customer_id IS NOT NULL
+        )
+        SELECT c.customer_id, c.customer_type, c.first_name, c.last_name, c.company_name, c.mobile,
+               (c.customer_id IN (SELECT cid FROM asset_owner_ids)) AS is_asset_owner
+        FROM customers c
+        WHERE c.status = 'ACTIVE'
+          AND (c.customer_id IN (SELECT cid FROM asset_owner_ids) OR c.customer_type = 'COMPANY' OR c.created_at >= NOW() - INTERVAL '365 days')
+        ORDER BY (c.customer_id IN (SELECT cid FROM asset_owner_ids)) DESC,
+                 c.customer_type = 'COMPANY' DESC,
+                 c.updated_at DESC NULLS LAST
+        LIMIT 500
+        """
+    )
+    owners_out = []
+    for r in owner_rows:
+        rd = dict(r)
+        rd["display_name"] = format_customer_display_name(rd, fallback=rd["customer_id"])
+        owners_out.append(rd)
+
+    pmc_rows = await conn.fetch(
+        """
+        SELECT mc.management_contract_id, mc.contract_number, mc.customer_id, mc.status,
+               mc.management_scope, mc.fee_type, CAST(COALESCE(mc.fee_rate, 0) AS FLOAT) AS fee_rate,
+               CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> ''
+                    THEN c.company_name
+                    ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name)
+               END AS owner_name,
+               ARRAY(SELECT mb.building_id FROM managed_buildings mb WHERE mb.management_contract_id = mc.management_contract_id) AS building_ids,
+               ARRAY(SELECT mp.project_id FROM managed_projects mp WHERE mp.management_contract_id = mc.management_contract_id) AS project_ids
+        FROM management_contracts mc
+        LEFT JOIN customers c ON mc.customer_id = c.customer_id
+        ORDER BY mc.status = 'ACTIVE' DESC, mc.start_date DESC NULLS LAST
+        """
+    )
+    vendor_rows = await conn.fetch(
+        "SELECT vendor_id, vendor_name, phone, email, tax_number, status FROM vendors WHERE status = 'ACTIVE' ORDER BY vendor_id LIKE 'ven-mkt-%' DESC, vendor_name ASC"
+    )
+
+    return ResponseEnvelope(data={
+        "projects": [dict(r) for r in proj_rows],
+        "buildings": [dict(r) for r in bld_rows],
+        "owners": owners_out,
+        "management_contracts": [dict(r) for r in pmc_rows],
+        "vendors": [dict(r) for r in vendor_rows],
+    })
 
 
 @router.get("/marketing/summary", response_model=ResponseEnvelope[MarketingSummaryOut])
@@ -472,6 +558,9 @@ async def create_campaign(
     funding = (payload.funding_source or "AGENCY").upper()
     if funding not in ("AGENCY", "OWNER", "SHARED"):
         funding = "AGENCY"
+    pay_terms = (payload.payment_terms or "PREPAID").upper()
+    if pay_terms not in ("PREPAID", "POSTPAID", "WALLET"):
+        pay_terms = "PREPAID"
     owner_pct = float(payload.owner_share_percent or (100.0 if funding == "OWNER" else 0.0))
     if funding == "OWNER":
         owner_pct = 100.0
@@ -518,18 +607,18 @@ async def create_campaign(
             campaign_id, organization_id, name, channel, start_date, end_date, budget, status,
             utm_source, utm_medium, utm_campaign, target_property_id, target_city_id,
             owner_customer_id, management_contract_id, project_id, building_id, vendor_id,
-            funding_source, owner_share_percent, actual_spend, rega_ad_license_number
+            funding_source, owner_share_percent, payment_terms, payment_terms_notes, actual_spend, rega_ad_license_number
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8,
             $9, $10, $11, $12, $13,
             $14, $15, $16, $17, $18,
-            $19, $20, $21, $22
+            $19, $20, $21, $22, $23, $24
         )
     """,
         campaign_id, org_id, payload.name, channel, payload.start_date, payload.end_date, payload.budget or 0.0, campaign_status,
         src, med, cmp, payload.target_property_id, payload.target_city_id,
         own_id, pmc_id, prj_id, bld_id, vendor_id,
-        funding, owner_pct, payload.actual_spend or 0.0, payload.rega_ad_license_number,
+        funding, owner_pct, pay_terms, payload.payment_terms_notes, payload.actual_spend or 0.0, payload.rega_ad_license_number,
     )
 
     if payload.start_guided_workflow:
@@ -678,6 +767,16 @@ async def update_campaign(
     if payload.owner_share_percent is not None:
         params.append(float(payload.owner_share_percent))
         update_fields.append(f"owner_share_percent = ${len(params)}")
+
+    if payload.payment_terms is not None:
+        pt = payload.payment_terms.strip().upper()
+        if pt in ("PREPAID", "POSTPAID", "WALLET"):
+            params.append(pt)
+            update_fields.append(f"payment_terms = ${len(params)}")
+
+    if payload.payment_terms_notes is not None:
+        params.append(payload.payment_terms_notes.strip() or None)
+        update_fields.append(f"payment_terms_notes = ${len(params)}")
 
     if payload.actual_spend is not None:
         params.append(float(payload.actual_spend))
