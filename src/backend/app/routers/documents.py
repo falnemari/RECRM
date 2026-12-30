@@ -608,37 +608,188 @@ async def list_documents(
         params.append(contract_id)
         p_idx += 1
 
-    if lead_id:
-        conditions.append(f"""(
-            d.lead_id = ${p_idx} OR 
-            opp.lead_id = ${p_idx} OR
-            d.unit_id IN (
-                SELECT unit_id FROM lead_units WHERE lead_id = ${p_idx}
-                UNION
-                SELECT unit_id FROM leads WHERE lead_id = ${p_idx} AND unit_id IS NOT NULL
-                UNION
-                SELECT ou.unit_id FROM opportunity_units ou JOIN opportunities o ON ou.opportunity_id = o.opportunity_id WHERE o.lead_id = ${p_idx}
-                UNION
-                SELECT idr.unit_id FROM investment_due_diligence_reports idr JOIN opportunities o ON idr.opportunity_id = o.opportunity_id WHERE o.lead_id = ${p_idx}
-            ) OR
-            d.task_id IN (SELECT task_id FROM tasks WHERE lead_id = ${p_idx})
-        )""")
-        params.append(lead_id)
-        p_idx += 1
+    deal_mode = bool(lead_id or opportunity_id)
+    eff_lead_id: Optional[str] = lead_id
+    eff_opp_ids: List[str] = [opportunity_id] if opportunity_id else []
+    deal_campaign_id: Optional[str] = None
+    deal_unit_ids: List[str] = []
+    deal_building_ids: List[str] = []
+    deal_project_ids: List[str] = []
+    deal_pmc_ids: List[str] = []
 
-    if opportunity_id:
-        conditions.append(f"""(
-            d.opportunity_id = ${p_idx} OR
-            d.unit_id IN (
-                SELECT unit_id FROM opportunity_units WHERE opportunity_id = ${p_idx}
-                UNION
-                SELECT unit_id FROM investment_due_diligence_reports WHERE opportunity_id = ${p_idx}
-            ) OR
-            d.lead_id IN (SELECT lead_id FROM opportunities WHERE opportunity_id = ${p_idx}) OR
-            d.task_id IN (SELECT task_id FROM tasks WHERE opportunity_id = ${p_idx})
-        )""")
-        params.append(opportunity_id)
-        p_idx += 1
+    if deal_mode:
+        if opportunity_id and not eff_lead_id:
+            eff_lead_id = await conn.fetchval(
+                "SELECT lead_id FROM opportunities WHERE opportunity_id = $1",
+                opportunity_id,
+            )
+        if eff_lead_id and not eff_opp_ids:
+            opp_rows_for_lead = await conn.fetch(
+                "SELECT opportunity_id FROM opportunities WHERE lead_id = $1",
+                eff_lead_id,
+            )
+            eff_opp_ids = [r["opportunity_id"] for r in opp_rows_for_lead if r["opportunity_id"]]
+
+        lead_meta_row = None
+        if eff_lead_id:
+            lead_meta_row = await conn.fetchrow(
+                "SELECT unit_id, building_id, project_id, campaign_id FROM leads WHERE lead_id = $1",
+                eff_lead_id,
+            )
+            if lead_meta_row:
+                deal_campaign_id = lead_meta_row["campaign_id"]
+
+        # 1. Resolve active selected unit(s) of this deal (preferring narrowed opportunity_units when available)
+        if eff_opp_ids:
+            ou_u_rows = await conn.fetch(
+                """
+                SELECT DISTINCT unit_id FROM (
+                    SELECT ou.unit_id FROM opportunity_units ou WHERE ou.opportunity_id = ANY($1::varchar[])
+                    UNION
+                    SELECT cu.unit_id FROM contract_units cu JOIN contracts cw ON cu.contract_id = cw.contract_id WHERE cw.opportunity_id = ANY($1::varchar[]) AND cw.status != 'CANCELLED'
+                    UNION
+                    SELECT tw.unit_id FROM tenancies tw WHERE tw.opportunity_id = ANY($1::varchar[]) AND tw.status != 'CANCELLED' AND tw.unit_id IS NOT NULL
+                    UNION
+                    SELECT tu.unit_id FROM tenancy_units tu JOIN tenancies tw2 ON tu.tenancy_id = tw2.tenancy_id WHERE tw2.opportunity_id = ANY($1::varchar[]) AND tw2.status != 'CANCELLED'
+                    UNION
+                    SELECT rw.unit_id FROM reservations rw WHERE rw.opportunity_id = ANY($1::varchar[]) AND rw.status != 'CANCELLED' AND rw.unit_id IS NOT NULL
+                    UNION
+                    SELECT idr.unit_id FROM investment_due_diligence_reports idr WHERE idr.opportunity_id = ANY($1::varchar[]) AND idr.unit_id IS NOT NULL
+                ) du WHERE unit_id IS NOT NULL
+                """,
+                eff_opp_ids,
+            )
+            deal_unit_ids = [r["unit_id"] for r in ou_u_rows if r["unit_id"]]
+
+        if not deal_unit_ids and eff_lead_id:
+            lu_u_rows = await conn.fetch(
+                """
+                SELECT DISTINCT unit_id FROM (
+                    SELECT lu.unit_id FROM lead_units WHERE lead_id = $1
+                    UNION
+                    SELECT l_u.unit_id FROM leads l_u WHERE l_u.lead_id = $1 AND l_u.unit_id IS NOT NULL
+                ) dlu WHERE unit_id IS NOT NULL
+                """,
+                eff_lead_id,
+            )
+            deal_unit_ids = [r["unit_id"] for r in lu_u_rows if r["unit_id"]]
+
+        # 2. Resolve parent building(s) & project(s) for legal asset document inheritance
+        if deal_unit_ids:
+            asset_p_rows = await conn.fetch(
+                """
+                SELECT DISTINCT u_p.building_id, COALESCE(u_p.project_id, b_p.project_id) AS eff_project_id
+                FROM units u_p
+                LEFT JOIN buildings b_p ON u_p.building_id = b_p.building_id
+                WHERE u_p.unit_id = ANY($1::varchar[])
+                """,
+                deal_unit_ids,
+            )
+            deal_building_ids = list({r["building_id"] for r in asset_p_rows if r["building_id"]})
+            deal_project_ids = list({r["eff_project_id"] for r in asset_p_rows if r["eff_project_id"]})
+        elif lead_meta_row:
+            if lead_meta_row["building_id"]:
+                deal_building_ids = [lead_meta_row["building_id"]]
+                b_prj = await conn.fetchval("SELECT project_id FROM buildings WHERE building_id = $1", lead_meta_row["building_id"])
+                if b_prj:
+                    deal_project_ids = [b_prj]
+            if lead_meta_row["project_id"] and lead_meta_row["project_id"] not in deal_project_ids:
+                deal_project_ids.append(lead_meta_row["project_id"])
+
+        # 3. Resolve active Property Management Contracts (PMC) covering the selected unit(s), building(s), or project(s)
+        if deal_unit_ids or deal_building_ids or deal_project_ids:
+            pmc_rows = await conn.fetch(
+                """
+                SELECT DISTINCT mc.management_contract_id
+                FROM management_contracts mc
+                WHERE mc.status = 'ACTIVE'
+                  AND (mc.end_date IS NULL OR mc.end_date >= CURRENT_DATE)
+                  AND (
+                      (cardinality($1::varchar[]) > 0 AND EXISTS (
+                          SELECT 1 FROM managed_units mu WHERE mu.management_contract_id = mc.management_contract_id AND mu.unit_id = ANY($1::varchar[])
+                      ))
+                      OR (cardinality($2::varchar[]) > 0 AND EXISTS (
+                          SELECT 1 FROM managed_buildings mb WHERE mb.management_contract_id = mc.management_contract_id AND mb.building_id = ANY($2::varchar[])
+                      ))
+                      OR (cardinality($3::varchar[]) > 0 AND EXISTS (
+                          SELECT 1 FROM managed_projects mp WHERE mp.management_contract_id = mc.management_contract_id AND mp.project_id = ANY($3::varchar[])
+                      ))
+                  )
+                """,
+                deal_unit_ids,
+                deal_building_ids,
+                deal_project_ids,
+            )
+            deal_pmc_ids = [r["management_contract_id"] for r in pmc_rows if r["management_contract_id"]]
+
+        deal_or_clauses: List[str] = []
+
+        if eff_lead_id:
+            lid_idx = p_idx
+            params.append(eff_lead_id)
+            p_idx += 1
+            deal_or_clauses.append(
+                f"(d.lead_id = ${lid_idx} OR opp.lead_id = ${lid_idx} OR con.lead_id = ${lid_idx} OR d.task_id IN (SELECT task_id FROM tasks WHERE lead_id = ${lid_idx}))"
+            )
+
+        if eff_opp_ids:
+            oids_idx = p_idx
+            params.append(eff_opp_ids)
+            p_idx += 1
+            deal_or_clauses.append(
+                f"(d.opportunity_id = ANY(${oids_idx}::varchar[]) OR con.opportunity_id = ANY(${oids_idx}::varchar[]) OR d.task_id IN (SELECT task_id FROM tasks WHERE opportunity_id = ANY(${oids_idx}::varchar[])))"
+            )
+
+        # Include Marketing Campaign documents ONLY if this lead actually originated from / is linked to that campaign
+        if deal_campaign_id:
+            dcamp_idx = p_idx
+            params.append(deal_campaign_id)
+            p_idx += 1
+            deal_or_clauses.append(
+                f"(d.status = 'ACTIVE' AND (d.metadata->>'campaign_id') = ${dcamp_idx})"
+            )
+
+        # Include active legal/ownership/regulatory/PMC asset documents of the selected unit(s) (direct + inherited from Building/Project + active PMC)
+        # Strict isolation: exclude documents tied to OTHER leads/opportunities/contracts or marketing campaigns
+        asset_sub_clauses: List[str] = []
+        if deal_unit_ids:
+            du_idx = p_idx
+            params.append(deal_unit_ids)
+            p_idx += 1
+            asset_sub_clauses.append(f"d.unit_id = ANY(${du_idx}::varchar[])")
+        if deal_building_ids:
+            db_idx = p_idx
+            params.append(deal_building_ids)
+            p_idx += 1
+            asset_sub_clauses.append(f"(d.unit_id IS NULL AND d.building_id = ANY(${db_idx}::varchar[]))")
+        if deal_project_ids:
+            dp_idx = p_idx
+            params.append(deal_project_ids)
+            p_idx += 1
+            asset_sub_clauses.append(f"(d.unit_id IS NULL AND d.building_id IS NULL AND d.project_id = ANY(${dp_idx}::varchar[]))")
+        if deal_pmc_ids:
+            dpmc_idx = p_idx
+            params.append(deal_pmc_ids)
+            p_idx += 1
+            asset_sub_clauses.append(f"((d.metadata->>'management_contract_id') = ANY(${dpmc_idx}::varchar[]))")
+
+        if asset_sub_clauses:
+            deal_or_clauses.append(
+                f"""(
+                    d.status = 'ACTIVE'
+                    AND (d.expires_at IS NULL OR d.expires_at >= CURRENT_DATE)
+                    AND d.lead_id IS NULL
+                    AND d.opportunity_id IS NULL
+                    AND d.contract_id IS NULL
+                    AND COALESCE(d.metadata->>'campaign_id', '') = ''
+                    AND ({' OR '.join(asset_sub_clauses)})
+                )"""
+            )
+
+        if deal_or_clauses:
+            conditions.append(f"({' OR '.join(deal_or_clauses)})")
+        else:
+            conditions.append("FALSE")
 
     if task_id:
         conditions.append(f"d.task_id = ${p_idx}")
@@ -758,6 +909,29 @@ async def list_documents(
             else:
                 item_dict["is_inherited"] = False
                 item_dict["source_label"] = "مباشر للمبنى"
+        elif deal_mode:
+            doc_meta = item_dict.get("metadata") if isinstance(item_dict.get("metadata"), dict) else {}
+            doc_camp_id = doc_meta.get("campaign_id")
+            doc_pmc_id = doc_meta.get("management_contract_id")
+            doc_pmc_num = doc_meta.get("contract_number") or doc_meta.get("pmc_contract_number") or doc_pmc_id
+            if item_dict.get("lead_id") or item_dict.get("opportunity_id") or item_dict.get("contract_id"):
+                item_dict["is_inherited"] = False
+                item_dict["source_label"] = "📄 مستند إجرائي خاص بالصفقة"
+            elif doc_camp_id and deal_campaign_id and doc_camp_id == deal_campaign_id:
+                item_dict["is_inherited"] = False
+                item_dict["source_label"] = f"📣 مستند الحملة الإعلانية ({doc_camp_id})"
+            elif doc_pmc_id and doc_pmc_id in deal_pmc_ids:
+                item_dict["is_inherited"] = True
+                item_dict["source_label"] = f"🔑 عقد إدارة الأملاك الساري للوحدة ({doc_pmc_num})"
+            elif item_dict.get("unit_id") and item_dict.get("unit_id") in deal_unit_ids:
+                item_dict["is_inherited"] = False
+                item_dict["source_label"] = f"🏠 وثيقة قانونية للوحدة (#{item_dict.get('unit_number') or item_dict.get('unit_id')})"
+            elif item_dict.get("building_id") in deal_building_ids and not item_dict.get("unit_id"):
+                item_dict["is_inherited"] = True
+                item_dict["source_label"] = f"🏢 موروث من المبنى ({item_dict.get('building_name') or item_dict.get('building_id')})"
+            elif item_dict.get("project_id") in deal_project_ids and not item_dict.get("building_id") and not item_dict.get("unit_id"):
+                item_dict["is_inherited"] = True
+                item_dict["source_label"] = f"🏗️ موروث من المشروع ({item_dict.get('project_name') or item_dict.get('project_id')})"
         data.append(DocumentOut(**item_dict))
 
     return CollectionEnvelope(
@@ -1864,17 +2038,43 @@ async def _resolve_campaign_document_context(conn: asyncpg.Connection, camp_id: 
         prj_id = prj_id or lst["project_id"]
         fal_lic = fal_lic or lst["external_listing_id"]
 
-    asking_price = float(lst["price_override"] or 0.0) if lst and lst["price_override"] else 0.0
+    asking_price = float(lst["price_override"] or 0.0) if (lst and lst["price_override"] and float(lst["price_override"]) > 0) else 0.0
     unit_number = None
     inquiry_type = "RENT"
+    total_bundle_area_sqm = None
 
-    if unit_id:
+    # Aggregate all units covered by this campaign's listings so multi-unit & multi-listing campaigns report full scope & value
+    camp_lu_rows = await conn.fetch(
+        """
+        SELECT DISTINCT ON (u.unit_id)
+            u.unit_id, u.unit_number, u.area_sqm, u.asking_price, u.rent_price, u.building_id, u.project_id, u.owner_customer_id
+        FROM listings lst_c
+        LEFT JOIN listing_units lu ON lu.listing_id = lst_c.listing_id
+        JOIN units u ON u.unit_id = COALESCE(lu.unit_id, lst_c.unit_id)
+        WHERE lst_c.campaign_id = $1
+        ORDER BY u.unit_id, u.unit_number ASC
+        """,
+        cid,
+    )
+    if len(camp_lu_rows) > 1:
+        nums_all = [str(r["unit_number"] or r["unit_id"]) for r in camp_lu_rows]
+        unit_number = ", ".join(nums_all[:4]) + (f" (+{len(nums_all) - 4} وحدات)" if len(nums_all) > 4 else f" ({len(nums_all)} وحدات)")
+        total_bundle_area_sqm = round(sum(float(r["area_sqm"] or 0.0) for r in camp_lu_rows), 2) or None
+        if not asking_price:
+            asking_price = round(sum(float(r["rent_price"] or r["asking_price"] or 0.0) for r in camp_lu_rows), 2)
+        if any(r["asking_price"] and not r["rent_price"] for r in camp_lu_rows):
+            inquiry_type = "BUY"
+        bld_id = bld_id or camp_lu_rows[0]["building_id"]
+        prj_id = prj_id or camp_lu_rows[0]["project_id"]
+        own_id = own_id or camp_lu_rows[0]["owner_customer_id"]
+    elif unit_id:
         u_row = await conn.fetchrow(
-            "SELECT unit_number, building_id, project_id, owner_customer_id, asking_price, rent_price, title_deed_number FROM units WHERE unit_id = $1",
+            "SELECT unit_number, area_sqm, building_id, project_id, owner_customer_id, asking_price, rent_price, title_deed_number FROM units WHERE unit_id = $1",
             unit_id,
         )
         if u_row:
             unit_number = u_row["unit_number"]
+            total_bundle_area_sqm = float(u_row["area_sqm"]) if u_row["area_sqm"] is not None else None
             bld_id = bld_id or u_row["building_id"]
             prj_id = prj_id or u_row["project_id"]
             own_id = own_id or u_row["owner_customer_id"]
@@ -1998,6 +2198,7 @@ async def _resolve_campaign_document_context(conn: asyncpg.Connection, camp_id: 
         "rega_ad_license_number": fal_lic,
         "property_name": property_name,
         "asking_price": asking_price,
+        "area_sqm": total_bundle_area_sqm,
         "inquiry_type": inquiry_type,
     }
 
@@ -2403,7 +2604,7 @@ async def generate_workflow_document(
             unit_id
         )
         if u:
-            unit_number = u["unit_number"]
+            unit_number = camp_ctx.get("unit_number") or u["unit_number"]
             if not asking_price:
                 asking_price = float(u["asking_price"] or u["rent_price"] or 0.0)
             p_title = u["project_name"] or u["building_name"] or "العقار"

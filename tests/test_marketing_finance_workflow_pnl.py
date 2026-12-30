@@ -503,6 +503,96 @@ async def test_marketing_contracts_billing_workflow_pnl_and_autopaused_listings(
             assert st2.status_code == 200
             assert await conn.fetchval("SELECT status FROM listings WHERE listing_id = $1", bundle_lst_id) == "PAUSED"
 
+            # ------------------------------------------------------------------
+            # 6. Regression Test: Concurrent Marketing Workflows for SAME Owner (customer_id)
+            # Ensures idx_prevent_duplicate_open_task partitions by campaign_id so two
+            # campaigns owned by the same landlord never collide on TASK_MKT_MID_REVIEW.
+            # ------------------------------------------------------------------
+            ca_res = await client.post(
+                "/api/v1/campaigns",
+                headers=headers,
+                json={
+                    "name": "حملة متزامنة أ لنفس المالك",
+                    "channel": "AQAR",
+                    "owner_customer_id": created_cust_id,
+                    "budget": 1000.0,
+                    "payment_terms": "POSTPAID",
+                    "start_guided_workflow": True,
+                },
+            )
+            assert ca_res.status_code == 201, ca_res.text
+            ca_id = ca_res.json()["data"]["campaign_id"]
+            created_camp_ids.append(ca_id)
+
+            cb_res = await client.post(
+                "/api/v1/campaigns",
+                headers=headers,
+                json={
+                    "name": "حملة متزامنة ب لنفس المالك",
+                    "channel": "WHATSAPP_CAMPAIGN",
+                    "owner_customer_id": created_cust_id,
+                    "budget": 1000.0,
+                    "payment_terms": "POSTPAID",
+                    "start_guided_workflow": True,
+                },
+            )
+            assert cb_res.status_code == 201, cb_res.text
+            cb_id = cb_res.json()["data"]["campaign_id"]
+            created_camp_ids.append(cb_id)
+
+            # Advance both campaigns for the SAME owner concurrently to TASK_MKT_MID_REVIEW
+            for cid_iter in (ca_id, cb_id):
+                await conn.execute(
+                    "UPDATE campaigns SET owner_customer_id = $1, payment_terms = 'POSTPAID', status = 'ACTIVE' WHERE campaign_id = $2",
+                    created_cust_id, cid_iter,
+                )
+                cur_t = await conn.fetchrow(
+                    "SELECT task_id FROM tasks WHERE campaign_id = $1 AND status IN ('PENDING', 'OPEN') LIMIT 1",
+                    cid_iter,
+                )
+                assert cur_t is not None
+                # Jump directly by spawning TASK_MKT_MID_REVIEW after clearing step 1..5 via WorkflowEngine
+                r_launch = await client.post(
+                    f"/api/v1/tasks/{cur_t['task_id']}/complete",
+                    headers=headers,
+                    json={"outcome": "SCOPE_DEFINED", "owner_customer_id": created_cust_id},
+                )
+                assert r_launch.status_code == 200
+                t_auth = r_launch.json()["data"]["business_transition"]["next_task"]["task_id"]
+                r_auth = await client.post(
+                    f"/api/v1/tasks/{t_auth}/complete",
+                    headers=headers,
+                    json={"outcome": "AUTHORIZED", "rega_ad_license_number": "7200999888"},
+                )
+                assert r_auth.status_code == 200
+                created_doc_ids.extend(r_auth.json()["data"]["business_transition"].get("generated_documents", []))
+                t_bdg = r_auth.json()["data"]["business_transition"]["next_task"]["task_id"]
+                r_bdg = await client.post(
+                    f"/api/v1/tasks/{t_bdg}/complete",
+                    headers=headers,
+                    json={"outcome": "BUDGET_APPROVED", "funding_source": "AGENCY", "payment_terms": "POSTPAID", "budget": 1000.0, "vendor_id": "ven-mkt-aqar"},
+                )
+                assert r_bdg.status_code == 200
+                bt_bdg = r_bdg.json()["data"]["business_transition"]
+                created_doc_ids.extend(bt_bdg.get("generated_documents", []))
+                created_inv_ids.extend([i["invoice_id"] for i in bt_bdg.get("generated_invoices", [])])
+                # Because payment_terms=POSTPAID, workflow skips TASK_MKT_FINANCE_SETTLEMENT directly to TASK_MKT_LAUNCH_LISTINGS
+                t_pub = bt_bdg["next_task"]["task_id"]
+                assert bt_bdg["next_task"]["template_id"] == "TASK_MKT_LAUNCH_LISTINGS"
+                r_pub = await client.post(
+                    f"/api/v1/tasks/{t_pub}/complete",
+                    headers=headers,
+                    json={"outcome": "LAUNCHED"},
+                )
+                assert r_pub.status_code == 200, r_pub.text
+                assert r_pub.json()["data"]["business_transition"]["next_task"]["template_id"] == "TASK_MKT_MID_REVIEW"
+
+            open_mid_cnt = await conn.fetchval(
+                "SELECT count(*) FROM tasks WHERE campaign_id = ANY($1::text[]) AND template_id = 'TASK_MKT_MID_REVIEW' AND status = 'PENDING'",
+                [ca_id, cb_id],
+            )
+            assert open_mid_cnt == 2
+
     finally:
         # Clean up test records & generated vault PDFs on disk
         if created_doc_ids:

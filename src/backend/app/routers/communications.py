@@ -828,6 +828,7 @@ async def complete_task(
             "branch_id": payload.branch_id,
             "unit_id": payload.unit_id,
             "unit_ids": payload.unit_ids,
+            "selected_unit_ids": payload.selected_unit_ids,
             "callback_at": payload.callback_at,
             "scheduled_start": payload.scheduled_start,
             "scheduled_end": payload.scheduled_end,

@@ -50,33 +50,35 @@ The application frontend is organized into 12 dedicated, single-page portals acc
 [7. Management] [8. Tasks & SOPs]   [9. Documents] [10. Campaigns]  [11. Listings]       [12. Admin]
 ```
 
-1. **Dashboard & KPIs (`index.html`)**: Live summary metrics (leads, viewings, pipeline value, open tasks, collections), personal workspace, and quick navigation.
-2. **Customers 360 (`customers.html`)**: Complete buyer/tenant/landlord profiles with full transaction histories, anti-duplication logic, and interaction timelines.
-3. **Leads Management (`leads.html`)**: Tracks incoming prospective clients, initial contact SLA timers (30 minutes), and qualifications.
-4. **Properties & Inventory (`properties.html`)**: Detailed catalog of Projects, Buildings, and Individual Units with status badges (`AVAILABLE`, `RESERVED`, `SOLD`, `RENTED`).
-5. **Sales Pipeline & Deals (`sales.html`)**: Interactive Kanban board (Qualified ➔ Viewing ➔ Offer ➔ Won / Lost) with 48h reservation timers and gated cancellation controls.
-6. **Finance & Contracts (`finance.html`)**: Billing engine managing 2.5% brokerage fees, 15% VAT, 5% RETT notices, receipt vouchers, and agent commission payouts.
-7. **Property & Facility Management (`management.html`)**: Active leases, automated installment schedules, maintenance tickets, contractor work orders, and periodic owner yield payouts.
-8. **Tasks, Activities & SOPs (`tasks.html`)**: Action center displaying assigned tasks, step-by-step SOP guides, smart reopen/undo buttons, and a complete communication audit log.
-9. **Documents & Files (`documents.html`)**: Document repository with in-browser printable preview for contracts, Taqeem valuations, and due diligence reports.
-10. **Marketing & Campaigns (`campaigns.html`)**: Ad campaign performance, channel lead attribution, and cost-per-lead tracking.
-11. **Property Listings (`listings.html`)**: Syndication portal preparing listings for public display and real estate portals.
-12. **Admin & Governance (`admin.html`)**: System user management, role assignments, permissions matrix, branch configurations, and security audit log viewer.
+1. **Dashboard & Executive Intelligence (`index.html`)**: Live summary metrics, executive category switcher (Sales & Leasing, Property Management PMC, Marketing Campaigns & Listings P&L, Executive Managerial/Inventory/Financial P&L Analytics), geometric SVG gauges, multi-unit deal explorer, operational calendar, financial dues ledger, and 360° lead history without horizontal scrollbars.
+2. **Customers 360 (`customers.html`)**: Complete buyer/tenant/landlord/developer profiles (individual & corporate with authorized signatory fields and customer bank/IBAN accounts), 10-tab 360° explorer, anti-duplication logic, and interaction timelines.
+3. **Leads Management (`leads.html`)**: Tracks incoming prospective clients, campaign & listing attribution on intake, automatic branch-manager routing (`TASK_LEAD_ASSIGN` 15-min SLA) followed by initial contact SLA timers (30 minutes), and purpose-based qualifications.
+4. **Properties & Inventory (`properties.html`)**: Hierarchical catalog of Projects, Buildings, and Units (including standalone units and semantic Basement/Ground/Floor/Annex numbering), automatic owner/media/legal-document inheritance, multi-deed (`asset_deeds`) & multi-owner/POA (`asset_ownerships`) registries, and active legal documents vault.
+5. **Sales Pipeline & Deals (`sales.html`)**: Interactive Kanban board (Qualified ➔ Viewing ➔ Offer ➔ Reservation ➔ Contract ➔ Won / Lost) supporting single-unit and multi-unit deals, post-viewing unit subset selection, 48h reservation timers, and gated cancellation controls.
+6. **Finance & Contracts (`finance.html`)**: Billing engine managing 2.5% brokerage fees, 15% VAT, 5% RETT notices, multi-installment contract payment schedules, marketing vendor AP & owner AR invoices, receipt vouchers, and audited agent commission payouts (`TASK_COMMISSION_SETTLEMENT`).
+7. **Property & Facility Management (`management.html`)**: Hierarchical PMC contracts (`PROJECT`, `BUILDING`, or `UNITS` scope with `auto_include_future_units`), single- and multi-unit commercial/residential tenancies, automated installment schedules, maintenance tickets, contractor work orders, and periodic owner yield payouts.
+8. **Tasks, Activities & SOPs (`tasks.html` + `src/ui/js/tasks/01..08.js`)**: Modular 8-script action center displaying assigned tasks across Brokerage, Investment, Property Management, and the 7-Stage Marketing Campaign workflow, with decision-support unit/document panels, smart reopen/undo, and communication logs.
+9. **Documents & Files (`documents.html`)**: Binary & generated HTML/PDF document vault across 51 official Saudi document types (deeds, POA, PMC contracts, Ejar/sale contracts, handover protocols, advertising media contracts, REGA FAL authorizations, campaign execution orders) with SHA-256 hashes, versioning, and access audit logs.
+10. **Marketing & Campaigns (`campaigns.html`)**: Full campaign lifecycle with 7-stage guided workflow (`TASK_MKT_*`), REGA FAL ad permit tracking, idempotent ad contracts, vendor AP & owner AR billing, lead/event attribution tabs, and True Agency Net Marketing P&L (Brokerage + PMC + Owner Ad Rev − Ad Spend − Broker Commissions).
+11. **Property Listings (`listings.html`)**: Syndication portal supporting single-unit, multi-unit bundle (`MULTI_UNIT`), building, and project listings with inherited photo/floor-plan galleries, dynamic available-units pricing on partial leasing, and automatic pausing upon full lease/sale.
+12. **Admin & Governance (`admin.html`)**: System user management, RBAC permissions matrix, 6 reference catalogs CRUD, branch configurations, and before/after JSON diff security audit log viewer.
 
 ---
 
 ## 4. Current Implementation Status
 
 ### A. Fully Implemented & Verified Capabilities (`IMPLEMENTED`)
-- **Core Workflow Engine**: Complete state machine handling over 25 distinct task templates, dynamic transitions, and task auto-generation.
-- **Purpose-Based Qualification**: Automatic routing of leads into **RENT**, **BUY**, or **INVESTMENT** workflows.
-- **Smart Reopen & Undo**: Capability to undo an accidentally completed task, which safely rolls back any scheduled downstream viewings or tasks.
-- **Concurrency Locking**: Row-level locking (`SELECT ... FOR UPDATE`) preventing two agents from reserving the same unit at the exact same instant.
-- **48-Hour Reservation Deposit SLA**: Background worker that monitors reservations awaiting earnest deposits (`عربون`) and automatically releases the unit if unpaid.
-- **Gated Deal & Task Cancellation**: Structured cancellation workflow where deals with open financial liabilities or held assets cannot be cancelled until remediation tasks (refunds, credit notes, inventory release) are verified complete.
-- **Saudi Real Estate Math**: Accurate calculation of gross/net rental yields, NOI, Cap Rate, Cash-on-Cash Return, CapEx technical defect discounts, and REGA-compliant agent commissions.
-- **Bilingual Interface**: Native Arabic (RTL) and English (LTR) language toggle on all 12 operational screens.
-- **100% Test Coverage**: All 198 automated integration tests pass cleanly with zero orphaned database test records.
+- **Core Workflow Engine**: Metadata-driven state machine governing **110 workflow templates** (`64 TASK` blueprints + `46 ACTIVITY` templates), including Brokerage, Multi-Unit Leasing, Investment Due Diligence, Gated Cancellation, and the **7-Stage Guided Marketing Campaign & Finance Workflow (`TASK_MKT_DEFINE_SCOPE` 1/7 through `TASK_MKT_CLOSE_SETTLE` 7/7)**.
+- **Hierarchical Property Management (PMC) & Multi-Unit Single-Contract Leasing**: Full support for managing entire projects (`managed_projects`), entire buildings (`managed_buildings`), or individual units (`managed_units`) with `auto_include_future_units`, multi-unit site viewings (`viewing_units`), post-viewing subset selection (`TASK_VIEWING_REPORT`), unified multi-unit tenancy contracts (`tenancy_units`, `contract_units`), automated broker handover (`TASK_CONTRACT_HANDOVER`), and audited broker commission disbursement (`TASK_COMMISSION_SETTLEMENT`).
+- **Multi-Deed, Co-Ownership & Hierarchical Inheritance**: Support for multiple electronic deeds/RER registry deeds (`asset_deeds`), multiple owners & Sharia Powers of Attorney (`asset_ownerships`), and automatic inheritance of ownership, photos/floor plans (`property_media`), and active legal documents from Projects and Buildings down to Units, Listings, and Task execution modals.
+- **Marketing True Agency P&L & AP/AR Billing Integration**: Idempotent Saudi advertising contracts (`ADVERTISING_MEDIA_CONTRACT`, `REGA_AD_AUTHORIZATION`, `CAMPAIGN_EXECUTION_ORDER`), vendor payable (`AP`) and owner receivable (`AR`) invoice generation, hard financial clearance gating before ad launch, multi-unit bundle listings with dynamic remaining-unit pricing, and net agency profit calculation across Brokerage + PMC + Ad funding.
+- **Purpose-Based Qualification & Branch-Manager Routing**: Automatic routing of unassigned/city leads to the Branch Manager via `TASK_LEAD_ASSIGN` (15m SLA), then forking into **RENT**, **BUY**, or **INVESTMENT** pipelines.
+- **Smart Reopen & Undo**: Capability to undo an accidentally completed task, safely rolling back untouched downstream viewings, subset selections, or child tasks.
+- **Concurrency Locking & Advisory-Locked Background Workers**: Row-level locking (`SELECT ... FOR UPDATE`) on unit reservations plus PostgreSQL advisory locks (`pg_try_advisory_lock`) on reservation-expiry and SLA-escalation workers.
+- **Gated Deal & Task Cancellation**: Structured cancellation workflow spawning `TASK_DEAL_FINANCIAL_SETTLEMENT` and `TASK_DEAL_INVENTORY_RELEASE` when liabilities exist.
+- **Saudi Real Estate Math & Statutory Compliance**: Earnest deposit cap (`<= 5%`), brokerage fee cap (`<= 2.5%`), `15%` VAT, `5%` RETT on sales, gross/net yields, NOI, Cap Rate, Cash-on-Cash Return, and CapEx technical defect adjustments.
+- **Bilingual & Modular Interface**: Native Arabic (RTL) and English (LTR) across all 12 portals with SVG brand identity (`favicon.svg`), zero-horizontal-scroll executive dashboard, and 8 modular task scripts (`src/ui/js/tasks/01..08.js`).
+- **Strict Dual-Database Automated Verification**: **62 automated Pytest suites (320+ integration tests)** running exclusively on isolated test database `redb` while keeping live operational database `re_db` clean (`AGENTS.md`).
 
 ### B. Partially Implemented Capabilities (`PARTIALLY IMPLEMENTED`)
 - **ZATCA E-Invoicing**: Generates standard ZATCA-compliant tax invoice layouts, line items, and QR codes; however, direct API integration with the ZATCA Fatoora Phase 2 portal is currently simulated locally.
@@ -105,8 +107,8 @@ The application frontend is organized into 12 dedicated, single-page portals acc
 [ asyncpg Native Driver ]
         │  Async Connection Pool (2 to 20 connections)
         ▼
-[ PostgreSQL Database (re_db) ]
-        53 Relational Tables & 45 Sequences
+[ PostgreSQL Database (re_db / isolated test clone redb) ]
+        63 Relational Tables & 47 Sequences | 319 API Operations
 ```
 
 ---

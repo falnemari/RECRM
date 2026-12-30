@@ -454,7 +454,9 @@ async def list_viewings(
         p_idx += 1
 
     if unit_id:
-        conditions.append(f"v.unit_id = ${p_idx}")
+        conditions.append(
+            f"(v.unit_id = ${p_idx} OR EXISTS (SELECT 1 FROM viewing_units vu WHERE vu.viewing_id = v.viewing_id AND vu.unit_id = ${p_idx}))"
+        )
         params.append(unit_id)
         p_idx += 1
 
@@ -472,7 +474,20 @@ async def list_viewings(
             v.opportunity_id,
             v.lead_id,
             v.unit_id,
-            u.unit_number,
+            COALESCE(
+                (SELECT array_agg(vu.unit_id ORDER BY vu.sort_order) FROM viewing_units vu WHERE vu.viewing_id = v.viewing_id),
+                ARRAY[v.unit_id]
+            ) AS unit_ids,
+            COALESCE(
+                (SELECT count(*)::int FROM viewing_units vu WHERE vu.viewing_id = v.viewing_id),
+                1
+            ) AS units_count,
+            COALESCE(
+                (SELECT string_agg(u2.unit_number, ' + ' ORDER BY vu.sort_order)
+                 FROM viewing_units vu JOIN units u2 ON vu.unit_id = u2.unit_id
+                 WHERE vu.viewing_id = v.viewing_id),
+                u.unit_number
+            ) AS unit_number,
             u.owner_customer_id,
             CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
             owner_c.mobile AS unit_owner_mobile,
@@ -527,10 +542,12 @@ async def create_viewing(
 ):
     user_id = x_user_id or payload.agent_user_id or "user-51"
     async with conn.transaction():
+        eff_primary_uid = payload.unit_id or (payload.unit_ids[0] if payload.unit_ids else "")
         res = await WorkflowEngine.schedule_property_viewing(
             conn=conn,
             user_id=user_id,
-            unit_id=payload.unit_id,
+            unit_id=eff_primary_uid,
+            unit_ids=payload.unit_ids,
             scheduled_start=payload.scheduled_start,
             scheduled_end=payload.scheduled_end,
             task_id=payload.task_id,
@@ -554,7 +571,20 @@ async def get_viewing(
             v.opportunity_id,
             v.lead_id,
             v.unit_id,
-            u.unit_number,
+            COALESCE(
+                (SELECT array_agg(vu.unit_id ORDER BY vu.sort_order) FROM viewing_units vu WHERE vu.viewing_id = v.viewing_id),
+                ARRAY[v.unit_id]
+            ) AS unit_ids,
+            COALESCE(
+                (SELECT count(*)::int FROM viewing_units vu WHERE vu.viewing_id = v.viewing_id),
+                1
+            ) AS units_count,
+            COALESCE(
+                (SELECT string_agg(u2.unit_number, ' + ' ORDER BY vu.sort_order)
+                 FROM viewing_units vu JOIN units u2 ON vu.unit_id = u2.unit_id
+                 WHERE vu.viewing_id = v.viewing_id),
+                u.unit_number
+            ) AS unit_number,
             COALESCE(p.name_ar, p.name_en) AS project_name,
             b.name AS building_name,
             v.customer_id,
@@ -1154,6 +1184,9 @@ async def list_opportunity_units(opp_id: str, conn: asyncpg.Connection = Depends
             u.bedrooms,
             u.bathrooms,
             CAST(u.area_sqm AS FLOAT) AS area_sqm,
+            u.floor_no,
+            u.floor_label,
+            u.status,
             pt.name_ar AS property_type_name_ar,
             pt.name_en AS property_type_name_en,
             COALESCE(u.city_id, b.city_id, p_direct.city_id, p_bld.city_id) AS city_id,
@@ -1202,6 +1235,9 @@ async def add_opportunity_unit(opp_id: str, payload: OpportunityUnitCreateIn, co
             u.bedrooms,
             u.bathrooms,
             CAST(u.area_sqm AS FLOAT) AS area_sqm,
+            u.floor_no,
+            u.floor_label,
+            u.status,
             pt.name_ar AS property_type_name_ar,
             pt.name_en AS property_type_name_en,
             COALESCE(u.city_id, b.city_id, p_direct.city_id, p_bld.city_id) AS city_id,

@@ -9,16 +9,17 @@ This document provides a comprehensive inventory and functional map of all sourc
 
 ```text
 RECRM/
-├── scripts/            # Database migration, schema inspection, and seed scripts
+├── scripts/            # Database sync (re_db -> redb), migrations, UI module verifier & field runbooks
 ├── src/
-│   ├── backend/        # FastAPI Application (Routers, Schemas, Services, Config)
+│   ├── backend/        # FastAPI Application (319 API operations across 242 REST paths)
 │   │   ├── app/
-│   │   │   ├── routers/    # 16 API Endpoint Routers
-│   │   │   ├── schemas/    # Pydantic Request/Response Data Contracts
-│   │   │   └── services/   # WorkflowEngine, CalculationService, DocumentTemplates
-│   └── ui/             # 12 HTML Portals, CSS Stylesheets, and Core JavaScript
-├── tests/              # 33 Pytest Test Suites (219 tests)
-└── docs/               # 18 Standardized System Technical Documents
+│   │   │   ├── integrations/ # Saudi ZATCA Phase 2, Ejar, REGA/Wathq & messaging adapters
+│   │   │   ├── routers/      # Domain & integration API Endpoint Routers
+│   │   │   ├── schemas/      # Pydantic v2 Request/Response Data Contracts
+│   │   │   └── services/     # WorkflowEngine, PMCScopeService, CalculationService, DocumentTemplates, AuditService
+│   └── ui/             # 12 HTML Portals, SVG Brand Assets, Shared JS & 8 Modular Tasks Scripts (js/tasks/)
+├── tests/              # 62 Pytest Test Suites (320+ automated tests strictly isolated to redb)
+└── docs/               # 20 Standardized System Technical & Operational Documents (00..19)
 ```
 
 ---
@@ -42,7 +43,10 @@ RECRM/
 |---|---|---|---|---|---|---|
 | [`src/backend/app/services/workflow_engine.py`](file:///home/nemro/RECRM/src/backend/app/services/workflow_engine.py) | Central business rules engine, state machine, SOP transitions, reservation expiry, gated cancellations. | `WorkflowEngine`, `on_lead_qualified()`, `schedule_property_viewing()`, `create_unit_reservation()`, `complete_task_with_outcome()`, `reopen_task()`, `cancel_task()`, `initiate_deal_cancellation()` | Called by `sales.py`, `leads.py`, `communications.py`, `management.py`, `main.py`. | `asyncpg`, `app.database`, `CalculationService`, `DocumentTemplates` | End-to-end operational workflows | **ACTIVE** |
 | [`src/backend/app/services/calculation_service.py`](file:///home/nemro/RECRM/src/backend/app/services/calculation_service.py) | Mathematical calculations for Saudi real estate, commissions, taxes, and investments. | `CalculationService`, `calculate_rental_metrics()`, `calculate_investment_returns()`, `estimate_technical_capex_and_adjustment()`, `calculate_commission()`, `calculate_agent_commission()` | Called by `WorkflowEngine`, `calculations.py`, `finance.py`, `investment.py`. | Pure Python mathematical functions | Financial accuracy & compliance | **ACTIVE** |
-| [`src/backend/app/services/document_templates.py`](file:///home/nemro/RECRM/src/backend/app/services/document_templates.py) | HTML rendering engine for authentic Saudi real estate documents. | `render_due_diligence_report()`, `render_commercial_offer()`, `render_invoice_document()`, `render_contract_document()`, `render_reservation_document()` | Called by `documents.py`, `WorkflowEngine.archive_workflow_document()`. | Pure Python string templates & CSS | Official printable documents | **ACTIVE** |
+| [`src/backend/app/services/document_templates.py`](file:///home/nemro/RECRM/src/backend/app/services/document_templates.py) | HTML/PDF rendering engine for 51 Saudi real estate legal, PMC, marketing, and financial document types. | `render_due_diligence_report()`, `render_commercial_offer()`, `render_invoice_document()`, `render_contract_document()`, `render_handover_protocol()`, `render_advertising_contract()`, `render_rega_ad_authorization()`, `render_campaign_execution_order()` | Called by `documents.py`, `marketing.py`, `WorkflowEngine.archive_workflow_document()`. | Pure Python string templates & CSS | Official printable documents | **ACTIVE** |
+| [`src/backend/app/services/pmc_scope_service.py`](file:///home/nemro/RECRM/src/backend/app/services/pmc_scope_service.py) | Hierarchical Property Management scope synchronizer across Projects, Buildings, and Units. | `sync_contract_hierarchy_units()`, `recompute_contract_scope()`, `get_contract_scope_assets()` | Called by `management.py` & `properties.py` when linking/creating assets under active PMC contracts. | `asyncpg` | Hierarchical PMC auto-inclusion | **ACTIVE** |
+| [`src/backend/app/services/audit_service.py`](file:///home/nemro/RECRM/src/backend/app/services/audit_service.py) | Immutable security & entity mutation audit logger with before/after JSON diffs. | `AuditService.record()` | Called across domain routers (`management.py`, `properties.py`, `finance.py`, `admin.py`, etc.). | `asyncpg` | Compliance & governance audit trail | **ACTIVE** |
+| [`src/backend/app/services/xlsx_service.py`](file:///home/nemro/RECRM/src/backend/app/services/xlsx_service.py) | Native Excel (`.xlsx`) & bilingual CSV report builder for the 10 domain reports. | `build_report_xlsx()` | Called by `reports.py`. | Pure Python XML/ZIP builder | Executive data exports | **ACTIVE** |
 
 ---
 
@@ -86,7 +90,16 @@ RECRM/
 | [`src/ui/listings.html`](file:///home/nemro/RECRM/src/ui/listings.html) | **Property Listings**: Syndication management and public property marketing. | `loadListings()`, `togglePublishStatus()`, `openNewListingModal()` | `listings.py`, `properties.py` | **ACTIVE** |
 | [`src/ui/admin.html`](file:///home/nemro/RECRM/src/ui/admin.html) | **System Administration**: Employee users, RBAC roles, permissions, audit log viewer. | `loadUsers()`, `openNewUserModal()`, `loadAuditLogs()`, `renderPermissions()` | `admin.py`, `auth.py` | **ACTIVE** |
 | [`src/ui/common.js`](file:///home/nemro/RECRM/src/ui/common.js) | **Shared UI Library**: Centralized `apiRequest()`, Toast notifications, formatting. | `showToast()`, `apiRequest()`, `formatSAR()`, `formatArabicDate()` | Loaded by all 12 HTML pages. | **ACTIVE** |
-| [`src/ui/user_session.js`](file:///home/nemro/RECRM/src/ui/user_session.js) | **User Session & RBAC**: Injects `X-User-ID`, user switcher widget, page permission checks. | `getCurrentUserProfile()`, `switchActiveUserContext()`, `PAGE_ACCESS_MAP` | Loaded by all 12 HTML pages. | **ACTIVE** |
+| [`src/ui/user_session.js`](file:///home/nemro/RECRM/src/ui/user_session.js) | **User Session & RBAC**: Injects `X-User-ID` / Bearer token, user switcher widget, page permission checks. | `getCurrentUserProfile()`, `switchActiveUserContext()`, `PAGE_ACCESS_MAP` | Loaded by all 12 HTML pages. | **ACTIVE** |
+| [`src/ui/favicon.svg`](file:///home/nemro/RECRM/src/ui/favicon.svg) | **Platform Brand Logo**: Vector architectural emblem served on `/favicon.ico`, `/apple-touch-icon.png`, and all 12 portal headers. | SVG vector mark | Served by `main.py` & all 12 HTML headers. | **ACTIVE** |
+| [`src/ui/js/tasks/01-state-and-table.js`](file:///home/nemro/RECRM/src/ui/js/tasks/01-state-and-table.js) | **Tasks Module 1**: Core task state, filters, and primary tasks table loader (isolated from modal scripts). | `loadTasks()`, `renderTasksTable()` | Loaded by `tasks.html`. | **ACTIVE** |
+| [`src/ui/js/tasks/02-catalogs-sop-and-outcomes.js`](file:///home/nemro/RECRM/src/ui/js/tasks/02-catalogs-sop-and-outcomes.js) | **Tasks Module 2**: Workflow template catalogs, dynamic outcome transitions, and SOP step guides. | `loadWorkflowCatalogs()`, `renderOutcomeOptions()` | Loaded by `tasks.html`. | **ACTIVE** |
+| [`src/ui/js/tasks/03-unit-matching.js`](file:///home/nemro/RECRM/src/ui/js/tasks/03-unit-matching.js) | **Tasks Module 3**: Single- and multi-unit inventory matching and compatibility scoring inside tasks. | `loadCandidateUnitsForTask()` | Loaded by `tasks.html`. | **ACTIVE** |
+| [`src/ui/js/tasks/04-decision-support-and-docs.js`](file:///home/nemro/RECRM/src/ui/js/tasks/04-decision-support-and-docs.js) | **Tasks Module 4**: Decision-support box, live unit status, payment ledger, and inherited unit/building/project/PMC/campaign legal documents. | `renderDecisionSupportPanel()`, `loadTaskDocuments()` | Loaded by `tasks.html`. | **ACTIVE** |
+| [`src/ui/js/tasks/05-marketing-workflow.js`](file:///home/nemro/RECRM/src/ui/js/tasks/05-marketing-workflow.js) | **Tasks Module 5**: Guided 7-stage marketing campaign workflow forms (`TASK_MKT_*`) and vendor AP payment gate checks. | `renderMarketingWorkflowFields()` | Loaded by `tasks.html`. | **ACTIVE** |
+| [`src/ui/js/tasks/06-investment-underwriting.js`](file:///home/nemro/RECRM/src/ui/js/tasks/06-investment-underwriting.js) | **Tasks Module 6**: Technical due diligence inspection scoring, CapEx defect adjustments, and ROI underwriting. | `renderInvestmentInspectionForm()` | Loaded by `tasks.html`. | **ACTIVE** |
+| [`src/ui/js/tasks/07-completion-engine.js`](file:///home/nemro/RECRM/src/ui/js/tasks/07-completion-engine.js) | **Tasks Module 7**: Task completion submission, post-viewing multi-unit subset selector (`TASK_VIEWING_REPORT`), commission audit (`TASK_COMMISSION_SETTLEMENT`), and broker unit handover (`TASK_CONTRACT_HANDOVER`). | `submitCompleteTask()`, `renderViewingReportUnitsChecklist()` | Loaded by `tasks.html`. | **ACTIVE** |
+| [`src/ui/js/tasks/08-activities-comms-and-modals.js`](file:///home/nemro/RECRM/src/ui/js/tasks/08-activities-comms-and-modals.js) | **Tasks Module 8**: Activities & communications feed, Smart Reopen/Undo, and Gated Cancellation modals. | `promptReopenTask()`, `openCancelTaskModal()` | Loaded by `tasks.html`. | **ACTIVE** |
 
 ---
 

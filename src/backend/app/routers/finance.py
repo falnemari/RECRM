@@ -119,7 +119,23 @@ CONTRACT_SELECT_QUERY = """
         ) AS customer_name,
         COALESCE(cust.mobile, ten_cust.mobile, opp_cust.mobile, dir_l_cust.mobile) AS customer_mobile,
         COALESCE(r.unit_id, ten.unit_id, opp_u.unit_id, dir_l_u.unit_id) AS unit_id,
-        COALESCE(u.unit_number, ten_u.unit_number, opp_u.unit_number, dir_l_u.unit_number) AS unit_number,
+        COALESCE(
+            CASE
+                WHEN (SELECT count(*) FROM contract_units cu WHERE cu.contract_id = c.contract_id) > 1 THEN
+                    (SELECT string_agg(u2.unit_number, ' + ' ORDER BY cu.sort_order) || ' (' || count(*) || ' وحدات)'
+                     FROM contract_units cu JOIN units u2 ON cu.unit_id = u2.unit_id
+                     WHERE cu.contract_id = c.contract_id)
+                ELSE NULL
+            END,
+            CASE
+                WHEN ten.tenancy_id IS NOT NULL AND (SELECT count(*) FROM tenancy_units tu WHERE tu.tenancy_id = ten.tenancy_id) > 1 THEN
+                    (SELECT string_agg(u2.unit_number, ' + ' ORDER BY tu.sort_order) || ' (' || count(*) || ' وحدات)'
+                     FROM tenancy_units tu JOIN units u2 ON tu.unit_id = u2.unit_id
+                     WHERE tu.tenancy_id = ten.tenancy_id)
+                ELSE NULL
+            END,
+            u.unit_number, ten_u.unit_number, opp_u.unit_number, dir_l_u.unit_number
+        ) AS unit_number,
         COALESCE(u.owner_customer_id, ten_u.owner_customer_id, opp_u.owner_customer_id, dir_l_u.owner_customer_id) AS owner_customer_id,
         COALESCE(
             CASE WHEN owner_cust.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_cust.company_name), '') <> '' THEN owner_cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_cust.first_name, ''), ' ', COALESCE(owner_cust.last_name, ''))), ''), owner_cust.company_name) END,
@@ -684,9 +700,18 @@ async def update_contract(
                         data["status"], existing["contract_number"],
                     )
                 unit_ids = set()
+                cu_rows = await conn.fetch("SELECT unit_id FROM contract_units WHERE contract_id = $1", contract_id)
+                for cu in cu_rows:
+                    if cu["unit_id"]:
+                        unit_ids.add(cu["unit_id"])
                 if existing.get("contract_number"):
                     t_units = await conn.fetch(
-                        "SELECT unit_id FROM tenancies WHERE contract_number = $1 OR tenancy_id = $1",
+                        """
+                        SELECT unit_id FROM tenancies WHERE contract_number = $1 OR tenancy_id = $1
+                        UNION
+                        SELECT tu.unit_id FROM tenancy_units tu JOIN tenancies t ON tu.tenancy_id = t.tenancy_id
+                        WHERE t.contract_number = $1 OR t.tenancy_id = $1
+                        """,
                         existing["contract_number"],
                     )
                     for tu in t_units:
@@ -1564,7 +1589,16 @@ async def list_commissions(
                 CASE WHEN opp_cust.customer_type = 'COMPANY' AND COALESCE(TRIM(opp_cust.company_name), '') <> '' THEN opp_cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(opp_cust.first_name, ''), ' ', COALESCE(opp_cust.last_name, ''))), ''), opp_cust.company_name) END,
                 CASE WHEN dir_l_cust.customer_type = 'COMPANY' AND COALESCE(TRIM(dir_l_cust.company_name), '') <> '' THEN dir_l_cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(dir_l_cust.first_name, ''), ' ', COALESCE(dir_l_cust.last_name, ''))), ''), dir_l_cust.company_name) END
             ) AS customer_name,
-            COALESCE(un.unit_number, opp_u.unit_number, dir_l_u.unit_number) AS unit_number,
+            COALESCE(
+                CASE
+                    WHEN (SELECT count(*) FROM contract_units cu WHERE cu.contract_id = con.contract_id) > 1 THEN
+                        (SELECT string_agg(u2.unit_number, ' + ' ORDER BY cu.sort_order) || ' (' || count(*) || ' وحدات)'
+                         FROM contract_units cu JOIN units u2 ON cu.unit_id = u2.unit_id
+                         WHERE cu.contract_id = con.contract_id)
+                    ELSE NULL
+                END,
+                un.unit_number, opp_u.unit_number, dir_l_u.unit_number
+            ) AS unit_number,
             COALESCE(con.lead_id, opp_con.lead_id, ten.lead_id, dir_l.lead_id, (SELECT lead_id FROM tasks WHERE (title LIKE '%' || con.contract_number || '%' OR title LIKE '%' || con.contract_id || '%') AND lead_id IS NOT NULL LIMIT 1), (SELECT lead_id FROM leads WHERE customer_id = cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS lead_id,
             COALESCE(con.opportunity_id, r.opportunity_id, ten.opportunity_id, (SELECT opportunity_id FROM tasks WHERE (title LIKE '%' || con.contract_number || '%' OR title LIKE '%' || con.contract_id || '%') AND opportunity_id IS NOT NULL LIMIT 1), (SELECT opportunity_id FROM opportunities WHERE customer_id = cust.customer_id ORDER BY created_at DESC LIMIT 1)) AS opportunity_id
         FROM commissions c

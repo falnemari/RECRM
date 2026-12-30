@@ -5,21 +5,18 @@
 
 ---
 
-## 1. Executive Summary & Prioritization Matrix
+## 1. Executive Summary & Remediation Status (Updated 2026-12-27)
 
-This document provides a forward-looking engineering roadmap for RECRM. While the current implementation delivers a complete, verified core for Saudi real estate brokerage workflows, transitioning to an enterprise-grade, multi-branch production deployment requires addressing key technical debt and platform enhancements.
+Since the initial baseline review, the majority of near-term architectural, security, concurrency, and frontend maintainability items have been **fully resolved and verified across 62 Pytest suites**:
 
-```
-+-----------------------------------------------------------------------------------------+
-|                               RECOMMENDATION PRIORITY MATRIX                            |
-|                                                                                         |
-|   IMMEDIATE (Sprint 1-2)       | NEAR-TERM (Sprint 3-4)       | STRATEGIC (Future)      |
-|   - Restrict CORS policy       | - JWT / OAuth2 Auth          | - Real ZATCA Phase 2    |
-|   - Add composite DB indexes   | - Decompose WorkflowEngine   | - Real REGA / FAL API   |
-|   - Sanitize doc HTML templates| - WebSocket live push alerts | - Ejar API Integration  |
-|   - Dedup modal markup in JS   | - Redis caching for catalogs | - Nafath ID integration |
-+-----------------------------------------------------------------------------------------+
-```
+| Focus Area | Previous Baseline Issue | Current Status (`2026-12-27`) |
+|---|---|---|
+| **Authentication & Session** | Header-only `X-User-ID` & wildcard CORS | ✅ **RESOLVED**: Signed HMAC-SHA256 stateless Bearer/cookie sessions, optional TOTP MFA, `login_events` ledger, configurable CORS & rate limiter (`auth.py`, `main.py`). |
+| **Database Performance & DR** | 53 tables lacking composite indexes & DR verifier | ✅ **RESOLVED**: Expanded to **63 normalized tables & 47 sequences**, composite indexes added (`migrate_composite_indexes.py`), `@retry_on_deadlock`, and `backup_and_verify_dr.py`. |
+| **Multi-Worker Background Safety** | In-process `reservation_expiry_worker` race risk | ✅ **RESOLVED**: Session-scoped PostgreSQL advisory locks (`pg_try_advisory_lock(9048101 / 9048102)`) protect all background workers. |
+| **Frontend Modularity (`tasks.html`)** | Monolithic 13,000-line inline script in `tasks.html` | ✅ **RESOLVED**: Modularized into **8 isolated scripts** (`src/ui/js/tasks/01..08.js`), guarded by `scripts/verify_tasks_ui_modules.py`, plus zero-horizontal-scroll layout across `index.html`, `campaigns.html`, and `listings.html`. |
+| **PMC, Multi-Unit & Marketing Gaps** | Single-unit leases/listings only; unlinked ad billing | ✅ **RESOLVED**: Hierarchical PMC (`PROJECT`/`BUILDING`/`UNITS`), multi-deed/co-owner/POA & media/doc inheritance, multi-unit leasing with post-viewing subset selection, and 7-stage Marketing Campaign AP/AR workflow & True Agency Net P&L. |
+| **Live Government Production Gateways** | Local sandbox adapters for ZATCA, Ejar & REGA | 🟡 **SANDBOX IMPLEMENTED / LIVE CREDENTIALS ROADMAP**: UBL 2.1 XML + TLV QR ZATCA Phase 2, Ejar sync, and REGA/Wathq adapters implemented in `app/integrations/saudi.py`; production certificates required at go-live. |
 
 ---
 

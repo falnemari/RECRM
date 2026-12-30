@@ -169,6 +169,12 @@ class CampaignLeadOut(BaseModel):
     lead_priority: Optional[str] = None
     inquiry_type: Optional[str] = None
     assigned_agent_name: Optional[str] = None
+    listing_id: Optional[str] = None
+    listing_title: Optional[str] = None
+    conversion_stage: Optional[str] = None
+    opportunity_stage: Optional[str] = None
+    deal_value: Optional[float] = None
+    contract_number: Optional[str] = None
 
 class CampaignLeadAttachIn(BaseModel):
     lead_id: str
@@ -183,6 +189,7 @@ class LeadEventOut(BaseModel):
     customer_name: Optional[str] = None
     customer_mobile: Optional[str] = None
     lead_status: Optional[str] = None
+    campaign_id: Optional[str] = None
     campaign_name: Optional[str] = None
 
 class LeadEventCreateIn(BaseModel):

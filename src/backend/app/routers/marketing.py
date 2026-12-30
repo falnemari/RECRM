@@ -88,31 +88,84 @@ async def compute_campaigns_pnl_rows(
             COALESCE(c.impressions_count, 0) AS impressions_count,
             COALESCE(c.clicks_count, 0) AS clicks_count,
             (SELECT count(DISTINCT cl.lead_id) FROM campaign_leads cl WHERE cl.campaign_id = c.campaign_id)::int AS leads_count,
-            (SELECT count(DISTINCT cl.lead_id) FROM campaign_leads cl JOIN leads l ON cl.lead_id = l.lead_id WHERE cl.campaign_id = c.campaign_id AND l.status = 'QUALIFIED')::int AS qualified_leads_count,
+            (
+                SELECT count(DISTINCT cl.lead_id)
+                FROM campaign_leads cl
+                JOIN leads l ON cl.lead_id = l.lead_id
+                WHERE cl.campaign_id = c.campaign_id
+                  AND (
+                      l.status IN ('QUALIFIED', 'CONVERTED', 'WON', 'CLOSED_WON')
+                      OR COALESCE(cl.conversion_stage, '') IN ('QUALIFIED', 'OFFER_REQUESTED', 'WON', 'CLOSED_WON')
+                      OR EXISTS (SELECT 1 FROM opportunities oq WHERE oq.lead_id = l.lead_id)
+                  )
+            )::int AS qualified_leads_count,
             (SELECT count(DISTINCT cl.lead_id) FROM campaign_leads cl JOIN leads l ON cl.lead_id = l.lead_id WHERE cl.campaign_id = c.campaign_id AND l.status IN ('LOST', 'DISQUALIFIED'))::int AS lost_leads_count,
-            (SELECT count(DISTINCT o.opportunity_id) FROM campaign_leads cl JOIN opportunities o ON o.lead_id = cl.lead_id WHERE cl.campaign_id = c.campaign_id AND o.stage = 'CLOSED_WON')::int AS won_deals_count,
-            (SELECT COALESCE(SUM(o.expected_value), 0) FROM (
-                SELECT DISTINCT o2.opportunity_id, COALESCE(o2.expected_value, 0) AS expected_value
-                FROM campaign_leads cl2
-                JOIN opportunities o2 ON o2.lead_id = cl2.lead_id
-                WHERE cl2.campaign_id = c.campaign_id AND o2.stage = 'CLOSED_WON'
-            ) o)::float AS won_deals_value,
+            (
+                SELECT count(DISTINCT o.opportunity_id)
+                FROM campaign_leads cl
+                JOIN opportunities o ON o.lead_id = cl.lead_id
+                WHERE cl.campaign_id = c.campaign_id
+                  AND (
+                      o.stage IN ('WON', 'CLOSED_WON')
+                      OR EXISTS (SELECT 1 FROM contracts cw WHERE cw.status != 'CANCELLED' AND (cw.opportunity_id = o.opportunity_id OR cw.lead_id = cl.lead_id))
+                      OR EXISTS (SELECT 1 FROM tenancies tw WHERE tw.status != 'CANCELLED' AND (tw.opportunity_id = o.opportunity_id OR tw.lead_id = cl.lead_id))
+                  )
+            )::int AS won_deals_count,
+            (
+                SELECT COALESCE(SUM(w.deal_val), 0)
+                FROM (
+                    SELECT DISTINCT ON (o2.opportunity_id)
+                        o2.opportunity_id,
+                        COALESCE(
+                            (SELECT SUM(cw2.contract_value) FROM contracts cw2 WHERE cw2.status != 'CANCELLED' AND (cw2.opportunity_id = o2.opportunity_id OR (cw2.opportunity_id IS NULL AND cw2.lead_id = cl2.lead_id))),
+                            (SELECT SUM(tw2.rent_amount) FROM tenancies tw2 WHERE tw2.status != 'CANCELLED' AND (tw2.opportunity_id = o2.opportunity_id OR (tw2.opportunity_id IS NULL AND tw2.lead_id = cl2.lead_id))),
+                            NULLIF(cl2.deal_value, 0),
+                            o2.expected_value,
+                            0
+                        ) AS deal_val
+                    FROM campaign_leads cl2
+                    JOIN opportunities o2 ON o2.lead_id = cl2.lead_id
+                    WHERE cl2.campaign_id = c.campaign_id
+                      AND (
+                          o2.stage IN ('WON', 'CLOSED_WON')
+                          OR EXISTS (SELECT 1 FROM contracts cw3 WHERE cw3.status != 'CANCELLED' AND (cw3.opportunity_id = o2.opportunity_id OR cw3.lead_id = cl2.lead_id))
+                          OR EXISTS (SELECT 1 FROM tenancies tw3 WHERE tw3.status != 'CANCELLED' AND (tw3.opportunity_id = o2.opportunity_id OR tw3.lead_id = cl2.lead_id))
+                      )
+                    ORDER BY o2.opportunity_id
+                ) w
+            )::float AS won_deals_value,
             (SELECT count(*) FROM listings lst WHERE lst.campaign_id = c.campaign_id)::int AS listings_count,
             (SELECT count(*) FROM tasks t WHERE t.campaign_id = c.campaign_id AND t.status IN ('OPEN', 'PENDING', 'IN_PROGRESS'))::int AS open_tasks_count,
             (SELECT t.task_id FROM tasks t WHERE t.campaign_id = c.campaign_id AND t.status IN ('OPEN', 'PENDING', 'IN_PROGRESS') ORDER BY t.created_at ASC LIMIT 1) AS current_task_id,
             (SELECT t.title FROM tasks t WHERE t.campaign_id = c.campaign_id AND t.status IN ('OPEN', 'PENDING', 'IN_PROGRESS') ORDER BY t.created_at ASC LIMIT 1) AS current_task_title,
-            -- 1. Agency Brokerage Revenue (Pre-VAT taxable brokerage/service fees on attributed deals, with 2.5% statutory fallback for un-invoiced CLOSED_WON deals)
+            -- 1. Agency Brokerage Revenue (Exact pre-VAT brokerage without VAT rounding drift or refundable deposit inflation)
             (
                 COALESCE((
                     SELECT ROUND(SUM(
-                        CASE WHEN inv.vat_amount > 0 THEN (inv.vat_amount / 0.15)
-                             WHEN inv.payer_type = 'CUSTOMER' THEN inv.subtotal
-                             ELSE 0 END
+                        CASE
+                            WHEN cm_b.gross_brokerage_amount IS NOT NULL AND cm_b.gross_brokerage_amount > 0 THEN cm_b.gross_brokerage_amount
+                            WHEN con_b.contract_value IS NOT NULL AND inv.vat_amount > 0 AND ABS(ROUND(con_b.contract_value * 0.025 * 0.15, 2) - inv.vat_amount) <= 0.05
+                                THEN ROUND(con_b.contract_value * 0.025, 2)
+                            WHEN inv.vat_amount > 0 THEN ROUND(inv.vat_amount / 0.15, 2)
+                            WHEN inv.payer_type = 'CUSTOMER' AND COALESCE(inv.transaction_type, 'SALE') != 'RENT' THEN inv.subtotal
+                            ELSE 0
+                        END
                     ), 2)
                     FROM invoices inv
+                    LEFT JOIN contracts con_b ON inv.contract_id = con_b.contract_id
+                    LEFT JOIN LATERAL (
+                        SELECT cm_i.gross_brokerage_amount
+                        FROM commissions cm_i
+                        WHERE cm_i.status != 'CANCELLED'
+                          AND inv.contract_id IS NOT NULL
+                          AND (cm_i.contract_id = inv.contract_id OR cm_i.contract_id = con_b.contract_number)
+                        ORDER BY cm_i.commission_id ASC
+                        LIMIT 1
+                    ) cm_b ON (inv.payer_type = 'CUSTOMER')
                     WHERE inv.status != 'CANCELLED'
                       AND COALESCE(inv.direction, 'AR') = 'AR'
                       AND COALESCE(inv.transaction_type, 'SALE') != 'MARKETING'
+                      AND inv.payer_type = 'CUSTOMER'
                       AND (
                           inv.lead_id IN (SELECT cl3.lead_id FROM campaign_leads cl3 WHERE cl3.campaign_id = c.campaign_id)
                           OR inv.opportunity_id IN (
@@ -124,14 +177,21 @@ async def compute_campaigns_pnl_rows(
                 ), 0)
                 +
                 COALESCE((
-                    SELECT ROUND(SUM(COALESCE(o4.expected_value, 0) * 0.025), 2)
+                    SELECT ROUND(SUM(
+                        COALESCE(
+                            (SELECT cw4.contract_value FROM contracts cw4 WHERE cw4.status != 'CANCELLED' AND (cw4.opportunity_id = o4.opportunity_id OR cw4.lead_id = o4.lead_id) ORDER BY cw4.signed_at DESC NULLS LAST LIMIT 1),
+                            o4.expected_value,
+                            0
+                        ) * 0.025
+                    ), 2)
                     FROM opportunities o4
-                    WHERE o4.stage = 'CLOSED_WON'
+                    WHERE o4.stage IN ('WON', 'CLOSED_WON')
                       AND o4.lead_id IN (SELECT cl5.lead_id FROM campaign_leads cl5 WHERE cl5.campaign_id = c.campaign_id)
                       AND NOT EXISTS (
                           SELECT 1 FROM invoices inv2
                           WHERE inv2.status != 'CANCELLED'
                             AND COALESCE(inv2.direction, 'AR') = 'AR'
+                            AND inv2.payer_type = 'CUSTOMER'
                             AND (inv2.opportunity_id = o4.opportunity_id OR inv2.lead_id = o4.lead_id)
                       )
                 ), 0)
@@ -404,26 +464,16 @@ async def get_marketing_summary(conn: asyncpg.Connection = Depends(get_db)):
 
     total_leads_captured = await conn.fetchval("SELECT count(DISTINCT lead_id) FROM campaign_leads") or 0
     qualified_leads = await conn.fetchval("""
-        SELECT count(DISTINCT cl.lead_id) 
+        SELECT count(DISTINCT cl.lead_id)
         FROM campaign_leads cl
         JOIN leads l ON cl.lead_id = l.lead_id
-        WHERE l.status = 'QUALIFIED'
+        WHERE l.status IN ('QUALIFIED', 'CONVERTED', 'WON', 'CLOSED_WON')
+           OR COALESCE(cl.conversion_stage, '') IN ('QUALIFIED', 'OFFER_REQUESTED', 'WON', 'CLOSED_WON')
+           OR EXISTS (SELECT 1 FROM opportunities oq WHERE oq.lead_id = l.lead_id)
     """) or 0
 
     conversion_rate = round((float(qualified_leads) / float(total_leads_captured) * 100.0), 2) if total_leads_captured > 0 else 0.0
-
-    won_stats = await conn.fetchrow("""
-        SELECT 
-            count(DISTINCT o.opportunity_id) as won_count,
-            COALESCE(SUM(o.expected_value), 0) as won_val
-        FROM (
-            SELECT DISTINCT o2.opportunity_id, o2.expected_value
-            FROM campaign_leads cl
-            JOIN opportunities o2 ON cl.lead_id = o2.lead_id
-            WHERE o2.stage = 'CLOSED_WON'
-        ) o
-    """)
-    total_won_val = float(won_stats["won_val"] or 0.0) if won_stats else 0.0
+    total_won_val = round(sum(float(c.won_deals_value or 0.0) for c in all_camps), 2)
     overall_roas = round((total_won_val / float(total_eff_cost) * 100.0), 2) if total_eff_cost > 0 else 0.0
 
     total_ag_rev = round(sum(c.total_agency_revenue for c in all_camps), 2)
@@ -920,6 +970,90 @@ async def get_campaign_financials_and_workflow(
 # ---------------------------------------------------------
 # Campaign Leads Attribution
 # ---------------------------------------------------------
+_CAMPAIGN_LEADS_SELECT_SQL = """
+    SELECT
+        cl.campaign_id,
+        c.name AS campaign_name,
+        c.channel AS campaign_channel,
+        cl.lead_id,
+        cl.captured_at,
+        cl.conversion_stage,
+        l.customer_id,
+        COALESCE(
+            CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> ''
+                 THEN cust.company_name
+                 ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name)
+            END,
+            'Unknown Customer'
+        ) AS customer_name,
+        cust.mobile AS customer_mobile,
+        cust.email AS customer_email,
+        l.status AS lead_status,
+        l.priority AS lead_priority,
+        l.inquiry_type,
+        l.listing_id,
+        COALESCE(lst.title_ar, lst.title_en) AS listing_title,
+        u.full_name AS assigned_agent_name,
+        opp_l.stage AS opportunity_stage,
+        CAST(COALESCE(con_l.contract_value, ten_l.rent_amount, NULLIF(cl.deal_value, 0), opp_l.expected_value) AS FLOAT) AS deal_value,
+        COALESCE(con_l.contract_number, ten_l.contract_number) AS contract_number
+    FROM campaign_leads cl
+    JOIN campaigns c ON cl.campaign_id = c.campaign_id
+    JOIN leads l ON cl.lead_id = l.lead_id
+    LEFT JOIN customers cust ON l.customer_id = cust.customer_id
+    LEFT JOIN users u ON l.assigned_user_id = u.user_id
+    LEFT JOIN listings lst ON l.listing_id = lst.listing_id
+    LEFT JOIN LATERAL (
+        SELECT o_i.opportunity_id, o_i.stage, o_i.expected_value
+        FROM opportunities o_i
+        WHERE o_i.lead_id = l.lead_id
+        ORDER BY o_i.created_at DESC
+        LIMIT 1
+    ) opp_l ON TRUE
+    LEFT JOIN LATERAL (
+        SELECT cw_i.contract_number, cw_i.contract_value
+        FROM contracts cw_i
+        WHERE cw_i.status != 'CANCELLED'
+          AND (cw_i.lead_id = l.lead_id OR (opp_l.opportunity_id IS NOT NULL AND cw_i.opportunity_id = opp_l.opportunity_id))
+        ORDER BY cw_i.signed_at DESC NULLS LAST
+        LIMIT 1
+    ) con_l ON TRUE
+    LEFT JOIN LATERAL (
+        SELECT tw_i.contract_number, tw_i.rent_amount
+        FROM tenancies tw_i
+        WHERE tw_i.status != 'CANCELLED'
+          AND (tw_i.lead_id = l.lead_id OR (opp_l.opportunity_id IS NOT NULL AND tw_i.opportunity_id = opp_l.opportunity_id))
+        ORDER BY tw_i.start_date DESC NULLS LAST
+        LIMIT 1
+    ) ten_l ON TRUE
+"""
+
+
+@router.get("/campaign-leads", response_model=CollectionEnvelope[CampaignLeadOut])
+async def list_all_campaign_leads(
+    campaign_id: Optional[str] = Query(None, description="Optional campaign_id filter"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    conn: asyncpg.Connection = Depends(get_db)
+):
+    offset = (page - 1) * page_size
+    if campaign_id and campaign_id.strip() and campaign_id.strip().upper() != "ALL":
+        cid = campaign_id.strip()
+        total = await conn.fetchval("SELECT count(*) FROM campaign_leads WHERE campaign_id = $1", cid) or 0
+        rows = await conn.fetch(
+            f"{_CAMPAIGN_LEADS_SELECT_SQL} WHERE cl.campaign_id = $1 ORDER BY cl.captured_at DESC LIMIT $2 OFFSET $3",
+            cid, page_size, offset,
+        )
+    else:
+        total = await conn.fetchval("SELECT count(*) FROM campaign_leads") or 0
+        rows = await conn.fetch(
+            f"{_CAMPAIGN_LEADS_SELECT_SQL} ORDER BY cl.captured_at DESC LIMIT $1 OFFSET $2",
+            page_size, offset,
+        )
+    items = [CampaignLeadOut(**dict(r)) for r in rows]
+    return CollectionEnvelope(data=items, meta=CollectionMeta(page=page, page_size=page_size, total=total))
+
+
 @router.get("/campaigns/{campaign_id}/leads", response_model=CollectionEnvelope[CampaignLeadOut])
 async def get_campaign_leads(
     campaign_id: str,
@@ -927,6 +1061,9 @@ async def get_campaign_leads(
     page_size: int = Query(50, ge=1, le=100),
     conn: asyncpg.Connection = Depends(get_db)
 ):
+    if campaign_id.strip().upper() == "ALL":
+        return await list_all_campaign_leads(campaign_id=None, page=page, page_size=page_size, conn=conn)
+
     # Verify campaign exists
     camp = await conn.fetchrow("SELECT name, channel FROM campaigns WHERE campaign_id = $1", campaign_id)
     if not camp:
@@ -935,30 +1072,10 @@ async def get_campaign_leads(
     offset = (page - 1) * page_size
     total = await conn.fetchval("SELECT count(*) FROM campaign_leads WHERE campaign_id = $1", campaign_id) or 0
 
-    rows = await conn.fetch("""
-        SELECT 
-            cl.campaign_id,
-            c.name AS campaign_name,
-            c.channel AS campaign_channel,
-            cl.lead_id,
-            cl.captured_at,
-            l.customer_id,
-            COALESCE(CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END, 'Unknown Customer') AS customer_name,
-            cust.mobile AS customer_mobile,
-            cust.email AS customer_email,
-            l.status AS lead_status,
-            l.priority AS lead_priority,
-            l.inquiry_type,
-            u.full_name AS assigned_agent_name
-        FROM campaign_leads cl
-        JOIN campaigns c ON cl.campaign_id = c.campaign_id
-        JOIN leads l ON cl.lead_id = l.lead_id
-        LEFT JOIN customers cust ON l.customer_id = cust.customer_id
-        LEFT JOIN users u ON l.assigned_user_id = u.user_id
-        WHERE cl.campaign_id = $1
-        ORDER BY cl.captured_at DESC
-        LIMIT $2 OFFSET $3
-    """, campaign_id, page_size, offset)
+    rows = await conn.fetch(
+        f"{_CAMPAIGN_LEADS_SELECT_SQL} WHERE cl.campaign_id = $1 ORDER BY cl.captured_at DESC LIMIT $2 OFFSET $3",
+        campaign_id, page_size, offset,
+    )
 
     items = [CampaignLeadOut(**dict(r)) for r in rows]
     return CollectionEnvelope(
@@ -1039,6 +1156,7 @@ async def attach_lead_to_campaign_body(
 @router.get("/lead-events", response_model=CollectionEnvelope[LeadEventOut])
 async def list_lead_events(
     lead_id: Optional[str] = Query(None, description="Filter by specific lead ID"),
+    campaign_id: Optional[str] = Query(None, description="Filter by marketing campaign ID"),
     event_type: Optional[str] = Query(None, description="Filter by event type"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
@@ -1052,13 +1170,23 @@ async def list_lead_events(
         params.append(lead_id)
         conditions.append(f"le.lead_id = ${len(params)}")
 
+    if campaign_id:
+        params.append(campaign_id.strip())
+        conditions.append(f"COALESCE(cl.campaign_id, l.campaign_id, le.metadata_json->>'campaign_id') = ${len(params)}")
+
     if event_type:
         params.append(event_type.upper())
         conditions.append(f"UPPER(le.event_type) = ${len(params)}")
 
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
-    count_query = f"SELECT count(*) FROM lead_events le {where_clause}"
+    count_query = f"""
+        SELECT count(*)
+        FROM lead_events le
+        JOIN leads l ON le.lead_id = l.lead_id
+        LEFT JOIN campaign_leads cl ON l.lead_id = cl.lead_id
+        {where_clause}
+    """
     total = await conn.fetchval(count_query, *params) or 0
 
     query = f"""
@@ -1071,12 +1199,13 @@ async def list_lead_events(
             COALESCE(CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name) END, 'Unknown') AS customer_name,
             cust.mobile AS customer_mobile,
             l.status AS lead_status,
+            COALESCE(c.campaign_id, l.campaign_id, le.metadata_json->>'campaign_id') AS campaign_id,
             c.name AS campaign_name
         FROM lead_events le
         JOIN leads l ON le.lead_id = l.lead_id
         LEFT JOIN customers cust ON l.customer_id = cust.customer_id
         LEFT JOIN campaign_leads cl ON l.lead_id = cl.lead_id
-        LEFT JOIN campaigns c ON cl.campaign_id = c.campaign_id
+        LEFT JOIN campaigns c ON COALESCE(cl.campaign_id, l.campaign_id) = c.campaign_id
         {where_clause}
         ORDER BY le.event_at DESC
         LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}

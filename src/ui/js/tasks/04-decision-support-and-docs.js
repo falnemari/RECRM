@@ -154,12 +154,17 @@ async function loadTaskReferenceDocuments(taskObj, taskLead, taskOpp) {
                 badgeColor = '#15803d'; badgeBg = '#dcfce7';
             }
 
+            const srcTagHtml = d.source_label
+                ? `<span style="background:${d.is_inherited ? '#f3e8ff' : '#f1f5f9'}; color:${d.is_inherited ? '#6b21a8' : '#334155'}; border:1px solid ${d.is_inherited ? '#d8b4fe' : '#cbd5e1'}; font-weight:700; font-size:0.74em; padding:1px 7px; border-radius:10px;">${d.source_label}</span>`
+                : '';
+
             return `
                 <div style="background:#ffffff; border:1px solid #fed7aa; border-radius:6px; padding:8px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
                     <div style="flex:1;">
                         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                             <span style="background:${badgeBg}; color:${badgeColor}; font-weight:700; font-size:0.78em; padding:2px 8px; border-radius:4px;">${d.document_type_name || code}</span>
                             <strong style="color:#0f172a; font-size:0.92em;">📄 ${d.file_name}</strong>
+                            ${srcTagHtml}
                             <span style="font-size:0.75em; color:#64748b;">(مؤرخ: ${d.issued_at || d.created_at ? (d.issued_at || d.created_at).substring(0, 10) : '--'})</span>
                         </div>
                         ${d.notes ? `<div style="font-size:0.78em; color:#475569; margin-top:3px;">${d.notes}</div>` : ''}
@@ -574,7 +579,42 @@ async function loadTaskReferenceDocuments(taskObj, taskLead, taskOpp) {
             }
 
             const inqType = ((taskLead && taskLead.inquiry_type) || (taskOpp && taskOpp.inquiry_type) || (taskObj && taskObj.inquiry_type) || '').toUpperCase();
-            const unitPriceVal = (inqType === 'RENT') ? (unitData.rent_price || unitData.asking_price) : (unitData.asking_price || unitData.rent_price);
+            const isMultiBundle = Array.isArray(oppUnits) && oppUnits.length > 1;
+            let bundleTotalVal = 0;
+            let bundleTotalArea = 0;
+            let multiBundleRosterHtml = '';
+
+            if (isMultiBundle) {
+                const rosterItems = oppUnits.map(bu => {
+                    const buSt = String(bu.status || 'AVAILABLE').toUpperCase();
+                    const buPrice = (inqType === 'RENT') ? (bu.rent_price ?? bu.offered_price ?? 0) : (bu.asking_price ?? bu.offered_price ?? 0);
+                    const buArea = Number(bu.area_sqm || 0);
+                    bundleTotalVal += Number(buPrice || 0);
+                    bundleTotalArea += buArea;
+                    const stClr = buSt === 'AVAILABLE' ? '#15803d' : (buSt === 'RENTED' ? '#0369a1' : '#b45309');
+                    const stBg = buSt === 'AVAILABLE' ? '#dcfce7' : (buSt === 'RENTED' ? '#e0f2fe' : '#fef3c7');
+                    return `
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; font-size:0.82em;">
+                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                <strong style="color:#1e3a8a;">#${bu.unit_number || bu.unit_id}</strong>
+                                <span data-unit-status="${buSt}" style="background:${stBg}; color:${stClr}; padding:1px 6px; border-radius:4px; font-weight:700; font-size:0.88em;">${buSt}</span>
+                                ${buArea > 0 ? `<span style="color:#64748b;">📐 ${buArea} م²</span>` : ''}
+                            </div>
+                            <strong style="color:#15803d;">${Number(buPrice || 0).toLocaleString()} ${isAr ? 'ريال' : 'SAR'}</strong>
+                        </div>
+                    `;
+                }).join('');
+                multiBundleRosterHtml = `
+                    <div style="margin-top:6px; display:flex; flex-direction:column; gap:4px;">
+                        <div style="font-size:0.8em; font-weight:700; color:#0f172a;">📦 ${isAr ? `حزمة الوحدات المشمولة بالصفقة (${oppUnits.length} وحدات — إجمالي المساحة ${bundleTotalArea.toLocaleString()} م²):` : `Bundled Deal Units (${oppUnits.length} units — ${bundleTotalArea.toLocaleString()} m²):`}</div>
+                        ${rosterItems}
+                    </div>
+                `;
+            }
+
+            const unitPriceVal = isMultiBundle && bundleTotalVal > 0
+                ? bundleTotalVal
+                : ((inqType === 'RENT') ? (unitData.rent_price || unitData.asking_price) : (unitData.asking_price || unitData.rent_price));
             const unitValStr = unitPriceVal != null 
                 ? `${Number(unitPriceVal).toLocaleString()} ${isAr ? 'ريال' : 'SAR'}` 
                 : (oppExpVal != null ? `${Number(oppExpVal).toLocaleString()} ${isAr ? 'ريال' : 'SAR'}` : '--');
@@ -620,8 +660,8 @@ async function loadTaskReferenceDocuments(taskObj, taskLead, taskOpp) {
                     <div class="comp-profile-header">
                         <div class="comp-profile-title">
                             <span>${cardIcon}</span>
-                            <span>${isAr ? 'بيانات الوحدة العقارية والصفقة' : 'Unit & Deal Profile'}</span>
-                            <span class="comp-pill green">#${unitData.unit_number || unitData.unit_id}</span>
+                            <span>${isAr ? (isMultiBundle ? `بيانات الوحدات العقارية المشمولة (${oppUnits.length} وحدات)` : 'بيانات الوحدة العقارية والصفقة') : (isMultiBundle ? `Bundled Units Profile (${oppUnits.length} Units)` : 'Unit & Deal Profile')}</span>
+                            <span class="comp-pill green">#${unitData.unit_number || unitData.unit_id}${isMultiBundle ? ` (+${oppUnits.length - 1})` : ''}</span>
                         </div>
                         <div class="comp-profile-badges">
                             ${unitStatusBadgeHtml}
@@ -645,8 +685,9 @@ async function loadTaskReferenceDocuments(taskObj, taskLead, taskOpp) {
                         ${unitFloorInfo ? `<span class="comp-pill">🪜 ${unitFloorInfo}</span>` : ''}
                     </div>
                     ${unitSpecPills.length > 0 ? `<div class="comp-pill-group">${unitSpecPills.join('')}</div>` : ''}
+                    ${multiBundleRosterHtml}
                     <div class="comp-profile-footer-highlight green">
-                        <span>💰 <strong>${isAr ? 'قيمة الوحدة العقارية:' : 'Property Unit Value:'}</strong> <span style="font-size:1.02em; font-weight:800; color:#15803d; margin-inline-start:4px;">${unitValStr}</span></span>
+                        <span>💰 <strong>${isAr ? (isMultiBundle ? `إجمالي قيمة الحزمة السنوية/السعرية (${oppUnits.length} وحدات):` : 'قيمة الوحدة العقارية:') : (isMultiBundle ? `Combined Bundle Value (${oppUnits.length} units):` : 'Property Unit Value:')}</strong> <span style="font-size:1.02em; font-weight:800; color:#15803d; margin-inline-start:4px;">${unitValStr}</span></span>
                     </div>
                 </div>
             `;

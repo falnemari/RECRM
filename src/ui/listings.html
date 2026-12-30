@@ -810,20 +810,22 @@
                 const res = await fetch(`${API_BASE}/api/v1/listings/summary`);
                 if (!res.ok) throw new Error('API fetch error');
                 const d = (await res.json()).data;
+                const isAr = currentLang === 'ar';
                 document.getElementById('kpi-published').textContent = d.published_listings;
-                document.getElementById('kpi-total-listings').textContent = `${d.total_listings} Total Listings`;
+                document.getElementById('kpi-total-listings').textContent = isAr ? `من إجمالي ${d.total_listings} إعلان مسجل` : `${d.total_listings} Total Listings`;
                 document.getElementById('kpi-portals').textContent = d.portal_listings;
                 document.getElementById('kpi-website').textContent = d.website_listings;
                 document.getElementById('kpi-paused').textContent = d.paused_listings;
 
-                const sourceIcons = { 'WEBSITE': '🌐', 'PORTAL_A': '🏢', 'PORTAL_B': '🏠' };
+                const sourceIcons = { 'WEBSITE': '🌐', 'PORTAL_A': '🏢', 'PORTAL_B': '🏠', 'WHATSAPP_CAMPAIGN': '💬' };
+                const sourceNamesAr = { 'WEBSITE': 'الموقع المباشر (WEBSITE)', 'PORTAL_A': 'بوابة عقار (PORTAL_A)', 'PORTAL_B': 'بوابة بيوت (PORTAL_B)', 'WHATSAPP_CAMPAIGN': 'حملات واتساب (WHATSAPP)' };
                 document.getElementById('sources-container').innerHTML = d.sources.map(s => `
                     <div class="channel-card">
                         <div class="channel-icon">${sourceIcons[s.source] || '📢'}</div>
                         <div style="flex-grow: 1;">
-                            <div style="font-weight: 700; font-size: 0.95em;">${s.source}</div>
-                            <div style="font-size: 0.8em; color: var(--text-muted);">${s.total_listings} Listings</div>
-                            <div style="font-size: 0.8em; font-weight: 600; color: var(--success);">${s.published_count} Active Published</div>
+                            <div style="font-weight: 700; font-size: 0.95em;">${isAr ? (sourceNamesAr[s.source] || s.source) : s.source}</div>
+                            <div style="font-size: 0.8em; color: var(--text-muted);">${s.total_listings} ${isAr ? 'إجمالي الإعلانات' : 'Listings'}</div>
+                            <div style="font-size: 0.8em; font-weight: 600; color: var(--success);">${s.published_count} ${isAr ? 'منشور ونشط حالياً' : 'Active Published'}</div>
                         </div>
                     </div>
                 `).join('');
@@ -858,15 +860,30 @@
         function formatListingPrice(l) {
             const isAr = currentLang === 'ar';
             const scope = l.target_scope || 'UNIT';
-            if (l.price_override) {
+            if (l.price_override && Number(l.price_override) > 0) {
                 return `<strong>${Number(l.price_override).toLocaleString()} SAR</strong><div style="font-size:0.74em; color:#0d9488;">${isAr ? 'سعر باقة/عرض مخصص' : 'Custom offer price'}</div>`;
             }
             if (scope === 'MULTI_UNIT' && l.units_count > 1) {
+                const availCnt = Number(l.available_units_count || 0);
+                const totCnt = Number(l.units_count || 0);
                 if (l.total_rent_price) {
+                    if (availCnt > 0 && availCnt < totCnt && l.available_rent_price) {
+                        return `<strong style="color:#15803d;">${Number(l.available_rent_price).toLocaleString()} SAR/${isAr ? 'سنة' : 'yr'}</strong>` +
+                            `<div style="font-size:0.74em; color:#0369a1; font-weight:700;">${isAr ? `المتاح حالياً: ${availCnt} من ${totCnt} وحدات` : `Available: ${availCnt} of ${totCnt} units`}</div>` +
+                            `<div style="font-size:0.72em; color:#64748b;">${isAr ? `إجمالي الباقة (${totCnt}): ${Number(l.total_rent_price).toLocaleString()} ر.س` : `Full bundle: ${Number(l.total_rent_price).toLocaleString()} SAR`}</div>`;
+                    }
+                    if (availCnt === 0) {
+                        return `<strong style="color:#64748b;">${Number(l.total_rent_price).toLocaleString()} SAR/${isAr ? 'سنة' : 'yr'}</strong>` +
+                            `<div style="font-size:0.73em; color:#b45309; font-weight:700;">🔒 ${isAr ? `مؤجرة بالكامل (${totCnt}/${totCnt})` : `Fully Rented (${totCnt}/${totCnt})`}</div>`;
+                    }
                     return `<strong>${Number(l.total_rent_price).toLocaleString()} SAR/${isAr ? 'سنة' : 'yr'}</strong>` +
-                        (l.min_rent_price ? `<div style="font-size:0.74em; color:#64748b;">${isAr ? 'من' : 'from'} ${Number(l.min_rent_price).toLocaleString()} SAR/${isAr ? 'وحدة' : 'unit'}</div>` : '');
+                        (l.min_rent_price ? `<div style="font-size:0.74em; color:#64748b;">${isAr ? 'للوحدة:' : 'from'} ${Number(l.min_rent_price).toLocaleString()} SAR/${isAr ? 'سنة' : 'unit'}</div>` : '');
                 }
                 if (l.total_asking_price) {
+                    if (availCnt > 0 && availCnt < totCnt && l.available_asking_price) {
+                        return `<strong style="color:#15803d;">${Number(l.available_asking_price).toLocaleString()} SAR</strong>` +
+                            `<div style="font-size:0.74em; color:#0369a1; font-weight:700;">${isAr ? `المتاح حالياً: ${availCnt} من ${totCnt} وحدات` : `Available: ${availCnt} of ${totCnt} units`}</div>`;
+                    }
                     return `<strong>${Number(l.total_asking_price).toLocaleString()} SAR</strong>` +
                         (l.min_asking_price ? `<div style="font-size:0.74em; color:#64748b;">${isAr ? 'من' : 'from'} ${Number(l.min_asking_price).toLocaleString()} SAR</div>` : '');
                 }

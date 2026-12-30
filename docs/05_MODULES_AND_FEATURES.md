@@ -48,16 +48,16 @@ This document provides a granular specification of every functional module and c
 11. **Status**: **`IMPLEMENTED`**
 12. **Known Limitations**: If a customer inquires for both Rent and Buy at the exact same moment, two leads must be submitted.
 
-### 2.2. First-Contact 30-Minute SLA Engine
-1. **Feature Name**: Automated First-Contact Task & SLA Countdown
-2. **Business Purpose**: Ensure rapid lead response within 30 minutes to maximize conversion rates and prevent lead leakage.
-3. **User Roles**: `SALES_AGENT`, `LEASING_AGENT`, `SALES_MANAGER`.
-4. **Frontend Pages / Components**: [`src/ui/tasks.html`](file:///home/nemro/RECRM/src/ui/tasks.html), Overdue Badge indicators.
-5. **Backend Endpoints / Handlers**: `WorkflowEngine.on_lead_assigned()`, `WorkflowEngine.evaluate_sla_escalations()`.
-6. **Business Logic & Services**: Sets `due_at = NOW() + INTERVAL '30 minutes'` on `TASK_FIRST_CONTACT`. Automatically escalates overdue tasks to the branch manager if untouched.
-7. **Database Tables**: `tasks`, `workflow_templates`, `leads`.
-8. **Validation Rules**: Cannot complete without selecting outcome (`CONNECTED`, `NO_ANSWER`, `WRONG_NUMBER`).
-9. **Permissions**: `SALES_WRITE`.
+### 2.2. Branch-Manager Lead Assignment (`TASK_LEAD_ASSIGN`) & First-Contact 30-Minute SLA Engine
+1. **Feature Name**: Default Branch-Manager Routing (`TASK_LEAD_ASSIGN` 15m SLA), Campaign Attribution & First-Contact 30m SLA
+2. **Business Purpose**: Route every inbound lead (whether direct or campaign-attributed) by default to the Branch Manager of the preferred city (or General Manager when city is unspecified) to assign a specialized broker within 15 minutes, then enforce a 30-minute first-contact & qualification SLA.
+3. **User Roles**: `BRANCH_MANAGER`, `SALES_MANAGER`, `GENERAL_MANAGER`, `SALES_AGENT`, `LEASING_AGENT`, `INVESTMENT_ADVISOR`.
+4. **Frontend Pages / Components**: [`src/ui/leads.html`](file:///home/nemro/RECRM/src/ui/leads.html) (New Lead Modal with `Marketing Campaign` & `Listing` cascading selectors), [`src/ui/tasks.html`](file:///home/nemro/RECRM/src/ui/tasks.html).
+5. **Backend Endpoints / Handlers**: `POST /api/v1/leads` in [`src/backend/app/routers/leads.py`](file:///home/nemro/RECRM/src/backend/app/routers/leads.py), `WorkflowEngine.complete_task_with_outcome()`.
+6. **Business Logic & Services**: When routed to a Branch/General Manager, spawns `TASK_LEAD_ASSIGN` (`due_at = NOW() + 15 minutes`). Upon broker selection (`SALES`, `RENT`, or `INVESTMENT`), spawns `TASK_SALES_LEAD_CONTACT_QUALIFY`, `TASK_RENT_LEAD_CONTACT_QUALIFY`, or `TASK_INVEST_LEAD_CONTACT_QUALIFY` (`due_at = NOW() + 30 minutes`). If `Marketing Campaign` source is selected, automatically writes attribution into `campaign_leads` and logs intake in `lead_events`.
+7. **Database Tables**: `leads`, `lead_units`, `campaign_leads`, `lead_events`, `tasks`, `workflow_templates`.
+8. **Validation Rules**: Valid target agent required on `TASK_LEAD_ASSIGN`; qualification requires explicit outcome (`CONTACTED_QUALIFIED`, `CALLBACK_REQUESTED`, `UNREACHABLE`, `NOT_INTERESTED`, `INVALID_CONTACT`).
+9. **Permissions**: `LEAD_WRITE`, `SALES_WRITE`.
 10. **Dependencies**: `WorkflowEngine.spawn_task_from_template()`.
 11. **Status**: **`IMPLEMENTED`**
 12. **Known Limitations**: Does not place automated outgoing VoIP phone calls directly through telecom carriers.
@@ -98,8 +98,18 @@ This document provides a granular specification of every functional module and c
 8. **Validation Rules**: Hard exclusion of units outside the mandatory budget or in different cities.
 9. **Permissions**: `LEAD_READ`.
 10. **Dependencies**: `CalculationService`.
-11. **Status**: **`IMPLEMENTED`**
-12. **Known Limitations**: Amenity matching relies on text keyword matching in `investment_notes` rather than an explicit multi-select tags table.
+### 3.3. Multi-Deeds, Co-Ownership / POA & Hierarchical Legal/Media Inheritance
+1. **Feature Name**: Multi-Deed Registry (`asset_deeds`), Multi-Owner & Sharia POA Registry (`asset_ownerships`), and Project/Building-to-Unit Inheritance
+2. **Business Purpose**: Support Saudi REGA statutory disclosures where a single asset may have multiple electronic title deeds/RER registry deeds, shared co-owners with fractional percentages, and legal representatives/agents under Sharia Power of Attorney, while eliminating repetitive uploads across multi-unit buildings and projects.
+3. **User Roles**: `PROPERTY_MANAGER`, `DOCUMENT_CONTROL`, `LEGAL`, `SALES_AGENT`, `LEASING_AGENT`, `SYS_ADMIN`.
+4. **Frontend Pages / Components**: [`src/ui/properties.html`](file:///home/nemro/RECRM/src/ui/properties.html) (Active Legal Documents Modal with 3 tabs: `📄 المستندات السارية`, `📜 الصكوك المتعددة والإفصاحات النظامية`, `👥 تعدد الملاك والوكالات والتمثيل النظامي`; Media Gallery Modal), [`src/ui/documents.html`](file:///home/nemro/RECRM/src/ui/documents.html), [`src/ui/js/tasks/04-decision-support-and-docs.js`](file:///home/nemro/RECRM/src/ui/js/tasks/04-decision-support-and-docs.js).
+5. **Backend Endpoints / Handlers**: `GET/POST/DELETE /api/v1/assets/deeds`, `GET/POST/DELETE /api/v1/assets/ownerships`, `GET/POST/DELETE /api/v1/projects/{id}/media`, `GET/POST/DELETE /api/v1/buildings/{id}/media`, `GET/POST/DELETE /api/v1/units/{id}/media` in [`properties.py`](file:///home/nemro/RECRM/src/backend/app/routers/properties.py), and `GET /api/v1/documents` in [`documents.py`](file:///home/nemro/RECRM/src/backend/app/routers/documents.py).
+6. **Business Logic & Services**:
+   - **Ownership Inheritance**: New buildings auto-inherit `owner_customer_id` from their parent project; new units auto-inherit `owner_customer_id` from their parent building/project (with explicit override support and distinction from `developer_customer_id`).
+   - **Media Inheritance & SHA-256 Deduplication**: Photos and floor plans uploaded to a Project or Building are automatically inherited by child Units and Listings without duplicate storage.
+   - **Active Legal Documents Vault & Task Inheritance**: `properties.html` displays strictly active legal deeds/permits/PMC contracts (hiding expired tenancy contracts while preserving them in `documents.html`), and deal execution tasks (`tasks.html`) automatically inherit parent building/project deeds and PMC contracts while isolating marketing campaign docs strictly to campaign-originated leads.
+7. **Database Tables**: `asset_deeds`, `asset_ownerships`, `documents`, `document_types` (51 Saudi categories), `property_media`, `projects`, `buildings`, `units`.
+8. **Status**: **`IMPLEMENTED`**
 
 ---
 
@@ -153,21 +163,32 @@ This document provides a granular specification of every functional module and c
 
 ---
 
-## Module 6: Property & Facility Management (Stage 2)
+## Module 6: Property & Facility Management (Hierarchical PMC & Multi-Unit Leasing)
 
-### 6.1. Tenancy Agreements & Rent Installment Schedules
-1. **Feature Name**: Tenancy Management & Rent Collection Schedule (Ejar Standard)
-2. **Business Purpose**: Track residential and commercial leases, calculate installment payment dates (annual, semi-annual, quarterly, monthly), and track tenant arrears.
-3. **User Roles**: `PROPERTY_MANAGER`, `LEASING_AGENT`, `ACCOUNTANT`.
-4. **Frontend Pages / Components**: [`src/ui/management.html`](file:///home/nemro/RECRM/src/ui/management.html) (Tenancies Tab & Rent Collections Tab).
-5. **Backend Endpoints / Handlers**: `POST /api/v1/management/tenancies`, `GET /api/v1/management/rent-collections`, `POST /api/v1/management/rent-collections/{id}/pay` in [`src/backend/app/routers/management.py`](file:///home/nemro/RECRM/src/backend/app/routers/management.py).
-6. **Business Logic & Services**: [`WorkflowEngine.execute_tenancy_agreement`](file:///home/nemro/RECRM/src/backend/app/services/workflow_engine.py#L2053) generates `rent_collections` rows according to `payment_frequency`.
-7. **Database Tables**: `tenancies`, `rent_collections`, `units`, `customers`.
-8. **Validation Rules**: `start_date < end_date`; installments count must match payment frequency (1, 2, 4, 12).
-9. **Permissions**: `PM_WRITE`.
-10. **Dependencies**: `WorkflowEngine`.
+### 6.0. Hierarchical Property Management Contracts (`PROJECT` / `BUILDING` / `UNITS`)
+1. **Feature Name**: Multi-Tier PMC Scope & Automatic Asset Inclusion (`pmc_scope_service.py`)
+2. **Business Purpose**: Allow the agency to sign a Property Management Contract (`PMC-...`) covering an entire Project, an entire Building (e.g., 9 commercial offices/medical clinics), or individual standalone Units under percentage (`PERCENTAGE`) or flat annual (`FIXED`) fees.
+3. **User Roles**: `PROPERTY_MANAGER`, `ACCOUNTANT`, `GENERAL_MANAGER`, `SYS_ADMIN`.
+4. **Frontend Pages / Components**: [`src/ui/management.html`](file:///home/nemro/RECRM/src/ui/management.html) (Management Contracts Tab & Portfolio Scope Linker).
+5. **Backend Endpoints / Handlers**: `GET/POST/PATCH /api/v1/management-contracts`, `GET /api/v1/management/owner-assets/{customer_id}`, `POST/DELETE /api/v1/management-contracts/{mc_id}/projects/{project_id}`, `.../buildings/{building_id}`, `.../units/{unit_id}` in [`management.py`](file:///home/nemro/RECRM/src/backend/app/routers/management.py).
+6. **Business Logic & Services**: [`pmc_scope_service.py`](file:///home/nemro/RECRM/src/backend/app/services/pmc_scope_service.py) synchronizes `managed_projects`, `managed_buildings`, and `managed_units`. When `auto_include_future_units = true`, newly added buildings/units under a managed parent automatically join the contract scope.
+7. **Database Tables**: `management_contracts`, `managed_projects`, `managed_buildings`, `managed_units`, `documents`.
+8. **Status**: **`IMPLEMENTED`**
+
+### 6.1. Single- & Multi-Unit Tenancy Agreements, Post-Viewing Subset Selection & Handover
+1. **Feature Name**: Multi-Unit Single-Contract Commercial/Residential Leasing, Subset Selection (`TASK_VIEWING_REPORT`), Broker Handover (`TASK_CONTRACT_HANDOVER`) & Commission Audit (`TASK_COMMISSION_SETTLEMENT`)
+2. **Business Purpose**: Support leasing multiple units together (e.g., 2 or 3 medical clinics/offices) under a single unified Ejar tenancy contract, allowing clients to inspect all candidate units during viewing and select a subset (1, 2, or all units) at the viewing report stage with live recalculation of rent, installments, brokerage fee, and broker commission.
+3. **User Roles**: `LEASING_AGENT`, `SALES_AGENT`, `PROPERTY_MANAGER`, `ACCOUNTANT`.
+4. **Frontend Pages / Components**: [`src/ui/management.html`](file:///home/nemro/RECRM/src/ui/management.html), [`src/ui/tasks.html`](file:///home/nemro/RECRM/src/ui/tasks.html) + [`07-completion-engine.js`](file:///home/nemro/RECRM/src/ui/js/tasks/07-completion-engine.js) (`#comp-viewing-report-units-box`, `#comp-viewing-report-financial-preview`, Commission Audit panel, and Unit Handover panel).
+5. **Backend Endpoints / Handlers**: `POST /api/v1/tenancies`, `GET /api/v1/rent-collections`, `POST /api/v1/rent-collections/{id}/record-payment` in `management.py`, `WorkflowEngine.complete_property_viewing_report()`, `WorkflowEngine.execute_tenancy_agreement()`.
+6. **Business Logic & Services**:
+   - Preserves all inspected units in `viewing_units` while narrowing `opportunity_units` to the client's chosen subset at `TASK_VIEWING_REPORT`.
+   - Creates unified `tenancies` + `contracts` records linked to `tenancy_units` and `contract_units`, marks all leased units `RENTED`, generates `rent_collections` installments and ZATCA brokerage invoice, updates multi-unit listings' remaining available price, and auto-spawns `TASK_CONTRACT_HANDOVER` (generating `HANDOVER_PROTOCOL`) for the broker and `TASK_COMMISSION_SETTLEMENT` for Finance.
+7. **Database Tables**: `tenancies`, `tenancy_units`, `contracts`, `contract_units`, `viewing_units`, `opportunity_units`, `rent_collections`, `invoices`, `commissions`, `units`, `documents`.
+8. **Validation Rules**: `start_date < end_date`; installments count matches payment frequency (1, 2, 4, 12); all selected units must be `AVAILABLE`.
+9. **Permissions**: `PM_WRITE`, `SALES_WRITE`, `PAYMENT_WRITE`.
+10. **Dependencies**: `WorkflowEngine`, `DocumentTemplates`.
 11. **Status**: **`IMPLEMENTED`**
-12. **Known Limitations**: Ejar contract numbers are entered manually or generated with internal format; direct automated webhook to Ejar's REST server is simulated.
 
 ### 6.2. Maintenance Tickets & Vendor Work Orders
 1. **Feature Name**: Maintenance Work Order Dispatch & Cost Tracking
@@ -287,6 +308,35 @@ This document provides a granular specification of every functional module and c
 3. **User Roles**: `SALES_AGENT`, `LEASING_AGENT`, `SALES_MANAGER`, `BRANCH_MANAGER`, `PROPERTY_MANAGER`, `ACCOUNTANT`, `GENERAL_MANAGER`, `SYS_ADMIN`.
 4. **Frontend Pages / Components**: [`src/ui/index.html`](file:///home/nemro/RECRM/src/ui/index.html) (`#modal-internal-task-reminder`, `navigateToEntityPage`, `showCalendarDayDetails`, `clearCalendarDayFilter`).
 5. **Status**: **`IMPLEMENTED`**
+
+---
+
+## Module 10: Marketing Campaigns, Multi-Unit Listings & 7-Stage Ad Billing Workflow
+
+### 10.1. 7-Stage Guided Campaign Workflow, AP/AR Billing & True Agency Net P&L
+1. **Feature Name**: End-to-End Marketing Campaign Lifecycle (`TASK_MKT_*` 1/7..7/7), Vendor AP / Owner AR Invoicing & Net Agency P&L Engine
+2. **Business Purpose**: Orchestrate compliant real estate marketing campaigns from asset/media scoping (`1/7`) and REGA FAL ad permit (`2/7`) through budget & ad contract approval (`3/7`), Finance vendor payable (`AP`) / owner receivable (`AR`) settlement (`4/7`), gated ad publishing & UTM activation (`5/7`), mid-campaign CTR review (`6/7`), and final closure/auto-pause (`7/7`), while computing exact Net Agency Profit/Loss across Brokerage, PMC fees, Owner Ad Revenue, Ad Spend, and Internal Broker Commissions.
+3. **User Roles**: `MARKETING`, `SALES_MANAGER`, `ACCOUNTANT`, `GENERAL_MANAGER`, `SYS_ADMIN`.
+4. **Frontend Pages / Components**: [`src/ui/campaigns.html`](file:///home/nemro/RECRM/src/ui/campaigns.html), [`src/ui/tasks.html`](file:///home/nemro/RECRM/src/ui/tasks.html) + [`05-marketing-workflow.js`](file:///home/nemro/RECRM/src/ui/js/tasks/05-marketing-workflow.js).
+5. **Backend Endpoints / Handlers**: `GET/POST/PATCH /api/v1/campaigns`, `POST /api/v1/campaigns/{id}/start-workflow`, `POST /api/v1/campaigns/{id}/generate-invoices`, `GET /api/v1/campaigns/{id}/financials`, `GET /api/v1/marketing/summary`, `GET /api/v1/marketing/pnl`, `GET /api/v1/campaign-leads`, `GET/POST /api/v1/lead-events` in [`marketing.py`](file:///home/nemro/RECRM/src/backend/app/routers/marketing.py).
+6. **Database Tables**: `campaigns`, `campaign_leads`, `lead_events`, `listings`, `listing_units`, `invoices` (`direction='AP'|'AR'`), `vendors`, `documents`, `tasks`.
+7. **Status**: **`IMPLEMENTED`**
+
+### 10.2. Multi-Unit Bundle, Building & Project Syndication Listings
+1. **Feature Name**: Multi-Asset Listings (`listing_units`) with Inherited Media & Dynamic Remaining-Units Pricing
+2. **Business Purpose**: Publish a single marketing listing covering multiple similar units (`MULTI_UNIT`), a whole building, or a project, automatically inheriting building/project photos & floor plans, recalculating `available_rent_price` / `available_asking_price` when part of a bundle is leased/sold, and auto-pausing listings when all covered units are occupied.
+3. **Frontend Pages / Components**: [`src/ui/listings.html`](file:///home/nemro/RECRM/src/ui/listings.html).
+4. **Backend Endpoints / Handlers**: `GET/POST/PATCH /api/v1/listings`, `GET /api/v1/listings/summary`, `POST /api/v1/listings/{id}/publish`, `.../pause`, `.../expire` in [`listings.py`](file:///home/nemro/RECRM/src/backend/app/routers/listings.py).
+5. **Status**: **`IMPLEMENTED`**
+
+---
+
+## Module 11: Executive Dashboard Categories & Geometric Intelligence Hub
+
+1. **Feature Name**: Unified Multi-Category Executive Dashboard (`/api/v1/reports/executive-overview`) with Zero Horizontal Scrollbars
+2. **Business Purpose**: Provide executives and managers with a modern, zero-horizontal-scroll dashboard combining all operational widgets with 5 interactive category views (`ALL`, `SALES_OPS`, `PROPERTY_MGMT`, `MARKETING_ADS`, `EXECUTIVE_ANALYTICS`), SVG radial donut gauges, deduplicated multi-unit deal rows, PMC occupancy/collection analytics, Marketing campaign P&L, Inventory structure, and consolidated Agency Operating P&L.
+3. **Frontend & Backend**: [`src/ui/index.html`](file:///home/nemro/RECRM/src/ui/index.html), `GET /api/v1/reports/executive-overview` & `GET /api/v1/reports/funnel-dashboard` in [`reports.py`](file:///home/nemro/RECRM/src/backend/app/routers/reports.py), documented in [`docs/18_DASHBOARD_COMPREHENSIVE_GUIDE.md`](file:///home/nemro/RECRM/docs/18_DASHBOARD_COMPREHENSIVE_GUIDE.md).
+4. **Status**: **`IMPLEMENTED`**
 
 
 

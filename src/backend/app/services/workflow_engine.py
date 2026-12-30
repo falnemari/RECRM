@@ -1557,6 +1557,21 @@ class WorkflowEngine:
             )
             if legal_user:
                 assigned_user = legal_user
+        elif next_tmpl_role == 'MARKETING':
+            camp_id_ctx = current_task.get("campaign_id")
+            if camp_id_ctx:
+                prior_mkt_user = await conn.fetchval(
+                    """
+                    SELECT assigned_user_id FROM tasks
+                    WHERE campaign_id = $1 AND template_id = 'TASK_MKT_DEFINE_SCOPE' AND assigned_user_id IS NOT NULL
+                    ORDER BY created_at DESC LIMIT 1
+                    """,
+                    camp_id_ctx,
+                )
+                if prior_mkt_user:
+                    assigned_user = prior_mkt_user
+            if user_id and not assigned_user:
+                assigned_user = user_id
 
         next_task, _ = await WorkflowEngine.spawn_task_from_template(
             conn=conn,
@@ -2029,7 +2044,8 @@ class WorkflowEngine:
         customer_id: Optional[str] = None,
         agent_user_id: Optional[str] = None,
         notes: Optional[str] = None,
-        location_notes: Optional[str] = None
+        location_notes: Optional[str] = None,
+        unit_ids: Optional[List[str]] = None
     ) -> Dict[str, Any]:
         """
         Stage 3 Property Viewing Scheduling:
@@ -2100,19 +2116,35 @@ class WorkflowEngine:
         if not scheduled_end:
             scheduled_end = scheduled_start + timedelta(minutes=45)
 
-        # Get unit details for rich message & activity
-        u_info = await conn.fetchrow(
+        # Normalize target unit(s) for single-unit or multi-unit bundle viewing
+        eff_unit_ids: List[str] = []
+        for candidate in ([*(unit_ids or []), unit_id] if unit_ids else [unit_id]):
+            if candidate and candidate not in eff_unit_ids:
+                eff_unit_ids.append(candidate)
+        unit_id = eff_unit_ids[0]
+
+        # Get unit details for rich message & activity across all selected units
+        u_rows = await conn.fetch(
             """
-            SELECT u.unit_number, COALESCE(p.name_ar, p.name_en) as project_name, b.name as building_name
+            SELECT u.unit_id, u.unit_number, COALESCE(p.name_ar, p.name_en) as project_name, b.name as building_name
             FROM units u
             LEFT JOIN buildings b ON u.building_id = b.building_id
-            LEFT JOIN projects p ON b.project_id = p.project_id
-            WHERE u.unit_id = $1
+            LEFT JOIN projects p ON COALESCE(u.project_id, b.project_id) = p.project_id
+            WHERE u.unit_id = ANY($1::varchar[])
             """,
-            unit_id
+            eff_unit_ids
         )
-        unit_number = u_info["unit_number"] if u_info else unit_id
-        proj_name = u_info["project_name"] if (u_info and u_info["project_name"]) else "المشروع"
+        u_map = {r["unit_id"]: r for r in u_rows}
+        ordered_u_rows = [u_map[uid] for uid in eff_unit_ids if uid in u_map]
+        unit_numbers = [r["unit_number"] for r in ordered_u_rows] or [unit_id]
+        unit_number = " + ".join(unit_numbers) if len(unit_numbers) > 1 else unit_numbers[0]
+        first_u = ordered_u_rows[0] if ordered_u_rows else None
+        proj_name = first_u["project_name"] if (first_u and first_u["project_name"]) else "المشروع"
+        units_label = (
+            f"مجموعة الوحدات ({len(unit_numbers)} وحدات: #{', #'.join(unit_numbers)})"
+            if len(unit_numbers) > 1
+            else f"الوحدة #{unit_numbers[0]}"
+        )
 
         viewing_id = await get_next_id(conn, "viewings", "viewing")
         all_notes = f"{notes or ''} {location_notes or ''}".strip() or None
@@ -2127,6 +2159,16 @@ class WorkflowEngine:
             viewing_id, opportunity_id, unit_id, customer_id, agent_user_id,
             scheduled_start, scheduled_end, all_notes, lead_id
         )
+
+        for idx, uid in enumerate(eff_unit_ids, start=1):
+            await conn.execute(
+                """
+                INSERT INTO viewing_units (viewing_id, unit_id, sort_order)
+                VALUES ($1, $2, $3)
+                ON CONFLICT (viewing_id, unit_id) DO UPDATE SET sort_order = EXCLUDED.sort_order
+                """,
+                viewing_id, uid, idx
+            )
 
         # 3. Complete any open TASK_VIEWING_SCHEDULE, TASK_VIEWING_RESCHEDULE, or TASK_INVEST_SCHEDULE_INSPECTION
         if task_id:
@@ -2149,20 +2191,23 @@ class WorkflowEngine:
             now_dt, lead_id, opportunity_id, task_id
         )
 
-        # 4. Advance Opportunity Stage to 'VIEWING' and link unit in opportunity_units
+        # 4. Advance Opportunity Stage to 'VIEWING' and link all scheduled units in opportunity_units
         if opportunity_id:
             await conn.execute(
                 "UPDATE opportunities SET stage = 'VIEWING', updated_at = NOW() WHERE opportunity_id = $1",
                 opportunity_id
             )
-            await conn.execute(
-                """
-                INSERT INTO opportunity_units (opportunity_id, unit_id, is_primary)
-                VALUES ($1, $2, TRUE)
-                ON CONFLICT (opportunity_id, unit_id) DO UPDATE SET is_primary = TRUE
-                """,
-                opportunity_id, unit_id
-            )
+            for idx, uid in enumerate(eff_unit_ids):
+                is_prim = (idx == 0)
+                await conn.execute(
+                    """
+                    INSERT INTO opportunity_units (opportunity_id, unit_id, is_primary)
+                    VALUES ($1, $2, $3)
+                    ON CONFLICT (opportunity_id, unit_id) DO UPDATE
+                    SET is_primary = CASE WHEN EXCLUDED.is_primary THEN TRUE ELSE opportunity_units.is_primary END
+                    """,
+                    opportunity_id, uid, is_prim
+                )
 
         # 5. Check if Investment or Rental
         is_rent = False
@@ -2194,15 +2239,15 @@ class WorkflowEngine:
             opportunity_id=opportunity_id,
             task_id=task_id,
             outcome="SCHEDULED",
-            notes=f"تم تحديد موعد {inspect_label} للوحدة #{unit_number} بتاريخ {start_str}. {all_notes or ''}".strip(),
+            notes=f"تم تحديد موعد {inspect_label} لـ {units_label} بتاريخ {start_str}. {all_notes or ''}".strip(),
             completed_at=now_dt
         )
 
         # 7. Record Outbound Communication COMM_VIEWING_CONFIRMATION or COMM_INVEST_INSPECTION_CONFIRMATION
         comm_id = await get_next_id(conn, "communications", "comm")
         comm_tmpl = "COMM_INVEST_INSPECTION_CONFIRMATION" if is_invest else "COMM_VIEWING_CONFIRMATION"
-        comm_subj = f"تأكيد موعد {inspect_label} للوحدة #{unit_number}"
-        comm_msg = f"مرحباً بك، نود تأكيد موعد {inspect_label} للوحدة #{unit_number} بمشروع ({proj_name}). الموعد: {start_str}. {location_notes or ''}".strip()
+        comm_subj = f"تأكيد موعد {inspect_label} — {units_label}"
+        comm_msg = f"مرحباً بك، نود تأكيد موعد {inspect_label} لـ {units_label} بمشروع ({proj_name}). الموعد: {start_str}. {location_notes or ''}".strip()
         await conn.execute(
             """
             INSERT INTO communications (
@@ -2240,7 +2285,9 @@ class WorkflowEngine:
             "opportunity_id": opportunity_id,
             "lead_id": lead_id,
             "unit_id": unit_id,
+            "unit_ids": eff_unit_ids,
             "unit_number": unit_number,
+            "unit_numbers": unit_numbers,
             "scheduled_start": scheduled_start.isoformat(),
             "scheduled_end": scheduled_end.isoformat(),
             "activity": activity,
@@ -2256,7 +2303,8 @@ class WorkflowEngine:
         outcome: str,
         feedback_notes: Optional[str] = None,
         offer_amount: Optional[float] = None,
-        selected_unit_id: Optional[str] = None
+        selected_unit_id: Optional[str] = None,
+        selected_unit_ids: Optional[List[str]] = None
     ) -> Dict[str, Any]:
         """
         Stage 3 Post-Viewing Inspection Report Completion:
@@ -2307,26 +2355,95 @@ class WorkflowEngine:
                 opportunity_id, lead_id
             )
 
-        # If user explicitly selected a unit during viewing report completion:
-        if selected_unit_id:
-            if opportunity_id:
+        # Capture full set of inspected units prior to pruning to customer's selected subset
+        inspected_unit_ids: List[str] = []
+        if viewing:
+            vu_init_rows = await conn.fetch(
+                "SELECT unit_id FROM viewing_units WHERE viewing_id = $1 ORDER BY sort_order ASC",
+                viewing["viewing_id"]
+            )
+            inspected_unit_ids = [r["unit_id"] for r in vu_init_rows if r["unit_id"]]
+        if not inspected_unit_ids and opportunity_id:
+            ou_init_rows = await conn.fetch(
+                "SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1 ORDER BY is_primary DESC, unit_id ASC",
+                opportunity_id
+            )
+            inspected_unit_ids = [r["unit_id"] for r in ou_init_rows if r["unit_id"]]
+
+        # If user explicitly selected unit(s) during viewing report completion:
+        clean_sel_ids: List[str] = []
+        if selected_unit_ids:
+            for uid in selected_unit_ids:
+                if uid and uid not in clean_sel_ids:
+                    clean_sel_ids.append(uid)
+        elif selected_unit_id:
+            clean_sel_ids = [selected_unit_id]
+
+        if clean_sel_ids:
+            primary_sel = clean_sel_ids[0]
+            if opportunity_id and outcome in ("INTERESTED", "OFFER_REQUESTED"):
                 await conn.execute(
                     "UPDATE opportunity_units SET is_primary = FALSE WHERE opportunity_id = $1",
                     opportunity_id
                 )
                 await conn.execute(
-                    """
-                    INSERT INTO opportunity_units (opportunity_id, unit_id, is_primary)
-                    VALUES ($1, $2, TRUE)
-                    ON CONFLICT (opportunity_id, unit_id) DO UPDATE SET is_primary = TRUE
-                    """,
-                    opportunity_id, selected_unit_id
+                    "DELETE FROM opportunity_units WHERE opportunity_id = $1 AND NOT (unit_id = ANY($2::varchar[]))",
+                    opportunity_id, clean_sel_ids
                 )
+                for idx, uid in enumerate(clean_sel_ids):
+                    await conn.execute(
+                        """
+                        INSERT INTO opportunity_units (opportunity_id, unit_id, is_primary)
+                        VALUES ($1, $2, $3)
+                        ON CONFLICT (opportunity_id, unit_id) DO UPDATE SET is_primary = EXCLUDED.is_primary
+                        """,
+                        opportunity_id, uid, (idx == 0)
+                    )
+            if lead_id and outcome in ("INTERESTED", "OFFER_REQUESTED"):
+                await conn.execute(
+                    "UPDATE leads SET unit_id = $1, updated_at = NOW() WHERE lead_id = $2",
+                    primary_sel, lead_id
+                )
+                has_lead_units = await conn.fetchval(
+                    "SELECT 1 FROM lead_units WHERE lead_id = $1 LIMIT 1",
+                    lead_id
+                )
+                if has_lead_units:
+                    await conn.execute(
+                        "DELETE FROM lead_units WHERE lead_id = $1 AND NOT (unit_id = ANY($2::varchar[]))",
+                        lead_id, clean_sel_ids
+                    )
+                    for idx, uid in enumerate(clean_sel_ids):
+                        await conn.execute(
+                            """
+                            INSERT INTO lead_units (lead_id, unit_id, is_primary)
+                            VALUES ($1, $2, $3)
+                            ON CONFLICT (lead_id, unit_id) DO UPDATE SET is_primary = EXCLUDED.is_primary
+                            """,
+                            lead_id, uid, (idx == 0)
+                        )
             if viewing:
                 await conn.execute(
                     "UPDATE viewings SET unit_id = $1 WHERE viewing_id = $2",
-                    selected_unit_id, viewing["viewing_id"]
+                    primary_sel, viewing["viewing_id"]
                 )
+                # Preserve all originally inspected units in viewing_units while ensuring selected units are present
+                existing_vu_max = await conn.fetchval(
+                    "SELECT COALESCE(MAX(sort_order), 0) FROM viewing_units WHERE viewing_id = $1",
+                    viewing["viewing_id"]
+                ) or 0
+                for uid in clean_sel_ids:
+                    if uid not in inspected_unit_ids:
+                        existing_vu_max += 1
+                        await conn.execute(
+                            """
+                            INSERT INTO viewing_units (viewing_id, unit_id, sort_order)
+                            VALUES ($1, $2, $3)
+                            ON CONFLICT (viewing_id, unit_id) DO NOTHING
+                            """,
+                            viewing["viewing_id"], uid, existing_vu_max
+                        )
+                        inspected_unit_ids.append(uid)
 
         is_rent = False
         if lead_id:
@@ -2339,32 +2456,53 @@ class WorkflowEngine:
             )
             is_rent = (inq or "").upper() == "RENT"
 
-        # Resolve targeted unit and unit asking/rent price
-        target_unit_id = selected_unit_id or (viewing["unit_id"] if viewing and viewing["unit_id"] else None)
-        if not target_unit_id and opportunity_id:
-            target_unit_id = await conn.fetchval(
-                "SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1 ORDER BY is_primary DESC LIMIT 1",
+        # Resolve targeted unit bundle and combined asking/rent price ceiling
+        bundle_unit_ids: List[str] = list(clean_sel_ids)
+        if not bundle_unit_ids and viewing:
+            vu_rows = await conn.fetch(
+                "SELECT unit_id FROM viewing_units WHERE viewing_id = $1 ORDER BY sort_order ASC",
+                viewing["viewing_id"]
+            )
+            bundle_unit_ids = [r["unit_id"] for r in vu_rows if r["unit_id"]]
+        if not bundle_unit_ids and opportunity_id:
+            ou_rows = await conn.fetch(
+                "SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1 ORDER BY is_primary DESC, unit_id ASC",
                 opportunity_id
             )
-        if not target_unit_id and lead_id:
-            target_unit_id = await conn.fetchval("SELECT unit_id FROM leads WHERE lead_id = $1", lead_id)
-
-        unit_row = None
-        unit_price = None
-        if target_unit_id:
-            unit_row = await conn.fetchrow(
-                "SELECT unit_id, unit_number, asking_price, rent_price FROM units WHERE unit_id = $1",
-                target_unit_id
+            bundle_unit_ids = [r["unit_id"] for r in ou_rows if r["unit_id"]]
+        if not bundle_unit_ids and lead_id:
+            lu_rows = await conn.fetch(
+                "SELECT unit_id FROM lead_units WHERE lead_id = $1 ORDER BY is_primary DESC, created_at ASC",
+                lead_id
             )
-            if unit_row:
-                if is_rent:
-                    if unit_row["rent_price"] is not None:
-                        unit_price = float(unit_row["rent_price"])
-                else:
-                    if unit_row["asking_price"] is not None:
-                        unit_price = float(unit_row["asking_price"])
+            bundle_unit_ids = [r["unit_id"] for r in lu_rows if r["unit_id"]]
+        if not bundle_unit_ids and viewing and viewing["unit_id"]:
+            bundle_unit_ids = [viewing["unit_id"]]
+        if not bundle_unit_ids and lead_id:
+            l_uid = await conn.fetchval("SELECT unit_id FROM leads WHERE lead_id = $1", lead_id)
+            if l_uid:
+                bundle_unit_ids = [l_uid]
 
-        # Validate that the proposed offer does not exceed the unit asking/rent price
+        target_unit_id = bundle_unit_ids[0] if bundle_unit_ids else None
+
+        bundle_rows = []
+        unit_price = None
+        per_unit_base_prices: Dict[str, float] = {}
+        if bundle_unit_ids:
+            bundle_rows = await conn.fetch(
+                "SELECT unit_id, unit_number, asking_price, rent_price FROM units WHERE unit_id = ANY($1::varchar[])",
+                bundle_unit_ids
+            )
+            total_bundle_price = 0.0
+            for u_r in bundle_rows:
+                raw_p = u_r["rent_price"] if is_rent else u_r["asking_price"]
+                p_val = float(raw_p) if raw_p is not None else 0.0
+                per_unit_base_prices[u_r["unit_id"]] = p_val
+                total_bundle_price += p_val
+            if total_bundle_price > 0:
+                unit_price = round(total_bundle_price, 2)
+
+        # Validate that the proposed offer does not exceed the combined bundle asking/rent price
         parsed_offer_amount = None
         if offer_amount is not None:
             try:
@@ -2375,21 +2513,55 @@ class WorkflowEngine:
         if parsed_offer_amount is not None and parsed_offer_amount > 0:
             if unit_price is not None and unit_price > 0 and parsed_offer_amount > unit_price:
                 price_type_lbl = "الإيجار" if is_rent else "البيع"
+                units_scope_lbl = "لمجموعة الوحدات" if len(bundle_unit_ids) > 1 else "للوحدة"
                 raise ValueError(
-                    f"لا يمكن أن يتجاوز العرض المالي المقترح ({parsed_offer_amount:,.2f} ريال) سعر {price_type_lbl} المعلن للوحدة ({unit_price:,.2f} ريال)."
+                    f"لا يمكن أن يتجاوز العرض المالي المقترح ({parsed_offer_amount:,.2f} ريال) إجمالي سعر {price_type_lbl} المعلن {units_scope_lbl} ({unit_price:,.2f} ريال)."
                 )
 
         v_status = "COMPLETED"
         if outcome in ("CANCELLED", "NO_SHOW"):
             v_status = outcome
 
+        # Build human-readable unit selection summary when customer narrows or confirms units after inspection
+        selection_summary_str = ""
+        if outcome in ("INTERESTED", "OFFER_REQUESTED") and bundle_rows:
+            u_num_map = {r["unit_id"]: (r["unit_number"] or r["unit_id"]) for r in bundle_rows}
+            ordered_sel_nums = [f"#{u_num_map.get(uid, uid)}" for uid in bundle_unit_ids]
+            excluded_ids = [uid for uid in inspected_unit_ids if uid not in bundle_unit_ids]
+            excluded_nums = []
+            if excluded_ids:
+                ex_rows = await conn.fetch(
+                    "SELECT unit_id, unit_number FROM units WHERE unit_id = ANY($1::varchar[])",
+                    excluded_ids
+                )
+                ex_map = {r["unit_id"]: (r["unit_number"] or r["unit_id"]) for r in ex_rows}
+                excluded_nums = [f"#{ex_map.get(uid, uid)}" for uid in excluded_ids]
+            total_inspected_cnt = max(len(inspected_unit_ids), len(bundle_unit_ids))
+            if total_inspected_cnt > 1 or len(bundle_unit_ids) >= 1:
+                selection_summary_str = (
+                    f"الوحدات المختارة للتعاقد ({len(bundle_unit_ids)} من أصل {total_inspected_cnt} وحدات معاينة): "
+                    f"{' + '.join(ordered_sel_nums)}"
+                )
+                if excluded_nums:
+                    selection_summary_str += f" (استبعاد: {'، '.join(excluded_nums)})"
+
         v_notes = feedback_notes or outcome
+        extra_parts = []
+        if selection_summary_str:
+            extra_parts.append(selection_summary_str)
         if parsed_offer_amount is not None and parsed_offer_amount > 0:
-            offer_str = f"المبلغ المقترح من المشتري: {parsed_offer_amount:,.2f} ريال"
+            price_lbl = "القيمة الإيجارية السنوية المعتمدة" if is_rent else "المبلغ المقترح من المشتري"
+            extra_parts.append(f"{price_lbl}: {parsed_offer_amount:,.2f} ريال")
+        elif unit_price is not None and unit_price > 0 and outcome in ("INTERESTED", "OFFER_REQUESTED"):
+            price_lbl = "القيمة الإيجارية السنوية للوحدات المختارة" if is_rent else "إجمالي قيمة الوحدات المختارة"
+            extra_parts.append(f"{price_lbl}: {unit_price:,.2f} ريال")
+
+        if extra_parts:
+            extra_joined = " | ".join(extra_parts)
             if feedback_notes:
-                v_notes = f"{feedback_notes} | {offer_str}"
+                v_notes = f"{feedback_notes} | {extra_joined}"
             else:
-                v_notes = f"تم توثيق تقرير المعاينة بنتيجة: {outcome} | {offer_str}"
+                v_notes = f"تم توثيق تقرير المعاينة بنتيجة: {outcome} | {extra_joined}"
 
         if viewing:
             await conn.execute(
@@ -2421,8 +2593,8 @@ class WorkflowEngine:
 
         # 3. Record Activity ACT_VIEWING_REPORT_SUBMITTED
         act_notes = feedback_notes or f"تم توثيق تقرير المعاينة بنتيجة: {outcome}"
-        if parsed_offer_amount is not None and parsed_offer_amount > 0:
-            act_notes += f" | المبلغ المقترح من المشتري: {parsed_offer_amount:,.2f} ريال"
+        if extra_parts:
+            act_notes += " | " + " | ".join(extra_parts)
 
         activity = await WorkflowEngine.record_activity_from_template(
             conn=conn,
@@ -2444,13 +2616,11 @@ class WorkflowEngine:
         if outcome in ("INTERESTED", "OFFER_REQUESTED"):
             new_stage = "NEGOTIATION"
             if opportunity_id:
-                # Update opportunity expected value to the proposed offer amount, or cap at unit price
+                # Update opportunity expected value strictly to the selected units' proposed offer or combined price
                 if parsed_offer_amount is not None and parsed_offer_amount > 0:
                     new_exp_val = parsed_offer_amount
                 elif unit_price is not None and unit_price > 0:
-                    curr_exp = await conn.fetchval("SELECT expected_value FROM opportunities WHERE opportunity_id = $1", opportunity_id)
-                    curr_exp_f = float(curr_exp) if curr_exp is not None else unit_price
-                    new_exp_val = min(curr_exp_f, unit_price)
+                    new_exp_val = unit_price
                 else:
                     new_exp_val = None
 
@@ -2465,18 +2635,27 @@ class WorkflowEngine:
                         opportunity_id
                     )
 
-                if target_unit_id:
-                    offered_to_set = parsed_offer_amount if (parsed_offer_amount is not None and parsed_offer_amount > 0) else unit_price
-                    if offered_to_set is not None:
-                        await conn.execute(
-                            """
-                            INSERT INTO opportunity_units (opportunity_id, unit_id, is_primary, offered_price)
-                            VALUES ($1, $2, TRUE, $3)
-                            ON CONFLICT (opportunity_id, unit_id) DO UPDATE 
-                            SET offered_price = EXCLUDED.offered_price
-                            """,
-                            opportunity_id, target_unit_id, offered_to_set
-                        )
+                if bundle_unit_ids:
+                    total_to_allocate = parsed_offer_amount if (parsed_offer_amount is not None and parsed_offer_amount > 0) else unit_price
+                    if total_to_allocate is not None:
+                        ratio = (total_to_allocate / unit_price) if (unit_price and unit_price > 0) else 1.0
+                        allocated_so_far = 0.0
+                        for idx, uid in enumerate(bundle_unit_ids):
+                            if idx == len(bundle_unit_ids) - 1:
+                                u_alloc = round(max(0.0, total_to_allocate - allocated_so_far), 2)
+                            else:
+                                base_u = per_unit_base_prices.get(uid, total_to_allocate / len(bundle_unit_ids))
+                                u_alloc = round(base_u * ratio, 2)
+                                allocated_so_far += u_alloc
+                            await conn.execute(
+                                """
+                                INSERT INTO opportunity_units (opportunity_id, unit_id, is_primary, offered_price)
+                                VALUES ($1, $2, $3, $4)
+                                ON CONFLICT (opportunity_id, unit_id) DO UPDATE
+                                SET offered_price = EXCLUDED.offered_price
+                                """,
+                                opportunity_id, uid, (idx == 0), u_alloc
+                            )
             curr_view_tmpl = "TASK_RENT_VIEWING_FOLLOW_UP" if is_rent else "TASK_VIEWING_REPORT"
             db_next = await WorkflowEngine.resolve_next_task_template(conn, curr_view_tmpl, outcome=outcome)
             next_tmpl = db_next or ("TASK_RENT_PREPARE_TENANCY" if is_rent else "TASK_OFFER_SUBMIT")
@@ -2642,10 +2821,26 @@ class WorkflowEngine:
         if not unit:
             raise ValueError(f"Unit '{unit_id}' not found.")
 
-        asking = float(unit["asking_price"] or unit["rent_price"] or offer_amount or 0)
+        opp_units_rows = await conn.fetch(
+            """
+            SELECT ou.unit_id, u.unit_number, u.asking_price, u.rent_price
+            FROM opportunity_units ou
+            JOIN units u ON ou.unit_id = u.unit_id
+            WHERE ou.opportunity_id = $1
+            ORDER BY ou.is_primary DESC, u.unit_number ASC
+            """,
+            opportunity_id
+        )
+        if len(opp_units_rows) > 1:
+            asking = sum(float(r["asking_price"] or r["rent_price"] or 0) for r in opp_units_rows)
+            unit_display_number = " + ".join(str(r["unit_number"] or r["unit_id"]) for r in opp_units_rows)
+        else:
+            asking = float(unit["asking_price"] or unit["rent_price"] or offer_amount or 0)
+            unit_display_number = unit["unit_number"]
+
         if asking > 0 and offer_amount > asking:
             raise ValueError(
-                f"لا يمكن أن يتجاوز العرض المالي ({offer_amount:,.2f} ريال) سعر الوحدة العقارية المطلوب ({asking:,.2f} ريال)."
+                f"لا يمكن أن يتجاوز العرض المالي ({offer_amount:,.2f} ريال) سعر الوحدة/الوحدات العقارية المطلوب ({asking:,.2f} ريال)."
             )
 
         discount_pct = 0.0
@@ -3122,9 +3317,9 @@ class WorkflowEngine:
     @staticmethod
     async def execute_tenancy_agreement(
         conn: asyncpg.Connection,
-        unit_id: str,
-        tenant_customer_id: str,
-        start_date: Any,
+        unit_id: Optional[str] = None,
+        tenant_customer_id: str = "",
+        start_date: Any = None,
         end_date: Optional[Any] = None,
         rent_amount: float = 0.0,
         payment_frequency: str = "ANNUAL",
@@ -3148,7 +3343,8 @@ class WorkflowEngine:
         utility_terms: Optional[str] = None,
         special_conditions: Optional[str] = None,
         pre_approval_status: Optional[str] = None,
-        pre_approval_channel: Optional[str] = None
+        pre_approval_channel: Optional[str] = None,
+        unit_ids: Optional[List[str]] = None
     ) -> Dict[str, Any]:
         """
         Rental Pipeline Execution Gateway:
@@ -3226,15 +3422,73 @@ class WorkflowEngine:
                     tenant_customer_id
                 )
 
-        # 1. Lock unit with FOR UPDATE
-        unit = await conn.fetchrow(
-            "SELECT unit_id, unit_number, status, rent_price, asking_price FROM units WHERE unit_id = $1 FOR UPDATE",
-            unit_id
+        # 1. Resolve target unit(s) (single unit or multi-unit bundle under one tenancy contract)
+        eff_unit_ids: List[str] = []
+        if unit_ids:
+            for uid in unit_ids:
+                if uid and uid not in eff_unit_ids:
+                    eff_unit_ids.append(uid)
+        if not eff_unit_ids and unit_id:
+            eff_unit_ids = [unit_id]
+        if not eff_unit_ids and opportunity_id:
+            ou_rows = await conn.fetch(
+                "SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1 ORDER BY is_primary DESC, unit_id ASC",
+                opportunity_id
+            )
+            eff_unit_ids = [r["unit_id"] for r in ou_rows if r["unit_id"]]
+        if not eff_unit_ids and lead_id:
+            lu_rows = await conn.fetch(
+                "SELECT unit_id FROM lead_units WHERE lead_id = $1 ORDER BY is_primary DESC, created_at ASC",
+                lead_id
+            )
+            eff_unit_ids = [r["unit_id"] for r in lu_rows if r["unit_id"]]
+        if not eff_unit_ids:
+            raise ValueError("يجب تحديد وحدة عقارية واحدة على الأقل لإبرام عقد الإيجار.")
+
+        unit_id = eff_unit_ids[0]
+
+        # Lock all included units in deterministic order with FOR UPDATE
+        locked_rows = await conn.fetch(
+            """
+            SELECT u.unit_id, u.unit_number, u.status, u.rent_price, u.asking_price,
+                   u.area_sqm, u.floor_no, u.floor_label, u.owner_customer_id,
+                   u.building_id, u.project_id,
+                   pt.category AS property_category,
+                   pt.name_ar AS property_type_name_ar
+            FROM units u
+            LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
+            WHERE u.unit_id = ANY($1::varchar[])
+            ORDER BY u.unit_id ASC
+            FOR UPDATE OF u
+            """,
+            eff_unit_ids
         )
-        if not unit:
-            raise ValueError(f"Unit '{unit_id}' not found.")
-        if unit["status"] in ("RENTED", "SOLD"):
-            raise ValueError(f"الوحدة {unit['unit_number']} غير متاحة للإيجار حالياً (الحالة الحالية: {unit['status']}).")
+        locked_map = {r["unit_id"]: r for r in locked_rows}
+        missing_uids = [uid for uid in eff_unit_ids if uid not in locked_map]
+        if missing_uids:
+            raise ValueError(f"Unit '{missing_uids[0]}' not found.")
+
+        ordered_units = [locked_map[uid] for uid in eff_unit_ids]
+        unit = ordered_units[0]
+        distinct_owners = set()
+        auto_is_commercial = False
+        for u_chk in ordered_units:
+            if u_chk["status"] in ("RENTED", "SOLD"):
+                raise ValueError(f"الوحدة {u_chk['unit_number']} غير متاحة للإيجار حالياً (الحالة الحالية: {u_chk['status']}).")
+            if u_chk["owner_customer_id"]:
+                distinct_owners.add(u_chk["owner_customer_id"])
+            cat_str = f"{u_chk['property_category'] or ''} {u_chk['property_type_name_ar'] or ''}".upper()
+            if "COMMERCIAL" in cat_str or any(w in (u_chk["property_type_name_ar"] or "") for w in ("عياد", "طب", "مكتب", "محل", "تجار", "مول", "مستودع", "معرض")):
+                auto_is_commercial = True
+
+        if len(distinct_owners) > 1:
+            raise ValueError("لا يمكن إبرام عقد إيجار موحد لوحدات عقارية تتبع ملاكاً مختلفين؛ يجب أن تتبع الوحدات المشمولة بالعقد لمالك/مؤجر واحد.")
+
+        if auto_is_commercial and (not contract_type or contract_type.upper() == "RESIDENTIAL") and len(ordered_units) >= 1:
+            # Auto-upgrade default RESIDENTIAL when leasing commercial/medical clinic units unless explicitly residential property
+            if not contract_type or contract_type == "RESIDENTIAL":
+                if auto_is_commercial:
+                    contract_type = "COMMERCIAL"
 
         # Gating: verify that all statutory Saudi fees are collected before activating tenancy!
         if opportunity_id or lead_id:
@@ -3281,10 +3535,34 @@ class WorkflowEngine:
                 contract_number = f"TEN-{s_date.strftime('%Y%m')}-{rnd}"
 
         tenancy_id = await get_next_id(conn, "tenancies", "tenancy")
-        final_rent = float(rent_amount) if rent_amount and float(rent_amount) > 0 else float(unit["rent_price"] or 30000.0)
+        sum_units_rent = sum(float(u_r["rent_price"] or 0.0) for u_r in ordered_units)
+        default_rent_val = sum_units_rent if sum_units_rent > 0 else (float(unit["rent_price"] or 30000.0) * len(ordered_units))
+        final_rent = round(float(rent_amount), 2) if (rent_amount and float(rent_amount) > 0) else round(default_rent_val, 2)
         final_deposit = float(deposit_amount or 0.0)
 
-        # 4. Insert Tenancy
+        # Allocate contract rent across all included units proportionally
+        per_unit_allocated: Dict[str, float] = {}
+        alloc_running = 0.0
+        for idx, u_r in enumerate(ordered_units):
+            if idx == len(ordered_units) - 1:
+                per_unit_allocated[u_r["unit_id"]] = round(max(0.0, final_rent - alloc_running), 2)
+            else:
+                if sum_units_rent > 0:
+                    share = round(final_rent * (float(u_r["rent_price"] or 0.0) / sum_units_rent), 2)
+                else:
+                    share = round(final_rent / len(ordered_units), 2)
+                per_unit_allocated[u_r["unit_id"]] = share
+                alloc_running += share
+
+        unit_numbers_list = [u_r["unit_number"] for u_r in ordered_units]
+        combined_unit_number_display = (
+            f"{' + '.join(unit_numbers_list)} ({len(unit_numbers_list)} وحدات)"
+            if len(unit_numbers_list) > 1
+            else unit["unit_number"]
+        )
+        total_area_sqm = round(sum(float(u_r["area_sqm"] or 0.0) for u_r in ordered_units), 2)
+
+        # 4. Insert Tenancy & Tenancy Units
         await conn.execute(
             """
             INSERT INTO tenancies (
@@ -3302,19 +3580,40 @@ class WorkflowEngine:
             lead_id, opportunity_id
         )
 
-        # 5. Atomically update unit status to RENTED + REGA Auto-Pause Listings
-        await conn.execute("UPDATE units SET status = 'RENTED', updated_at = NOW() WHERE unit_id = $1", unit_id)
-        await WorkflowEngine.auto_pause_listings_for_unit(conn, unit_id)
-        hist_id = await get_next_id(conn, "unit_status_history", "ush")
-        await conn.execute(
-            """
-            INSERT INTO unit_status_history (
-                unit_status_history_id, unit_id, old_status, new_status,
-                changed_by_user_id, changed_at, reason
-            ) VALUES ($1, $2, $3, 'RENTED', $4, NOW(), $5)
-            """,
-            hist_id, unit_id, unit["status"], effective_user_id, f"إبرام عقد إيجار {contract_number}"
-        )
+        for idx, u_r in enumerate(ordered_units, start=1):
+            uid_cur = u_r["unit_id"]
+            await conn.execute(
+                """
+                INSERT INTO tenancy_units (tenancy_id, unit_id, unit_rent_amount, is_primary, sort_order)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (tenancy_id, unit_id) DO UPDATE
+                SET unit_rent_amount = EXCLUDED.unit_rent_amount,
+                    is_primary = EXCLUDED.is_primary,
+                    sort_order = EXCLUDED.sort_order
+                """,
+                tenancy_id, uid_cur, per_unit_allocated[uid_cur], (idx == 1), idx
+            )
+
+        # 5. Atomically update status to RENTED for ALL included units + REGA Auto-Pause Listings
+        for u_r in ordered_units:
+            uid_cur = u_r["unit_id"]
+            await conn.execute("UPDATE units SET status = 'RENTED', updated_at = NOW() WHERE unit_id = $1", uid_cur)
+            await WorkflowEngine.auto_pause_listings_for_unit(conn, uid_cur)
+            hist_id = await get_next_id(conn, "unit_status_history", "ush")
+            reason_txt = (
+                f"إبرام عقد إيجار موحد متعدد الوحدات ({len(ordered_units)} وحدات) رقم {contract_number}"
+                if len(ordered_units) > 1
+                else f"إبرام عقد إيجار {contract_number}"
+            )
+            await conn.execute(
+                """
+                INSERT INTO unit_status_history (
+                    unit_status_history_id, unit_id, old_status, new_status,
+                    changed_by_user_id, changed_at, reason
+                ) VALUES ($1, $2, $3, 'RENTED', $4, NOW(), $5)
+                """,
+                hist_id, uid_cur, u_r["status"], effective_user_id, reason_txt
+            )
 
         # 6. Generate Rent Collection Installments
         installments = []
@@ -3413,9 +3712,14 @@ class WorkflowEngine:
         )
 
         # 8. Record Activity ACT_TENANCY_ACTIVATED
+        units_act_lbl = (
+            f"مجموعة الوحدات ({len(unit_numbers_list)} وحدات: #{', #'.join(unit_numbers_list)})"
+            if len(unit_numbers_list) > 1
+            else f"للوحدة #{unit['unit_number']}"
+        )
         act_notes = notes or (
-            f"تم إبرام وتفعيل عقد الإيجار {contract_number} للوحدة #{unit['unit_number']} "
-            f"بقيمة إيجارية {final_rent:,.2f} ريال سنوياً "
+            f"تم إبرام وتفعيل عقد الإيجار {contract_number} {units_act_lbl} "
+            f"بقيمة إيجارية إجمالية {final_rent:,.2f} ريال سنوياً "
             f"({len(installments) if installments else 1} دفعات - {payment_frequency or 'ANNUAL'}). "
             f"الحساب البنكي: {bank_name or 'معتمد'} (IBAN: {bank_iban or 'مسجل'}). "
             f"شروط الصيانة: {maintenance_terms[:80] + '...' if maintenance_terms and len(maintenance_terms) > 80 else (maintenance_terms or 'معيار إيجار الموحد')}."
@@ -3481,6 +3785,20 @@ class WorkflowEngine:
                 ejar_contract_number or contract_number, final_rent, s_date, e_date, linked_contract_id
             )
 
+        for idx, u_r in enumerate(ordered_units, start=1):
+            uid_cur = u_r["unit_id"]
+            await conn.execute(
+                """
+                INSERT INTO contract_units (contract_id, unit_id, allocated_value, is_primary, sort_order)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (contract_id, unit_id) DO UPDATE
+                SET allocated_value = EXCLUDED.allocated_value,
+                    is_primary = EXCLUDED.is_primary,
+                    sort_order = EXCLUDED.sort_order
+                """,
+                linked_contract_id, uid_cur, per_unit_allocated[uid_cur], (idx == 1), idx
+            )
+
         owner_name = await conn.fetchval(
             """
             SELECT CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END
@@ -3491,9 +3809,23 @@ class WorkflowEngine:
             unit_id
         ) or "المؤجر / مالك العقار"
 
+        units_breakdown_meta = [
+            {
+                "unit_id": u_r["unit_id"],
+                "unit_number": u_r["unit_number"],
+                "floor_label": u_r["floor_label"] or (str(u_r["floor_no"]) if u_r["floor_no"] is not None else "--"),
+                "area_sqm": float(u_r["area_sqm"] or 0.0),
+                "base_rent_price": float(u_r["rent_price"] or 0.0),
+                "allocated_rent_amount": per_unit_allocated[u_r["unit_id"]],
+                "property_type_name_ar": u_r["property_type_name_ar"] or "",
+            }
+            for u_r in ordered_units
+        ]
+        lease_doc_code = "COMMERCIAL_LEASE" if (contract_type or "").upper() == "COMMERCIAL" else "LEASE"
+
         await WorkflowEngine.archive_workflow_document(
             conn=conn,
-            doc_type_code="LEASE",
+            doc_type_code=lease_doc_code,
             file_name=f"عقد_إيجار_موحد_موثق_{ejar_contract_number or contract_number}.pdf",
             lead_id=lead_id,
             opportunity_id=opportunity_id,
@@ -3501,7 +3833,7 @@ class WorkflowEngine:
             customer_id=tenant_customer_id,
             contract_id=linked_contract_id,
             task_id=parent_task_id,
-            notes=f"عقد إيجار عقاري موحد موثق ومعتمد رسمياً وفق شبكة إيجار (عقد رقم {ejar_contract_number or contract_number} بقيمة إيجارية {final_rent:,.2f} ريال سنوياً)",
+            notes=f"عقد إيجار عقاري موحد موثق ومعتمد رسمياً وفق شبكة إيجار ({len(ordered_units)} وحدات — عقد رقم {ejar_contract_number or contract_number} بقيمة إيجارية {final_rent:,.2f} ريال سنوياً)",
             metadata={
                 "contract_id": linked_contract_id,
                 "contract_number": contract_number,
@@ -3511,7 +3843,16 @@ class WorkflowEngine:
                 "rent_price": final_rent,
                 "inquiry_type": "RENT",
                 "unit_id": unit_id,
-                "unit_number": unit["unit_number"],
+                "unit_ids": eff_unit_ids,
+                "unit_number": combined_unit_number_display,
+                "units_count": len(ordered_units),
+                "total_area_sqm": total_area_sqm,
+                "units_breakdown": units_breakdown_meta,
+                "property_name": (
+                    f"مجموعة الوحدات العقارية ({len(ordered_units)} وحدات: #{', #'.join(unit_numbers_list)}) — إجمالي المساحة {total_area_sqm:,.0f} م²"
+                    if len(ordered_units) > 1
+                    else f"الوحدة العقارية {unit['unit_number']}"
+                ),
                 "customer_id": tenant_customer_id,
                 "customer_name": tenant_name,
                 "owner_name": owner_name,
@@ -3522,9 +3863,9 @@ class WorkflowEngine:
                 "deposit_amount": final_deposit,
                 "installments_count": len(installments) if installments else 1,
                 "installments": installments,
-                "bank_name": bank_name,
-                "bank_iban": bank_iban,
-                "bank_beneficiary": bank_beneficiary,
+                "bank_name": eff_bank_name,
+                "bank_iban": eff_bank_iban,
+                "bank_beneficiary": eff_beneficiary,
                 "maintenance_terms": maintenance_terms,
                 "utility_terms": utility_terms,
                 "special_conditions": special_conditions or notes,
@@ -3534,7 +3875,13 @@ class WorkflowEngine:
             }
         )
 
-        comm_agent_id = effective_user_id or (await conn.fetchval("SELECT assigned_user_id FROM units WHERE unit_id = $1", unit_id))
+        # Resolve the assigned deal broker (from opportunity -> lead -> executing user -> unit)
+        deal_broker_id = None
+        if opportunity_id:
+            deal_broker_id = await conn.fetchval("SELECT assigned_user_id FROM opportunities WHERE opportunity_id = $1", opportunity_id)
+        if not deal_broker_id and lead_id:
+            deal_broker_id = await conn.fetchval("SELECT assigned_user_id FROM leads WHERE lead_id = $1", lead_id)
+        comm_agent_id = deal_broker_id or effective_user_id or (await conn.fetchval("SELECT assigned_user_id FROM units WHERE unit_id = $1", unit_id))
         existing_comm = await conn.fetchrow(
             "SELECT commission_id FROM commissions WHERE contract_id = $1 OR contract_id = $2",
             tenancy_id, contract_number
@@ -3610,6 +3957,25 @@ class WorkflowEngine:
             parent_task_id=parent_task_id
         )
 
+        # 9.b Spawn Unit(s) Physical Handover & Keys Inspection Task for the Deal Broker!
+        handover_title = (
+            f"الإيجار — الفحص الفني وتسليم الوحدات العقارية للمستأجر ({len(ordered_units)} وحدات — عقد {contract_number})"
+            if len(ordered_units) > 1
+            else f"الإيجار — الفحص الفني وتسليم الوحدة العقارية للمستأجر (#{unit['unit_number']} — عقد {contract_number})"
+        )
+        handover_task, _ = await WorkflowEngine.spawn_task_from_template(
+            conn=conn,
+            template_id="TASK_CONTRACT_HANDOVER",
+            lead_id=lead_id,
+            opportunity_id=opportunity_id,
+            customer_id=tenant_customer_id,
+            assigned_user_id=comm_agent_id,
+            priority="HIGH",
+            custom_title=handover_title,
+            custom_due_at=now_dt + timedelta(hours=48),
+            parent_task_id=parent_task_id
+        )
+
         # 10. Automatically Generate Saudi Statutory Invoices (Brokerage 2.5% + 15% VAT on Tenant & Ejar Platform Fee on Owner)
         try:
             await WorkflowEngine.generate_saudi_fee_invoices(
@@ -3617,11 +3983,13 @@ class WorkflowEngine:
                 opportunity_id=opportunity_id,
                 lead_id=lead_id,
                 unit_id=unit_id,
+                unit_ids=eff_unit_ids,
                 contract_id=linked_contract_id,
                 transaction_type="RENT",
                 deal_value=final_rent,
                 security_deposit=final_deposit,
-                user_id=effective_user_id
+                user_id=effective_user_id,
+                is_commercial_override=((contract_type or "").upper() == "COMMERCIAL" or auto_is_commercial)
             )
         except Exception as ex_fees:
             logger.warning(f"Error auto-generating Saudi fee invoices during tenancy execution: {ex_fees}")
@@ -3644,6 +4012,8 @@ class WorkflowEngine:
             "tenancy": {
                 "tenancy_id": tenancy_id,
                 "unit_id": unit_id,
+                "unit_ids": eff_unit_ids,
+                "units_count": len(ordered_units),
                 "tenant_customer_id": tenant_customer_id,
                 "contract_number": contract_number,
                 "ejar_contract_number": ejar_contract_number or contract_number,
@@ -3653,18 +4023,21 @@ class WorkflowEngine:
                 "payment_frequency": payment_frequency or "ANNUAL",
                 "deposit_amount": final_deposit,
                 "status": "ACTIVE",
-                "bank_name": bank_name,
-                "bank_iban": bank_iban,
-                "bank_beneficiary": bank_beneficiary,
+                "bank_name": eff_bank_name,
+                "bank_iban": eff_bank_iban,
+                "bank_beneficiary": eff_beneficiary,
                 "maintenance_terms": maintenance_terms,
                 "notes": notes
             },
-            "unit_number": unit["unit_number"],
+            "unit_ids": eff_unit_ids,
+            "units_count": len(ordered_units),
+            "unit_number": combined_unit_number_display,
             "tenant_name": tenant_name,
             "tenant_mobile": cust.get("mobile"),
             "installments": installments,
             "activity": activity,
-            "monitoring_task": monitoring_task
+            "monitoring_task": monitoring_task,
+            "handover_task": handover_task
         }
 
     @staticmethod
@@ -4383,15 +4756,39 @@ class WorkflowEngine:
 
         c = await conn.fetchrow(
             """
-            SELECT c.*, r.unit_id, r.customer_id, r.opportunity_id AS res_opportunity_id, r.deposit_amount,
+            SELECT c.*,
+                   COALESCE(r.unit_id, ten.unit_id, (SELECT cu.unit_id FROM contract_units cu WHERE cu.contract_id = c.contract_id ORDER BY cu.sort_order ASC LIMIT 1)) AS unit_id,
+                   COALESCE(r.customer_id, ten.tenant_customer_id, o.customer_id) AS customer_id,
+                   COALESCE(c.opportunity_id, r.opportunity_id, ten.opportunity_id) AS opportunity_id,
+                   r.opportunity_id AS res_opportunity_id,
+                   COALESCE(r.deposit_amount, ten.deposit_amount, 0) AS deposit_amount,
                    r.payment_method AS res_payment_method,
-                   u.unit_number, u.asking_price, COALESCE(c.lead_id, o.lead_id) AS resolved_lead_id, o.assigned_user_id,
-                   cust.first_name, cust.last_name, cust.company_name
+                   COALESCE(
+                       CASE
+                           WHEN (SELECT count(*) FROM contract_units cu WHERE cu.contract_id = c.contract_id) > 1 THEN
+                               (SELECT string_agg(u2.unit_number, ' + ' ORDER BY cu.sort_order) || ' (' || count(*) || ' وحدات)'
+                                FROM contract_units cu JOIN units u2 ON cu.unit_id = u2.unit_id
+                                WHERE cu.contract_id = c.contract_id)
+                           ELSE NULL
+                       END,
+                       u.unit_number,
+                       ten_u.unit_number
+                   ) AS unit_number,
+                   u.asking_price,
+                   COALESCE(c.lead_id, ten.lead_id, o.lead_id) AS lead_id,
+                   COALESCE(c.lead_id, ten.lead_id, o.lead_id) AS resolved_lead_id,
+                   o.assigned_user_id,
+                   cust.first_name, cust.last_name, cust.company_name,
+                   CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name
+                        ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name)
+                   END AS resolved_customer_name
             FROM contracts c
             LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+            LEFT JOIN tenancies ten ON (c.contract_number = ten.contract_number OR c.ejar_contract_number = ten.contract_number)
             LEFT JOIN units u ON r.unit_id = u.unit_id
-            LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
-            LEFT JOIN customers cust ON r.customer_id = cust.customer_id
+            LEFT JOIN units ten_u ON ten.unit_id = ten_u.unit_id
+            LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id, ten.opportunity_id) = o.opportunity_id
+            LEFT JOIN customers cust ON COALESCE(r.customer_id, ten.tenant_customer_id, o.customer_id) = cust.customer_id
             WHERE c.contract_id = $1
             """,
             contract_id
@@ -4728,33 +5125,89 @@ class WorkflowEngine:
                 "UPDATE contracts SET status = 'ACTIVE' WHERE contract_id = $1",
                 contract_id
             )
-            if c["unit_id"]:
-                new_unit_status = "SOLD" if c["contract_type"] == "SALE" else "RENTED"
+            is_sale_con = (str(c["contract_type"] or "").upper() == "SALE")
+            new_unit_status = "SOLD" if is_sale_con else "RENTED"
+
+            cu_rows = await conn.fetch(
+                "SELECT unit_id FROM contract_units WHERE contract_id = $1 ORDER BY sort_order ASC",
+                contract_id
+            )
+            target_handover_uids = [r["unit_id"] for r in cu_rows if r["unit_id"]]
+            if not target_handover_uids and c["unit_id"]:
+                target_handover_uids = [c["unit_id"]]
+
+            for h_uid in target_handover_uids:
+                prev_st = await conn.fetchval("SELECT status FROM units WHERE unit_id = $1", h_uid) or "RESERVED"
                 await conn.execute(
                     "UPDATE units SET status = $1, updated_at = NOW() WHERE unit_id = $2",
-                    new_unit_status, c["unit_id"]
+                    new_unit_status, h_uid
                 )
-                await WorkflowEngine.auto_pause_listings_for_unit(conn, c["unit_id"])
-                hist_id = await get_next_id(conn, "unit_status_history", "ush")
-                await conn.execute(
+                await WorkflowEngine.auto_pause_listings_for_unit(conn, h_uid)
+                if prev_st != new_unit_status:
+                    hist_id = await get_next_id(conn, "unit_status_history", "ush")
+                    await conn.execute(
+                        """
+                        INSERT INTO unit_status_history (
+                            unit_status_history_id, unit_id, old_status, new_status,
+                            changed_by_user_id, changed_at, reason
+                        ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                        """,
+                        hist_id, h_uid, prev_st, new_unit_status, user_id, now_dt,
+                        f"اكتمال الفحص الفني وتسليم العقار بموجب العقد {c['contract_number']}"
+                    )
+
+            # Archive Official Final Property Handover Protocol Document (محضر الفحص والاستلام والتسليم)
+            owner_name_h = "المالك / المؤجر"
+            if c["unit_id"]:
+                owner_name_h = await conn.fetchval(
                     """
-                    INSERT INTO unit_status_history (
-                        unit_status_history_id, unit_id, old_status, new_status,
-                        changed_by_user_id, changed_at, reason
-                    ) VALUES ($1, $2, 'RESERVED', $3, $4, $5, $6)
+                    SELECT CASE WHEN cust.customer_type = 'COMPANY' AND COALESCE(TRIM(cust.company_name), '') <> '' THEN cust.company_name
+                                ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(cust.first_name, ''), ' ', COALESCE(cust.last_name, ''))), ''), cust.company_name)
+                           END
+                    FROM units u JOIN customers cust ON u.owner_customer_id = cust.customer_id
+                    WHERE u.unit_id = $1
                     """,
-                    hist_id, c["unit_id"], new_unit_status, user_id, now_dt,
-                    f"اكتمال تسليم العقار بموجب العقد {c['contract_number']}"
-                )
+                    c["unit_id"]
+                ) or owner_name_h
+
+            await WorkflowEngine.archive_workflow_document(
+                conn=conn,
+                doc_type_code="HANDOVER_PROTOCOL",
+                file_name=f"محضر_استلام_وتسليم_الوحدات_{c['contract_number']}.pdf",
+                lead_id=c["lead_id"],
+                opportunity_id=c["opportunity_id"],
+                unit_id=c["unit_id"],
+                customer_id=c["customer_id"],
+                contract_id=contract_id,
+                task_id=parent_task_id,
+                notes=f"محضر الفحص الفني والاستلام والتسليم الرسمي للوحدات ({c['unit_number'] or '--'}) بموجب العقد {c['contract_number']}.",
+                metadata={
+                    "contract_id": contract_id,
+                    "contract_number": c["contract_number"],
+                    "contract_type": c["contract_type"],
+                    "unit_id": c["unit_id"],
+                    "unit_ids": target_handover_uids,
+                    "unit_number": c["unit_number"] or "--",
+                    "property_name": f"الوحدات العقارية: {c['unit_number']}" if len(target_handover_uids) > 1 else f"الوحدة العقارية {c['unit_number']}",
+                    "owner_name": owner_name_h,
+                    "customer_name": c.get("resolved_customer_name") or "العميل المستلم",
+                    "handover_date": payload.get("handover_date") or now_dt.strftime("%Y-%m-%d %H:%M"),
+                    "keys_handed_count": payload.get("keys_handed_count"),
+                    "electricity_meter_reading": payload.get("electricity_meter_reading"),
+                    "water_meter_reading": payload.get("water_meter_reading"),
+                    "inspection_condition": payload.get("inspection_condition") or payload.get("notes"),
+                },
+                user_id=user_id
+            )
 
             if c["opportunity_id"]:
                 await conn.execute(
-                    "UPDATE opportunities SET stage = 'CLOSED_WON', updated_at = NOW() WHERE opportunity_id = $1",
+                    "UPDATE opportunities SET stage = 'CLOSED_WON', updated_at = NOW() WHERE opportunity_id = $1 AND stage != 'WON'",
                     c["opportunity_id"]
                 )
             if c["lead_id"]:
                 deal_amt = await conn.fetchval(
-                    "SELECT COALESCE(c2.total_amount, o.expected_value, 0) FROM contracts c2 LEFT JOIN opportunities o ON c2.opportunity_id = o.opportunity_id WHERE c2.contract_id = $1",
+                    "SELECT COALESCE(c2.contract_value, o.expected_value, 0) FROM contracts c2 LEFT JOIN opportunities o ON c2.opportunity_id = o.opportunity_id WHERE c2.contract_id = $1",
                     contract_id,
                 )
                 await WorkflowEngine.sync_lead_stage_to_marketing(
@@ -4766,16 +5219,26 @@ class WorkflowEngine:
                     metadata={"to_status": "CLOSED_WON", "contract_id": contract_id, "contract_number": c["contract_number"]},
                 )
 
+            recipient_lbl = "للمشتري" if is_sale_con else "للمستأجر"
+            extra_h_info = []
+            if payload.get("keys_handed_count"):
+                extra_h_info.append(f"عدد المفاتيح المسلمة: {payload['keys_handed_count']}")
+            if payload.get("electricity_meter_reading"):
+                extra_h_info.append(f"عداد الكهرباء: {payload['electricity_meter_reading']}")
+            if payload.get("water_meter_reading"):
+                extra_h_info.append(f"عداد المياه: {payload['water_meter_reading']}")
+            extra_h_str = (" (" + " | ".join(extra_h_info) + ")") if extra_h_info else ""
+
             activity = await WorkflowEngine.record_activity_from_template(
                 conn=conn,
                 template_id="ACT_CONTRACT_CLOSED",
-                user_id=agent_id,
+                user_id=user_id or c.get("assigned_user_id"),
                 customer_id=c["customer_id"],
                 lead_id=c["lead_id"],
                 opportunity_id=c["opportunity_id"],
                 task_id=parent_task_id,
-                outcome="CLOSED_WON",
-                notes=f"تم إغلاق الصفقة بنجاح وتسليم الوحدة {c['unit_number']} للمشتري بموجب العقد {c['contract_number']}.",
+                outcome="HANDED_OVER" if not is_sale_con else "CLOSED_WON",
+                notes=f"تم إتمام الفحص الفني وتسليم العقار ({c['unit_number']}) {recipient_lbl} بموجب العقد {c['contract_number']} وإصدار محضر التسليم الرسمي{extra_h_str}.",
                 completed_at=now_dt
             )
         elif norm_action in ("CANCEL", "CANCEL_CONTRACT", "VOID"):
@@ -4883,7 +5346,9 @@ class WorkflowEngine:
         buyer_brokerage_percent: float = 2.5,
         seller_brokerage_percent: float = 0.0,
         user_id: Optional[str] = None,
-        notes: Optional[str] = None
+        notes: Optional[str] = None,
+        unit_ids: Optional[List[str]] = None,
+        is_commercial_override: Optional[bool] = None
     ) -> Dict[str, Any]:
         """
         Saudi Statutory Real Estate Invoicing Engine
@@ -4969,12 +5434,32 @@ class WorkflowEngine:
         unit_row = None
         owner_customer_id = None
         unit_number = "--"
-        is_commercial = False
+        is_commercial = bool(is_commercial_override) if is_commercial_override is not None else False
+        eff_fee_unit_ids: List[str] = []
+        if unit_ids:
+            for uid in unit_ids:
+                if uid and uid not in eff_fee_unit_ids:
+                    eff_fee_unit_ids.append(uid)
+        if not eff_fee_unit_ids and contract_id:
+            cu_rows = await conn.fetch(
+                "SELECT unit_id FROM contract_units WHERE contract_id = $1 ORDER BY sort_order ASC",
+                contract_id
+            )
+            eff_fee_unit_ids = [r["unit_id"] for r in cu_rows if r["unit_id"]]
+        if not eff_fee_unit_ids and opportunity_id:
+            ou_rows = await conn.fetch(
+                "SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1 ORDER BY is_primary DESC, unit_id ASC",
+                opportunity_id
+            )
+            eff_fee_unit_ids = [r["unit_id"] for r in ou_rows if r["unit_id"]]
+        if not eff_fee_unit_ids and unit_id:
+            eff_fee_unit_ids = [unit_id]
+
         if unit_id:
             unit_row = await conn.fetchrow(
                 """
                 SELECT u.unit_id, u.unit_number, u.asking_price, u.rent_price, u.owner_customer_id,
-                       pt.category as property_category,
+                       pt.category as property_category, pt.name_ar as property_type_name_ar,
                        c.first_name, c.last_name, c.company_name, c.mobile
                 FROM units u
                 LEFT JOIN property_types pt ON u.property_type_id = pt.property_type_id
@@ -4986,7 +5471,21 @@ class WorkflowEngine:
             if unit_row:
                 unit_number = unit_row["unit_number"]
                 owner_customer_id = unit_row["owner_customer_id"]
-                is_commercial = (unit_row["property_category"] or "").upper() == "COMMERCIAL"
+                if is_commercial_override is None:
+                    cat_str = f"{unit_row['property_category'] or ''} {unit_row['property_type_name_ar'] or ''}".upper()
+                    is_commercial = ("COMMERCIAL" in cat_str) or any(
+                        w in (unit_row["property_type_name_ar"] or "") for w in ("عياد", "طب", "مكتب", "محل", "تجار", "مول", "مستودع", "معرض")
+                    )
+
+        if len(eff_fee_unit_ids) > 1:
+            multi_nums = await conn.fetch(
+                "SELECT unit_id, unit_number FROM units WHERE unit_id = ANY($1::varchar[])",
+                eff_fee_unit_ids
+            )
+            num_map = {r["unit_id"]: r["unit_number"] for r in multi_nums}
+            ordered_nums = [num_map[u] for u in eff_fee_unit_ids if u in num_map]
+            if ordered_nums:
+                unit_number = f"{' + '.join(ordered_nums)} ({len(ordered_nums)} وحدات)"
 
         if not owner_customer_id:
             owner_customer_id = await conn.fetchval(
@@ -5661,7 +6160,11 @@ class WorkflowEngine:
             return False
 
         active_ten_cnt = await conn.fetchval(
-            "SELECT count(*) FROM tenancies WHERE unit_id = $1 AND status = 'ACTIVE'",
+            """
+            SELECT count(*) FROM tenancies t
+            WHERE t.status = 'ACTIVE'
+              AND (t.unit_id = $1 OR EXISTS (SELECT 1 FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id AND tu.unit_id = $1))
+            """,
             unit_id,
         ) or 0
         active_res_cnt = await conn.fetchval(
@@ -5731,14 +6234,22 @@ class WorkflowEngine:
                         """,
                         t["contract_number"], t["end_date"],
                     )
-                released = await WorkflowEngine.release_unit_for_brokerage_readiness(
-                    conn,
-                    t["unit_id"],
-                    f"انتهاء عقد الإيجار {t['contract_number'] or t['tenancy_id']} وتهيئة الوحدة للوساطة والتأجير لاحقاً",
+                tu_rows = await conn.fetch(
+                    "SELECT unit_id FROM tenancy_units WHERE tenancy_id = $1",
+                    t["tenancy_id"],
                 )
+                ten_uids = {r["unit_id"] for r in tu_rows if r["unit_id"]}
+                if t["unit_id"]:
+                    ten_uids.add(t["unit_id"])
                 expired_tenancies.append(t["tenancy_id"])
-                if released and t["unit_id"] not in released_units:
-                    released_units.append(t["unit_id"])
+                for rel_uid in sorted(ten_uids):
+                    released = await WorkflowEngine.release_unit_for_brokerage_readiness(
+                        conn,
+                        rel_uid,
+                        f"انتهاء عقد الإيجار {t['contract_number'] or t['tenancy_id']} وتهيئة الوحدة للوساطة والتأجير لاحقاً",
+                    )
+                    if released and rel_uid not in released_units:
+                        released_units.append(rel_uid)
 
         # 2. Expired non-SALE contracts
         con_rows = await conn.fetch(
@@ -6610,7 +7121,9 @@ class WorkflowEngine:
                     user_id=user_id,
                     outcome=outcome,
                     feedback_notes=notes or v_data.get("location_notes"),
-                    offer_amount=v_data.get("offer_amount")
+                    offer_amount=v_data.get("offer_amount"),
+                    selected_unit_id=v_data.get("unit_id") or v_data.get("selected_unit_id"),
+                    selected_unit_ids=v_data.get("selected_unit_ids") or v_data.get("unit_ids")
                 )
                 return {
                     "task_id": task_id,
@@ -6716,18 +7229,28 @@ class WorkflowEngine:
                     "outcome": "CANCELLED"
                 }
 
+            sched_unit_ids = v_data.get("unit_ids")
             unit_id = v_data.get("unit_id")
-            if not unit_id:
-                if lead_id:
-                    unit_id = await conn.fetchval(
-                        "SELECT unit_id FROM lead_units WHERE lead_id = $1 ORDER BY is_primary DESC, created_at ASC LIMIT 1",
-                        lead_id
-                    )
-                if not unit_id and task["opportunity_id"]:
-                    unit_id = await conn.fetchval(
-                        "SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1 ORDER BY is_primary DESC LIMIT 1",
+            if sched_unit_ids and isinstance(sched_unit_ids, list) and len(sched_unit_ids) > 0:
+                if not unit_id:
+                    unit_id = sched_unit_ids[0]
+            elif not unit_id:
+                if task["opportunity_id"]:
+                    ou_rows = await conn.fetch(
+                        "SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1 ORDER BY is_primary DESC, unit_id ASC",
                         task["opportunity_id"]
                     )
+                    if ou_rows:
+                        sched_unit_ids = [r["unit_id"] for r in ou_rows]
+                        unit_id = sched_unit_ids[0]
+                if not unit_id and lead_id:
+                    lu_rows = await conn.fetch(
+                        "SELECT unit_id FROM lead_units WHERE lead_id = $1 ORDER BY is_primary DESC, created_at ASC",
+                        lead_id
+                    )
+                    if lu_rows:
+                        sched_unit_ids = [r["unit_id"] for r in lu_rows]
+                        unit_id = sched_unit_ids[0]
                 if not unit_id and lead_id:
                     unit_id = await conn.fetchval("SELECT unit_id FROM leads WHERE lead_id = $1", lead_id)
                 if not unit_id:
@@ -6750,6 +7273,7 @@ class WorkflowEngine:
                 conn=conn,
                 user_id=user_id,
                 unit_id=unit_id,
+                unit_ids=sched_unit_ids,
                 scheduled_start=sch_start,
                 scheduled_end=sch_end,
                 task_id=task_id,
@@ -6780,7 +7304,8 @@ class WorkflowEngine:
                     outcome=outcome,
                     feedback_notes=notes or v_data.get("location_notes"),
                     offer_amount=v_data.get("offer_amount"),
-                    selected_unit_id=v_data.get("unit_id") or v_data.get("selected_unit_id")
+                    selected_unit_id=v_data.get("unit_id") or v_data.get("selected_unit_id"),
+                    selected_unit_ids=v_data.get("selected_unit_ids") or v_data.get("unit_ids")
                 )
             except Exception:
                 await conn.execute(
@@ -6834,12 +7359,24 @@ class WorkflowEngine:
                 if u_row:
                     offer_amt = float(u_row["asking_price"] or u_row["rent_price"] or 0)
 
-            # Cap inferred offer_amt at unit price if it came from expected_value or budget_max
+            # Cap inferred offer_amt at combined selected opportunity_units price (or single unit price) if it came from expected_value or budget_max
             if unit_id and (not v_data.get("offer_amount")):
-                u_row = await conn.fetchrow("SELECT asking_price, rent_price FROM units WHERE unit_id = $1", unit_id)
-                unit_price = float((u_row["asking_price"] if u_row else None) or (u_row["rent_price"] if u_row else None) or 0)
-                if unit_price > 0 and offer_amt and offer_amt > unit_price:
-                    offer_amt = unit_price
+                combined_u_price = 0.0
+                if task["opportunity_id"]:
+                    ou_prices = await conn.fetch(
+                        """
+                        SELECT u.asking_price, u.rent_price
+                        FROM opportunity_units ou JOIN units u ON ou.unit_id = u.unit_id
+                        WHERE ou.opportunity_id = $1
+                        """,
+                        task["opportunity_id"]
+                    )
+                    combined_u_price = sum(float(r["asking_price"] or r["rent_price"] or 0) for r in ou_prices)
+                if combined_u_price <= 0:
+                    u_row = await conn.fetchrow("SELECT asking_price, rent_price FROM units WHERE unit_id = $1", unit_id)
+                    combined_u_price = float((u_row["asking_price"] if u_row else None) or (u_row["rent_price"] if u_row else None) or 0)
+                if combined_u_price > 0 and offer_amt and offer_amt > combined_u_price:
+                    offer_amt = combined_u_price
 
             if (not offer_amt or offer_amt <= 0) and task["lead_id"]:
                 l_row = await conn.fetchrow(
@@ -7294,21 +7831,33 @@ class WorkflowEngine:
             if not contract_id and task["opportunity_id"]:
                 contract_id = await conn.fetchval(
                     """
-                    SELECT c.contract_id 
-                    FROM contracts c 
-                    JOIN reservations r ON c.reservation_id = r.reservation_id 
-                    WHERE r.opportunity_id = $1 
+                    SELECT c.contract_id
+                    FROM contracts c
+                    LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+                    WHERE c.opportunity_id = $1 OR r.opportunity_id = $1
                     ORDER BY c.signed_at DESC NULLS LAST, c.contract_id DESC LIMIT 1
                     """,
                     task["opportunity_id"]
                 )
+            if not contract_id and task.get("lead_id"):
+                contract_id = await conn.fetchval(
+                    """
+                    SELECT c.contract_id
+                    FROM contracts c
+                    WHERE c.lead_id = $1
+                    ORDER BY c.signed_at DESC NULLS LAST, c.contract_id DESC LIMIT 1
+                    """,
+                    task["lead_id"]
+                )
             if not contract_id:
                 raise ValueError("No contract linked to handover task.")
 
+            h_payload = {**v_data, "notes": notes}
             res = await WorkflowEngine.advance_contract_lifecycle(
                 conn=conn,
                 contract_id=contract_id,
                 action="COMPLETE_HANDOVER",
+                payload=h_payload,
                 user_id=user_id,
                 parent_task_id=task_id
             )
@@ -7361,50 +7910,67 @@ class WorkflowEngine:
             v_data = viewing_data or {}
             c_amt = v_data.get("commission_amount")
             fal_no = v_data.get("fal_license_number")
-            iban = v_data.get("iban")
-            
+            iban = v_data.get("iban") or v_data.get("bank_iban")
+            bank_name_in = v_data.get("bank_name")
+            journal_ref = v_data.get("journal_reference") or v_data.get("payment_reference")
+            payout_date = v_data.get("payout_date")
+
+            comm_query_base = """
+                SELECT c.*,
+                       u.full_name AS broker_name,
+                       con.contract_number,
+                       con.contract_value,
+                       con.contract_type,
+                       COALESCE(
+                           CASE
+                               WHEN (SELECT count(*) FROM contract_units cu WHERE cu.contract_id = con.contract_id) > 1 THEN
+                                   (SELECT string_agg(u2.unit_number, ' + ' ORDER BY cu.sort_order) || ' (' || count(*) || ' وحدات)'
+                                    FROM contract_units cu JOIN units u2 ON cu.unit_id = u2.unit_id
+                                    WHERE cu.contract_id = con.contract_id)
+                               ELSE (SELECT u2.unit_number FROM contract_units cu JOIN units u2 ON cu.unit_id = u2.unit_id WHERE cu.contract_id = con.contract_id LIMIT 1)
+                           END,
+                           ru.unit_number,
+                           '--'
+                       ) AS unit_number
+                FROM commissions c
+                JOIN contracts con ON c.contract_id = con.contract_id
+                LEFT JOIN users u ON c.user_id = u.user_id
+                LEFT JOIN reservations r ON con.reservation_id = r.reservation_id
+                LEFT JOIN units ru ON r.unit_id = ru.unit_id
+                LEFT JOIN opportunities o ON COALESCE(con.opportunity_id, r.opportunity_id) = o.opportunity_id
+            """
             comm_row = None
             if task.get("opportunity_id"):
                 comm_row = await conn.fetchrow(
-                    """
-                    SELECT c.* FROM commissions c
-                    JOIN contracts con ON c.contract_id = con.contract_id
-                    JOIN reservations r ON con.reservation_id = r.reservation_id
-                    WHERE r.opportunity_id = $1
-                    ORDER BY c.commission_id DESC LIMIT 1
-                    """,
+                    f"{comm_query_base} WHERE con.opportunity_id = $1 OR r.opportunity_id = $1 ORDER BY c.commission_id DESC LIMIT 1",
                     task["opportunity_id"]
                 )
             if not comm_row and task.get("lead_id"):
                 comm_row = await conn.fetchrow(
-                    """
-                    SELECT c.* FROM commissions c
-                    JOIN contracts con ON c.contract_id = con.contract_id
-                    JOIN reservations r ON con.reservation_id = r.reservation_id
-                    JOIN opportunities o ON r.opportunity_id = o.opportunity_id
-                    WHERE o.lead_id = $1
-                    ORDER BY c.commission_id DESC LIMIT 1
-                    """,
+                    f"{comm_query_base} WHERE con.lead_id = $1 OR o.lead_id = $1 ORDER BY c.commission_id DESC LIMIT 1",
                     task["lead_id"]
                 )
-            
-            amt_val = float(c_amt) if c_amt else (float(comm_row["amount"]) if comm_row and comm_row["amount"] else 6000.0)
+
+            amt_val = float(c_amt) if (c_amt is not None and float(c_amt) > 0) else (float(comm_row["amount"]) if comm_row and comm_row["amount"] else 0.0)
             comm_id = comm_row["commission_id"] if comm_row else "comm-settled"
-            
+            is_approved = (outcome or "APPROVED").upper() not in ("REJECTED", "CANCELLED")
+            new_st = "PAID" if is_approved else "REJECTED"
+
             if comm_row:
-                new_st = "APPROVED" if (outcome or "").upper() in ("APPROVED", "COMPLETED", "PAID") else "REJECTED"
-                paid_time = now_dt if (outcome or "").upper() in ("APPROVED", "COMPLETED", "PAID") else None
+                paid_time = now_dt if is_approved else None
                 await conn.execute(
                     """
                     UPDATE commissions
-                    SET status = $1, approved_at = COALESCE(approved_at, $2), paid_at = COALESCE(paid_at, $3),
-                        amount = COALESCE($4, amount)
+                    SET status = $1,
+                        approved_at = COALESCE(approved_at, $2),
+                        paid_at = COALESCE(paid_at, $3),
+                        amount = CASE WHEN $4::numeric > 0 THEN $4::numeric ELSE amount END
                     WHERE commission_id = $5
                     """,
                     new_st, now_dt, paid_time, amt_val, comm_row["commission_id"]
                 )
-            
-            # Archive official Commission Settlement Document
+
+            # Archive official Commission Settlement Document with full financial audit breakdown
             await WorkflowEngine.archive_workflow_document(
                 conn=conn,
                 doc_type_code="COMMISSION_SETTLEMENT",
@@ -7414,14 +7980,29 @@ class WorkflowEngine:
                 customer_id=task.get("customer_id"),
                 contract_id=comm_row["contract_id"] if comm_row else None,
                 task_id=task_id,
-                notes=f"سند اعتماد وصرف عمولة الوسيط المرخص فال بقيمة {amt_val:,.2f} ريال.",
+                notes=f"سند اعتماد وصرف عمولة الوسيط ({comm_row['broker_name'] if comm_row else 'الوسيط'}) للعقد ({comm_row['contract_number'] if comm_row else '--'}) بقيمة {amt_val:,.2f} ريال.",
                 metadata={
                     "commission_id": comm_id,
                     "contract_id": comm_row["contract_id"] if comm_row else None,
+                    "contract_number": comm_row["contract_number"] if comm_row else None,
+                    "unit_number": comm_row["unit_number"] if comm_row else "--",
+                    "broker_name": comm_row["broker_name"] if comm_row else None,
+                    "user_name": comm_row["broker_name"] if comm_row else None,
+                    "gross_deal_value": float(comm_row["gross_deal_value"] or comm_row["contract_value"] or 0) if comm_row else 0.0,
+                    "gross_brokerage_amount": float(comm_row["gross_brokerage_amount"] or 0) if comm_row else 0.0,
+                    "gov_fees_deducted": float(comm_row["gov_fees_deducted"] or 0) if comm_row else 0.0,
+                    "net_commission_base": float(comm_row["net_commission_base"] or 0) if comm_row else 0.0,
+                    "rate": float(comm_row["rate"] or 0) if comm_row and comm_row["rate"] is not None else None,
+                    "calculation_notes": comm_row["calculation_notes"] if comm_row else None,
                     "commission_amount": amt_val,
+                    "status": new_st,
                     "fal_license_number": fal_no or "1200018890",
+                    "bank_name": bank_name_in,
                     "iban": iban or "SA0380000000608010167519",
-                    "approved_at": now_dt.isoformat()
+                    "journal_reference": journal_ref,
+                    "payout_date": payout_date or now_dt.strftime("%Y-%m-%d"),
+                    "approved_at": now_dt.isoformat(),
+                    "paid_at": now_dt.isoformat() if is_approved else None,
                 },
                 user_id=user_id
             )
@@ -7603,20 +8184,40 @@ class WorkflowEngine:
             v_data = viewing_data or {}
             norm_outcome = outcome.strip().upper()
             if norm_outcome in ("EXECUTED", "AGREEMENT_EXECUTED", "COMPLETED", "APPROVED"):
+                ten_unit_ids = v_data.get("unit_ids")
                 unit_id = v_data.get("unit_id")
-                if not unit_id and task["opportunity_id"]:
-                    unit_id = await conn.fetchval(
-                        "SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1 ORDER BY is_primary DESC LIMIT 1",
-                        task["opportunity_id"]
-                    )
-                if not unit_id and lead_id:
-                    unit_id = await conn.fetchval("SELECT unit_id FROM leads WHERE lead_id = $1", lead_id)
-                if not unit_id:
-                    unit_id = await conn.fetchval("SELECT unit_id FROM units WHERE status = 'AVAILABLE' LIMIT 1") or "unit-2"
+                if ten_unit_ids and isinstance(ten_unit_ids, list) and len(ten_unit_ids) > 0:
+                    if not unit_id:
+                        unit_id = ten_unit_ids[0]
+                elif not unit_id:
+                    if task["opportunity_id"]:
+                        ou_rows = await conn.fetch(
+                            "SELECT unit_id FROM opportunity_units WHERE opportunity_id = $1 ORDER BY is_primary DESC, unit_id ASC",
+                            task["opportunity_id"]
+                        )
+                        if ou_rows:
+                            ten_unit_ids = [r["unit_id"] for r in ou_rows]
+                            unit_id = ten_unit_ids[0]
+                    if not unit_id and lead_id:
+                        lu_rows = await conn.fetch(
+                            "SELECT unit_id FROM lead_units WHERE lead_id = $1 ORDER BY is_primary DESC, created_at ASC",
+                            lead_id
+                        )
+                        if lu_rows:
+                            ten_unit_ids = [r["unit_id"] for r in lu_rows]
+                            unit_id = ten_unit_ids[0]
+                    if not unit_id and lead_id:
+                        unit_id = await conn.fetchval("SELECT unit_id FROM leads WHERE lead_id = $1", lead_id)
+                    if not unit_id:
+                        unit_id = await conn.fetchval("SELECT unit_id FROM units WHERE status = 'AVAILABLE' LIMIT 1") or "unit-2"
 
+                eff_chk_ids = ten_unit_ids if (ten_unit_ids and len(ten_unit_ids) > 0) else ([unit_id] if unit_id else [])
                 rent_amt = v_data.get("rent_amount")
-                if rent_amt is None and unit_id:
-                    rent_amt = await conn.fetchval("SELECT rent_price FROM units WHERE unit_id = $1", unit_id)
+                if rent_amt is None and eff_chk_ids:
+                    rent_amt = await conn.fetchval(
+                        "SELECT SUM(COALESCE(rent_price, 0)) FROM units WHERE unit_id = ANY($1::varchar[])",
+                        eff_chk_ids
+                    )
                 rent_amt = float(rent_amt or 30000.0)
 
                 s_date = v_data.get("start_date") or date.today()
@@ -7642,6 +8243,7 @@ class WorkflowEngine:
                 res = await WorkflowEngine.execute_tenancy_agreement(
                     conn=conn,
                     unit_id=unit_id,
+                    unit_ids=ten_unit_ids,
                     tenant_customer_id=task["customer_id"],
                     start_date=s_date,
                     end_date=e_date,
@@ -7709,26 +8311,40 @@ class WorkflowEngine:
 
         # Rental Pipeline Handling: TASK_RENT_COLLECTION_MONITORING
         if tmpl_id == "TASK_RENT_COLLECTION_MONITORING":
-            # Match tenancy by contract number from task title or notes, or via customer_id
-            c_num_match = re.search(r'(TEN-\d{4,6}-\d+)', (task.get("title") or "") + " " + (notes or ""))
+            # Match tenancy by opportunity_id / lead_id first, then contract number from title/notes, then customer_id
+            c_num_match = re.search(r'((?:TEN|EJR|CON)-[A-Za-z0-9-]+)', (task.get("title") or "") + " " + (notes or ""))
             matched_contract_number = c_num_match.group(1) if c_num_match else None
 
+            ten_select_sql = """
+                SELECT t.*,
+                       COALESCE(
+                           (SELECT string_agg(u2.unit_number, ' + ' ORDER BY tu.sort_order)
+                            FROM tenancy_units tu JOIN units u2 ON tu.unit_id = u2.unit_id
+                            WHERE tu.tenancy_id = t.tenancy_id),
+                           u.unit_number
+                       ) AS unit_number
+                FROM tenancies t
+                JOIN units u ON t.unit_id = u.unit_id
+            """
             tenancy = None
-            if matched_contract_number:
+            if task.get("opportunity_id"):
                 tenancy = await conn.fetchrow(
-                    "SELECT t.*, u.unit_number FROM tenancies t JOIN units u ON t.unit_id = u.unit_id WHERE t.contract_number = $1 LIMIT 1",
+                    f"{ten_select_sql} WHERE t.opportunity_id = $1 ORDER BY t.start_date DESC LIMIT 1",
+                    task["opportunity_id"]
+                )
+            if not tenancy and lead_id:
+                tenancy = await conn.fetchrow(
+                    f"{ten_select_sql} WHERE t.lead_id = $1 ORDER BY t.start_date DESC LIMIT 1",
+                    lead_id
+                )
+            if not tenancy and matched_contract_number:
+                tenancy = await conn.fetchrow(
+                    f"{ten_select_sql} WHERE t.contract_number = $1 OR t.ejar_contract_number = $1 LIMIT 1",
                     matched_contract_number
                 )
             if not tenancy and task.get("customer_id"):
                 tenancy = await conn.fetchrow(
-                    """
-                    SELECT t.*, u.unit_number 
-                    FROM tenancies t 
-                    JOIN units u ON t.unit_id = u.unit_id 
-                    WHERE t.tenant_customer_id = $1 
-                    ORDER BY t.start_date DESC, t.tenancy_id DESC 
-                    LIMIT 1
-                    """,
+                    f"{ten_select_sql} WHERE t.tenant_customer_id = $1 ORDER BY t.start_date DESC, t.tenancy_id DESC LIMIT 1",
                     task["customer_id"]
                 )
 
@@ -9966,6 +10582,42 @@ class WorkflowEngine:
                     v_row["viewing_id"]
                 )
                 viewing_reverted = f"Restored Viewing {v_row['viewing_id']} to SCHEDULED"
+                # Restore full inspected unit set from viewing_units back into opportunity_units on revert
+                if target_opp:
+                    vu_restore = await conn.fetch(
+                        """
+                        SELECT vu.unit_id, vu.sort_order, u.asking_price, u.rent_price
+                        FROM viewing_units vu
+                        JOIN units u ON vu.unit_id = u.unit_id
+                        WHERE vu.viewing_id = $1
+                        ORDER BY vu.sort_order ASC
+                        """,
+                        v_row["viewing_id"]
+                    )
+                    if vu_restore:
+                        inq_rev = await conn.fetchval(
+                            "SELECT l.inquiry_type FROM opportunities o JOIN leads l ON o.lead_id = l.lead_id WHERE o.opportunity_id = $1",
+                            target_opp
+                        )
+                        is_rent_rev = (inq_rev or "").upper() == "RENT"
+                        restored_sum = 0.0
+                        for idx_r, r_vu in enumerate(vu_restore):
+                            base_p = float((r_vu["rent_price"] if is_rent_rev else r_vu["asking_price"]) or r_vu["rent_price"] or r_vu["asking_price"] or 0.0)
+                            restored_sum += base_p
+                            await conn.execute(
+                                """
+                                INSERT INTO opportunity_units (opportunity_id, unit_id, is_primary, offered_price)
+                                VALUES ($1, $2, $3, $4)
+                                ON CONFLICT (opportunity_id, unit_id) DO UPDATE
+                                SET is_primary = EXCLUDED.is_primary, offered_price = EXCLUDED.offered_price
+                                """,
+                                target_opp, r_vu["unit_id"], (idx_r == 0), base_p
+                            )
+                        if restored_sum > 0:
+                            await conn.execute(
+                                "UPDATE opportunities SET expected_value = $1 WHERE opportunity_id = $2",
+                                round(restored_sum, 2), target_opp
+                            )
             if target_opp:
                 await conn.execute(
                     "UPDATE opportunities SET stage = 'VIEWING', updated_at = NOW() WHERE opportunity_id = $1",
@@ -10574,7 +11226,14 @@ class WorkflowEngine:
         # 4. Fetch viewings
         viewings = await conn.fetch(
             """
-            SELECT v.*, u.unit_number, u.owner_customer_id,
+            SELECT v.*,
+                   COALESCE(
+                       (SELECT string_agg(uv.unit_number, ', ' ORDER BY vu.sort_order, uv.unit_number)
+                        FROM viewing_units vu JOIN units uv ON vu.unit_id = uv.unit_id
+                        WHERE vu.viewing_id = v.viewing_id),
+                       u.unit_number
+                   ) AS unit_number,
+                   u.owner_customer_id,
                    CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                    owner_c.mobile AS unit_owner_mobile,
                    COALESCE(p.name_ar, p.name_en) as project_name, ag.full_name as agent_name
@@ -10626,12 +11285,23 @@ class WorkflowEngine:
             )
             contracts = await conn.fetch(
                 """
-                SELECT c.*, u.unit_number, u.owner_customer_id,
+                SELECT c.*,
+                       COALESCE(
+                           (SELECT string_agg(uc.unit_number, ', ' ORDER BY cu.sort_order, uc.unit_number)
+                            FROM contract_units cu JOIN units uc ON cu.unit_id = uc.unit_id
+                            WHERE cu.contract_id = c.contract_id),
+                           u.unit_number
+                       ) AS unit_number,
+                       u.owner_customer_id,
                        CASE WHEN owner_c.customer_type = 'COMPANY' AND COALESCE(TRIM(owner_c.company_name), '') <> '' THEN owner_c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(owner_c.first_name, ''), ' ', COALESCE(owner_c.last_name, ''))), ''), owner_c.company_name) END AS unit_owner_name,
                        owner_c.mobile AS unit_owner_mobile
                 FROM contracts c
                 LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
-                LEFT JOIN units u ON COALESCE(r.unit_id, (SELECT unit_id FROM leads WHERE lead_id = $2)) = u.unit_id
+                LEFT JOIN units u ON COALESCE(
+                    r.unit_id,
+                    (SELECT cu0.unit_id FROM contract_units cu0 WHERE cu0.contract_id = c.contract_id ORDER BY cu0.is_primary DESC, cu0.sort_order ASC LIMIT 1),
+                    (SELECT unit_id FROM leads WHERE lead_id = $2)
+                ) = u.unit_id
                 LEFT JOIN customers owner_c ON u.owner_customer_id = owner_c.customer_id
                 WHERE (c.opportunity_id = $1 OR r.opportunity_id = $1 OR ($2::text IS NOT NULL AND c.lead_id = $2))
                 ORDER BY c.signed_at DESC NULLS LAST, c.contract_id DESC
@@ -10730,12 +11400,28 @@ class WorkflowEngine:
                 customer_id
             )
 
+        existing_contract_numbers = {
+            str(c.get("contract_number")).strip()
+            for c in contract_list
+            if c.get("contract_number")
+        }
         for t in tenancies:
+            t_cnum = str(t.get("contract_number") or "").strip()
+            if t_cnum and t_cnum in existing_contract_numbers:
+                continue
+            tu_numbers = await conn.fetchval(
+                """
+                SELECT string_agg(ut.unit_number, ', ' ORDER BY tu.sort_order, ut.unit_number)
+                FROM tenancy_units tu JOIN units ut ON tu.unit_id = ut.unit_id
+                WHERE tu.tenancy_id = $1
+                """,
+                t["tenancy_id"]
+            )
             contract_list.append({
                 "contract_id": t["tenancy_id"],
                 "contract_number": t["contract_number"],
                 "contract_type": "RENT",
-                "unit_number": t["unit_number"],
+                "unit_number": tu_numbers or t["unit_number"],
                 "unit_owner_name": t["unit_owner_name"],
                 "unit_owner_mobile": t["unit_owner_mobile"],
                 "owner_customer_id": t["owner_customer_id"],

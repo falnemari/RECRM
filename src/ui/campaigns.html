@@ -578,7 +578,7 @@
         <div id="tab-leads" class="tab-content">
             <div class="controls-bar">
                 <select id="leads-filter-campaign" style="flex-grow: 1; min-width: 250px;" onchange="fetchAttributedLeads()">
-                    <option value="">All Campaigns (Showing first active)</option>
+                    <option value="ALL">جميع الحملات الإعلانية (All Campaigns)</option>
                 </select>
                 <button class="btn btn-primary" onclick="openAttachLeadModal()" data-i18n="btn_attach_lead">+ Attribute Lead</button>
             </div>
@@ -589,10 +589,10 @@
                         <tr>
                             <th data-i18n="th_customer">Customer / Prospect</th>
                             <th data-i18n="th_contact">Mobile & Email</th>
-                            <th data-i18n="th_campaign_source">Campaign / Channel</th>
+                            <th data-i18n="th_campaign_source">Campaign / Listing</th>
                             <th data-i18n="th_inquiry">Inquiry Type</th>
-                            <th data-i18n="th_lead_status">Lead Status</th>
-                            <th data-i18n="th_priority">Priority</th>
+                            <th data-i18n="th_lead_status">Lead & Deal Status</th>
+                            <th data-i18n="th_deal_val">القيمة / العقد</th>
                             <th data-i18n="th_agent">Assigned Agent</th>
                             <th data-i18n="th_captured_at">Captured Date</th>
                         </tr>
@@ -607,6 +607,9 @@
         <!-- TAB 3: EVENTS STREAM -->
         <div id="tab-events" class="tab-content">
             <div class="controls-bar">
+                <select id="events-filter-campaign" style="min-width: 230px;" onchange="fetchLeadEvents()">
+                    <option value="">جميع الحملات (All Campaigns)</option>
+                </select>
                 <select id="filter-event-type" onchange="fetchLeadEvents()">
                     <option value="" data-i18n="opt_all_events">All Event Types</option>
                     <option value="CREATED" data-i18n="ev_created">Lead Created (CREATED)</option>
@@ -776,7 +779,7 @@
                     <div id="fc-workflow-check-wrap" style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 10px 12px; display: flex; align-items: center; gap: 8px;">
                         <input type="checkbox" id="fc-start-workflow" checked style="width: 18px; height: 18px;">
                         <label for="fc-start-workflow" style="margin: 0; font-size: 0.88em; font-weight: 700; color: #1e3a8a; cursor: pointer;">
-                            ⚙️ تفعيل مسار المهام التوجيهي المتسلسل للحملة (6 مهام متتابعة من تحديد النطاق وحتى التسوية المالية)
+                            ⚙️ تفعيل مسار المهام التوجيهي المتسلسل للحملة (7 مهام متتابعة شاملة الفوترة والتسوية المالية)
                         </label>
                     </div>
                 </div>
@@ -1243,7 +1246,9 @@
                 const d = json.data;
 
                 document.getElementById('kpi-active-camp').textContent = d.active_campaigns;
-                document.getElementById('kpi-total-camp').textContent = `${d.total_campaigns} Total Campaigns`;
+                document.getElementById('kpi-total-camp').textContent = currentLang === 'ar'
+                    ? `من إجمالي ${d.total_campaigns} حملات تسويقية`
+                    : `${d.total_campaigns} Total Campaigns`;
                 document.getElementById('kpi-budget').textContent = `${Number(d.total_budget).toLocaleString()} SAR`;
                 const budgetSub = document.querySelector('[data-i18n="kpi_budget_sub"]');
                 if (budgetSub) {
@@ -1253,7 +1258,9 @@
                 }
                 document.getElementById('kpi-leads').textContent = d.total_leads_captured;
                 document.getElementById('kpi-conv').textContent = `${d.overall_conversion_rate}%`;
-                document.getElementById('kpi-qual-count').textContent = `${d.qualified_leads_count} Qualified Leads`;
+                document.getElementById('kpi-qual-count').textContent = currentLang === 'ar'
+                    ? `${d.qualified_leads_count} طلبات مؤهلة ورابحة من ${d.total_leads_captured}`
+                    : `${d.qualified_leads_count} Qualified Leads`;
                 const wonVal = d.total_won_deals_value ? Number(d.total_won_deals_value).toLocaleString() : '0';
                 document.getElementById('kpi-won-val').textContent = `${wonVal} SAR`;
                 document.getElementById('kpi-roas').textContent = `${d.overall_roas || 0}%`;
@@ -1353,7 +1360,8 @@
                     const channelClass = `badge-${(c.channel || 'social').toLowerCase()}`;
                     const dates = c.start_date ? `${c.start_date}${c.end_date ? '<br><small style="color:var(--text-muted);">→ ' + c.end_date + '</small>' : ''}` : '--';
                     const cpl = c.cost_per_lead ? `${Number(c.cost_per_lead).toLocaleString()} SAR` : '--';
-                    const wonVal = c.won_deals_value ? `${Number(c.won_deals_value).toLocaleString()} SAR` : '0 SAR';
+                    const wonCntTxt = c.won_deals_count ? `(${c.won_deals_count} ${currentLang === 'ar' ? 'عقد' : 'won'}) ` : '';
+                    const wonVal = c.won_deals_value ? `${wonCntTxt}${Number(c.won_deals_value).toLocaleString()} SAR` : '0 SAR';
                     const roasBadge = (c.roas && c.roas > 0)
                         ? `<span class="badge" style="background: #eff6ff; color: #1d4ed8; font-weight: 800;">${c.roas}%</span>`
                         : `<span style="color: var(--text-muted);">--</span>`;
@@ -1529,14 +1537,23 @@
 
         function populateCampaignSelects(campaigns) {
             const leadsSelect = document.getElementById('leads-filter-campaign');
+            const eventsSelect = document.getElementById('events-filter-campaign');
             const attachSelect = document.getElementById('fa-campaign');
-            
-            const currentSelected = leadsSelect.value;
-            leadsSelect.innerHTML = '<option value="">All Campaigns (Showing first available)</option>' +
-                campaigns.map(c => `<option value="${c.campaign_id}">${c.name} (${c.channel})</option>`).join('');
-            if (currentSelected) leadsSelect.value = currentSelected;
+            const isAr = currentLang === 'ar';
 
-            attachSelect.innerHTML = '<option value="">-- Choose Campaign --</option>' +
+            const currentSelected = leadsSelect.value || 'ALL';
+            leadsSelect.innerHTML = `<option value="ALL">${isAr ? 'جميع الحملات الإعلانية (عرض كافة العملاء المستقطبين)' : 'All Campaigns (Show All Attributed Leads)'}</option>` +
+                campaigns.map(c => `<option value="${c.campaign_id}">${c.name} (${c.campaign_id} • ${c.channel})</option>`).join('');
+            leadsSelect.value = Array.from(leadsSelect.options).some(o => o.value === currentSelected) ? currentSelected : 'ALL';
+
+            if (eventsSelect) {
+                const curEv = eventsSelect.value || '';
+                eventsSelect.innerHTML = `<option value="">${isAr ? 'جميع الحملات الإعلانية' : 'All Campaigns'}</option>` +
+                    campaigns.map(c => `<option value="${c.campaign_id}">${c.name} (${c.campaign_id})</option>`).join('');
+                eventsSelect.value = Array.from(eventsSelect.options).some(o => o.value === curEv) ? curEv : '';
+            }
+
+            attachSelect.innerHTML = `<option value="">${isAr ? '-- اختر الحملة --' : '-- Choose Campaign --'}</option>` +
                 campaigns.map(c => `<option value="${c.campaign_id}">${c.name} (${c.channel})</option>`).join('');
         }
 
@@ -1548,38 +1565,68 @@
 
         // Fetch Attributed Leads
         async function fetchAttributedLeads() {
-            let campId = document.getElementById('leads-filter-campaign').value;
-            if (!campId && cachedCampaigns.length > 0) {
-                campId = cachedCampaigns[0].campaign_id;
-                document.getElementById('leads-filter-campaign').value = campId;
-            }
-
-            if (!campId) return;
+            const campId = document.getElementById('leads-filter-campaign').value || 'ALL';
+            const isAr = currentLang === 'ar';
 
             try {
-                const res = await fetch(`${API_BASE}/api/v1/campaigns/${campId}/leads?page=1&page_size=50`);
+                const url = (!campId || campId === 'ALL')
+                    ? `${API_BASE}/api/v1/campaign-leads?page=1&page_size=100`
+                    : `${API_BASE}/api/v1/campaigns/${encodeURIComponent(campId)}/leads?page=1&page_size=100`;
+                const res = await fetch(url);
                 if (!res.ok) throw new Error('API fetch error');
                 const json = await res.json();
-                const leads = json.data;
+                const leads = json.data || [];
 
                 const tbody = document.getElementById('attributed-leads-tbody');
                 if (leads.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 24px;">No leads attributed to this campaign yet.</td></tr>';
+                    tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 24px;">${isAr ? 'لا يوجد عملاء مستقطبون لهذه الحملة حتى الآن.' : 'No leads attributed to this campaign yet.'}</td></tr>`;
                     return;
                 }
 
+                const statusMapAr = {
+                    'WON': '✓ صفقة رابحة (WON)',
+                    'CLOSED_WON': '✓ صفقة رابحة (CLOSED_WON)',
+                    'CONVERTED': '✓ محوّل لفرصة/عقد (CONVERTED)',
+                    'QUALIFIED': '✓ مؤهل (QUALIFIED)',
+                    'ASSIGNED': '⏳ موجه للوسيط (ASSIGNED)',
+                    'CONTACTED': '📞 تم التواصل (CONTACTED)',
+                    'NEW': '🆕 جديد (NEW)',
+                    'LOST': '✕ مفقود (LOST)',
+                    'DISQUALIFIED': '✕ مستبعد (DISQUALIFIED)'
+                };
+                const inqMapAr = { 'RENT': '🔑 إيجار', 'BUY': '🏠 شراء', 'INVEST': '💼 استثمار', 'INVESTMENT': '💼 استثمار' };
+
                 tbody.innerHTML = leads.map(l => {
-                    const statusClass = l.lead_status === 'QUALIFIED' ? 'badge-active' : 'badge-social';
+                    const stUp = (l.lead_status || 'NEW').toUpperCase();
+                    const isWonOrQual = ['WON', 'CLOSED_WON', 'CONVERTED', 'QUALIFIED'].includes(stUp);
+                    const statusClass = isWonOrQual ? 'badge-active' : (['LOST', 'DISQUALIFIED'].includes(stUp) ? 'badge-search' : 'badge-social');
+                    const statusLbl = isAr ? (statusMapAr[stUp] || stUp) : stUp;
+                    const inqLbl = isAr ? (inqMapAr[(l.inquiry_type || '').toUpperCase()] || l.inquiry_type || 'عام') : (l.inquiry_type || 'GENERAL');
                     const date = l.captured_at ? new Date(l.captured_at).toLocaleDateString() : '--';
+                    const listingSub = l.listing_id
+                        ? `<div style="font-size:0.76em; color:#0f766e; margin-top:2px;">📢 <span class="id-badge">${l.listing_id}</span> ${l.listing_title || ''}</div>`
+                        : '';
+                    const dealHtml = l.deal_value
+                        ? `<strong style="color:${['WON', 'CLOSED_WON'].includes(stUp) || l.contract_number ? '#15803d' : '#0369a1'};">${Number(l.deal_value).toLocaleString()} SAR</strong>` +
+                          (l.contract_number ? `<div style="font-size:0.75em; color:#166534; font-weight:700;">📜 ${l.contract_number}</div>` : `<div style="font-size:0.74em; color:#64748b;">${isAr ? 'قيمة مستهدفة' : 'Expected'}</div>`)
+                        : `<span style="color:#94a3b8;">--</span>`;
+
                     return `
                         <tr>
-                            <td><strong>${l.customer_name || 'Prospect'}</strong></td>
+                            <td>
+                                <strong>${l.customer_name || 'Prospect'}</strong>
+                                <div><span class="id-badge">${l.lead_id}</span></div>
+                            </td>
                             <td>${l.customer_mobile || '--'} <br><small style="color: var(--text-muted);">${l.customer_email || ''}</small></td>
-                            <td><strong>${l.campaign_name}</strong> <span class="badge badge-${(l.campaign_channel || 'social').toLowerCase()}">${l.campaign_channel}</span></td>
-                            <td>${l.inquiry_type || 'GENERAL'}</td>
-                            <td><span class="badge ${statusClass}">${l.lead_status}</span></td>
-                            <td><span class="badge" style="background: #f1f5f9;">${l.lead_priority}</span></td>
-                            <td>${l.assigned_agent_name || 'Unassigned'}</td>
+                            <td>
+                                <strong>${l.campaign_name || l.campaign_id}</strong>
+                                <span class="badge badge-${(l.campaign_channel || 'social').toLowerCase()}">${l.campaign_channel || ''}</span>
+                                ${listingSub}
+                            </td>
+                            <td>${inqLbl}</td>
+                            <td><span class="badge ${statusClass}">${statusLbl}</span></td>
+                            <td>${dealHtml}</td>
+                            <td>${l.assigned_agent_name || (isAr ? 'غير معين' : 'Unassigned')}</td>
                             <td>${date}</td>
                         </tr>
                     `;
@@ -1594,18 +1641,21 @@
         // Fetch Lead Events Timeline
         async function fetchLeadEvents() {
             const eventType = document.getElementById('filter-event-type').value;
-            let url = `${API_BASE}/api/v1/lead-events?page=1&page_size=40`;
+            const campFilter = document.getElementById('events-filter-campaign')?.value || '';
+            const isAr = currentLang === 'ar';
+            let url = `${API_BASE}/api/v1/lead-events?page=1&page_size=50`;
             if (eventType) url += `&event_type=${encodeURIComponent(eventType)}`;
+            if (campFilter) url += `&campaign_id=${encodeURIComponent(campFilter)}`;
 
             try {
                 const res = await fetch(url);
                 if (!res.ok) throw new Error('API fetch error');
                 const json = await res.json();
-                const events = json.data;
+                const events = json.data || [];
 
                 const container = document.getElementById('events-timeline');
                 if (events.length === 0) {
-                    container.innerHTML = '<p style="padding: 20px; color: var(--text-muted);">No events found matching criteria.</p>';
+                    container.innerHTML = `<p style="padding: 20px; color: var(--text-muted);">${isAr ? 'لا توجد أحداث مسجلة مطابقة للفلتر المختار.' : 'No events found matching criteria.'}</p>`;
                     return;
                 }
 
@@ -1617,27 +1667,47 @@
                     'CAMPAIGN_ATTRIBUTED': 'badge-email',
                     'OFFER_REQUESTED': 'badge-search'
                 };
+                const eventLabelsAr = {
+                    'CREATED': '🆕 إنشاء طلب جديد',
+                    'VIEWED_LISTING': '👁️ معاينة إعلان عقاري',
+                    'CONTACTED': '📞 تواصل مع العميل',
+                    'STATUS_CHANGED': '🔄 تحديث مرحلة الطلب / الصفقة',
+                    'CAMPAIGN_ATTRIBUTED': '📣 إسناد وربط بحملة تسويقية',
+                    'OFFER_REQUESTED': '💰 طلب عرض سعر رسمي'
+                };
 
                 container.innerHTML = events.map(e => {
                     const badgeClass = eventBadges[e.event_type] || 'badge-social';
+                    const evLbl = isAr ? (eventLabelsAr[e.event_type] || e.event_type) : e.event_type;
                     const timeStr = new Date(e.event_at).toLocaleString();
-                    const metaStr = e.metadata_json ? JSON.stringify(e.metadata_json) : '';
+                    const m = (e.metadata_json && typeof e.metadata_json === 'object') ? e.metadata_json : {};
+                    const chips = [];
+                    if (m.campaign_id) chips.push(`📣 ${isAr ? 'الحملة' : 'Campaign'}: <strong>${m.campaign_id}</strong>`);
+                    if (m.listing_id) chips.push(`📢 ${isAr ? 'الإعلان' : 'Listing'}: <strong>${m.listing_id}</strong>`);
+                    if (m.from_status || m.to_status || m.stage) chips.push(`📊 ${isAr ? 'المرحلة' : 'Stage'}: <strong>${m.from_status ? m.from_status + ' ← ' : ''}${m.to_status || m.stage}</strong>`);
+                    if (m.deal_value != null) chips.push(`💰 ${isAr ? 'قيمة الصفقة' : 'Deal Value'}: <strong style="color:#15803d;">${Number(m.deal_value).toLocaleString()} SAR</strong>`);
+                    if (m.contract_number) chips.push(`📜 ${isAr ? 'العقد' : 'Contract'}: <strong>${m.contract_number}</strong>`);
+                    if (m.notes) chips.push(`📝 ${m.notes}`);
+                    const metaHtml = chips.length > 0
+                        ? `<div style="margin-top: 6px; font-size: 0.81em; background: #f8fafc; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); display:flex; flex-wrap:wrap; gap:10px;">${chips.map(c => `<span>${c}</span>`).join('<span style="opacity:0.35;">|</span>')}</div>`
+                        : '';
                     return `
                         <div class="timeline-item">
                             <div class="timeline-dot"></div>
-                            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px;">
+                            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; flex-wrap:wrap; gap:6px;">
                                 <div>
-                                    <span class="badge ${badgeClass}">${e.event_type}</span>
-                                    <strong style="margin-left: 8px;">${e.customer_name || 'Customer'}</strong>
-                                    <span style="font-size: 0.85em; color: var(--text-muted);">(${e.customer_mobile || '--'})</span>
+                                    <span class="badge ${badgeClass}">${evLbl}</span>
+                                    <strong style="margin-inline-start: 8px;">${e.customer_name || 'Customer'}</strong>
+                                    <span class="id-badge" style="margin-inline-start: 6px;">${e.lead_id}</span>
+                                    <span style="font-size: 0.85em; color: var(--text-muted); margin-inline-start: 4px;">(${e.customer_mobile || '--'})</span>
                                 </div>
                                 <span style="font-size: 0.8em; color: var(--text-muted);">${timeStr}</span>
                             </div>
                             <div style="font-size: 0.85em; color: var(--text-muted);">
-                                ${e.campaign_name ? `Campaign: <strong>${e.campaign_name}</strong> | ` : ''}
-                                Lead Status: <strong>${e.lead_status || 'NEW'}</strong>
+                                ${e.campaign_name ? `${isAr ? 'الحملة الإعلانية' : 'Campaign'}: <strong>${e.campaign_name}</strong> | ` : ''}
+                                ${isAr ? 'الحالة الحالية للطلب' : 'Lead Status'}: <strong>${e.lead_status || 'NEW'}</strong>
                             </div>
-                            ${metaStr ? `<div style="margin-top: 6px; font-size: 0.8em; background: #f8fafc; padding: 6px 10px; border-radius: 4px; border: 1px solid var(--border); font-family: monospace;">${metaStr}</div>` : ''}
+                            ${metaHtml}
                         </div>
                     `;
                 }).join('');

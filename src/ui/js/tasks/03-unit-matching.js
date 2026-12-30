@@ -1397,13 +1397,45 @@ async function populateMatchingUnits(task) {
 }
 
 /**
- * populateViewingModalUnits: تعبئة قائمة الوحدات العقارية المتاحة وتحديد الموعد الافتراضي داخل مهمة جدولة الزيارة الميدانية.
+ * onViewingMultiUnitToggle: تحديث شريط الملخص والمجموع المالي عند اختيار/إلغاء وحدات في جدولة المعاينة الجماعية.
+ */
+function onViewingMultiUnitToggle() {
+    const isAr = currentLang === 'ar';
+    const checkedEls = Array.from(document.querySelectorAll('input[name="comp_viewing_unit_multi"]:checked'));
+    const unitSel = document.getElementById('comp-viewing-unit');
+    const summaryEl = document.getElementById('comp-viewing-multi-summary');
+    if (unitSel && checkedEls.length > 0) {
+        unitSel.value = checkedEls[0].value;
+    }
+    if (summaryEl) {
+        let totalPrice = 0;
+        let totalArea = 0;
+        const nums = [];
+        checkedEls.forEach(cb => {
+            totalPrice += parseFloat(cb.dataset.unitPrice || '0');
+            totalArea += parseFloat(cb.dataset.unitArea || '0');
+            if (cb.dataset.unitNumber) nums.push('#' + cb.dataset.unitNumber);
+        });
+        if (checkedEls.length === 0) {
+            summaryEl.innerHTML = `<span style="color:#b91c1c; font-weight:700;">⚠️ ${isAr ? 'يرجى اختيار وحدة واحدة على الأقل للمعاينة الميدانية.' : 'Please check at least one unit for the viewing.'}</span>`;
+        } else {
+            summaryEl.innerHTML = isAr
+                ? `✅ <strong>المحدد للمعاينة الميدانية:</strong> ${checkedEls.length} وحدات (${nums.join('، ')}) — <strong>إجمالي المساحة:</strong> ${totalArea.toLocaleString()} م² — <strong>إجمالي القيمة السنوية/السعرية:</strong> ${totalPrice.toLocaleString()} ر.س`
+                : `✅ <strong>Selected for Site Visit:</strong> ${checkedEls.length} units (${nums.join(', ')}) — <strong>Total Area:</strong> ${totalArea.toLocaleString()} m² — <strong>Combined Value:</strong> ${totalPrice.toLocaleString()} SAR`;
+        }
+    }
+}
+
+/**
+ * populateViewingModalUnits: تعبئة قائمة الوحدات العقارية المتاحة وتحديد الموعد الافتراضي داخل مهمة جدولة الزيارة الميدانية (مع دعم المعاينة الجماعية لحزمة وحدات).
  */
 async function populateViewingModalUnits(task) {
     const unitSel = document.getElementById('comp-viewing-unit');
+    const singleWrap = document.getElementById('comp-viewing-single-unit-wrap');
+    const multiBox = document.getElementById('comp-viewing-multi-units-box');
     const dtInput = document.getElementById('comp-viewing-datetime');
     const isAr = currentLang === 'ar';
-    const inq = (task.inquiry_type || (task.template_id && task.template_id.includes('RENT') ? 'RENT' : (task.template_id && task.template_id.includes('INVEST') ? 'INVESTMENT' : 'BUY'))).toUpperCase();
+    const inq = (task.inquiry_type || (window.currentExecutingLead && window.currentExecutingLead.inquiry_type) || (task.template_id && task.template_id.includes('RENT') ? 'RENT' : (task.template_id && task.template_id.includes('INVEST') ? 'INVESTMENT' : 'BUY'))).toUpperCase();
 
     // Set default date/time to tomorrow at 16:00 (4:00 PM)
     const tomorrow = new Date();
@@ -1412,6 +1444,12 @@ async function populateViewingModalUnits(task) {
     const pad = (n) => String(n).padStart(2, '0');
     const defaultDt = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth()+1)}-${pad(tomorrow.getDate())}T${pad(tomorrow.getHours())}:${pad(tomorrow.getMinutes())}`;
     if (dtInput) dtInput.value = defaultDt;
+
+    if (multiBox) {
+        multiBox.style.display = 'none';
+        multiBox.innerHTML = '';
+    }
+    if (singleWrap) singleWrap.style.display = 'block';
 
     if (!unitSel) return;
     unitSel.innerHTML = `<option value="">-- ${isAr ? 'جاري تحميل الوحدات العقارية...' : 'Loading units...'} --</option>`;
@@ -1449,6 +1487,12 @@ async function populateViewingModalUnits(task) {
             } catch (_) {}
         }
 
+        // Enrich shortlisted units from invUnits when area_sqm / rent_price / owner_name are missing
+        shortlisted = shortlisted.map(su => {
+            const fullU = invUnits.find(iu => iu.unit_id === su.unit_id) || {};
+            return { ...fullU, ...su, area_sqm: su.area_sqm ?? fullU.area_sqm, rent_price: su.rent_price ?? fullU.rent_price, asking_price: su.asking_price ?? fullU.asking_price };
+        });
+
         function formatViewingUnitOpt(u, isDealUnit) {
             const ownerName = u.owner_name || u.unit_owner_name || (isAr ? 'الوكالة' : 'Agency');
             let priceTag = '';
@@ -1485,6 +1529,48 @@ async function populateViewingModalUnits(task) {
         unitSel.innerHTML = optionsHtml || `<option value="">-- ${isAr ? 'لا توجد وحدات متاحة' : 'No available units'} --</option>`;
         if (shortlisted.length > 0) {
             unitSel.value = shortlisted[0].unit_id;
+        }
+
+        // If the deal has multiple shortlisted units, display the Multi-Unit Bundle Viewing Checklist!
+        if (multiBox && shortlisted.length > 1) {
+            multiBox.style.display = 'block';
+            if (singleWrap) singleWrap.style.display = 'none';
+            const rowsHtml = shortlisted.map(u => {
+                const uPrice = inq === 'RENT' ? (u.rent_price ?? u.offered_price ?? 0) : (u.asking_price ?? u.offered_price ?? 0);
+                const uArea = u.area_sqm ?? 0;
+                const priceLbl = inq === 'RENT'
+                    ? `${Number(uPrice).toLocaleString()} ${isAr ? 'ر.س/سنوياً' : 'SAR/yr'}`
+                    : `${Number(uPrice).toLocaleString()} ${isAr ? 'ر.س' : 'SAR'}`;
+                return `
+                    <label style="display:flex; align-items:center; gap:10px; background:#fff; border:1.5px solid #7dd3fc; border-radius:6px; padding:8px 10px; margin-bottom:6px; cursor:pointer;">
+                        <input type="checkbox" name="comp_viewing_unit_multi" value="${u.unit_id}"
+                               data-unit-number="${u.unit_number || u.unit_id}"
+                               data-unit-price="${uPrice || 0}"
+                               data-unit-area="${uArea || 0}"
+                               checked onchange="onViewingMultiUnitToggle()"
+                               style="width:16px; height:16px; cursor:pointer;">
+                        <div style="flex:1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:0.86em;">
+                            <div>
+                                <strong style="color:#0369a1;">🏢 #${u.unit_number || u.unit_id}</strong>
+                                <span class="id-badge" style="margin-inline-start:6px;">${u.unit_id}</span>
+                                ${uArea ? `<span style="color:#475569; margin-inline-start:8px;">📐 ${uArea} م²</span>` : ''}
+                            </div>
+                            <strong style="color:#15803d;">${priceLbl}</strong>
+                        </div>
+                    </label>
+                `;
+            }).join('');
+
+            multiBox.innerHTML = `
+                <div style="background:#e0f2fe; border:1px solid #7dd3fc; border-radius:8px; padding:10px;">
+                    <div style="font-weight:700; font-size:0.86em; color:#0c4a6e; margin-bottom:8px;">
+                        🏢 ${isAr ? `الوحدات العقارية المشمولة بالمعاينة الجماعية (${shortlisted.length} وحدات مرشحة في الصفقة):` : `Units Included in Group Site Visit (${shortlisted.length} Deal Units):`}
+                    </div>
+                    ${rowsHtml}
+                    <div id="comp-viewing-multi-summary" style="font-size:0.83em; color:#0369a1; background:#f0f9ff; border-radius:6px; padding:6px 10px; margin-top:6px;"></div>
+                </div>
+            `;
+            onViewingMultiUnitToggle();
         }
     } catch (err) {
         console.error('Failed to load viewing units:', err);

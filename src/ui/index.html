@@ -123,10 +123,16 @@
             background-color: #1e293b;
             color: white;
         }
+        html, body {
+            max-width: 100%;
+            overflow-x: clip;
+        }
         .content {
-            padding: 28px;
-            max-width: 1400px;
+            padding: 22px 20px;
+            max-width: min(98vw, 1680px);
+            width: 100%;
             margin: 0 auto;
+            box-sizing: border-box;
         }
         .dashboard-header {
             display: flex;
@@ -516,33 +522,48 @@
             color: #1e293b;
         }
 
-        /* Modernized Dash Table Architecture */
+        /* Modernized Dash Table Architecture (Zero Horizontal Scrollbars) */
         .dash-table {
             width: 100%;
+            table-layout: auto;
             border-collapse: separate;
             border-spacing: 0;
-            font-size: 0.81rem;
+            font-size: 0.8rem;
             text-align: left;
         }
         [dir="rtl"] .dash-table { text-align: right; }
+        #fin-schedule-table th, #fin-schedule-table td {
+            padding: 7px 5px;
+            font-size: 0.75rem;
+        }
+        #fin-schedule-table .badge, #fin-schedule-table .id-badge, #fin-schedule-table .lead-interactive-badge, #fin-schedule-table .btn-row-action {
+            font-size: 0.69rem;
+            padding: 0 6px;
+            height: 22px;
+            min-height: 22px;
+        }
         .dash-table th {
             background: #f8fafc;
             color: #475569;
-            font-size: 0.74rem;
+            font-size: 0.73rem;
             text-transform: uppercase;
             font-weight: 700;
-            letter-spacing: 0.3px;
-            white-space: nowrap !important;
-            padding: 10px 12px;
+            letter-spacing: 0.2px;
+            white-space: normal !important;
+            overflow-wrap: break-word;
+            line-height: 1.3;
+            padding: 9px 8px;
             border-bottom: 2px solid #e2e8f0;
             vertical-align: middle;
         }
         .dash-table td {
-            padding: 9px 12px;
+            padding: 8px 8px;
             border-bottom: 1px solid #f1f5f9;
             vertical-align: middle;
-            font-size: 0.81rem;
+            font-size: 0.8rem;
             color: #1e293b;
+            white-space: normal;
+            overflow-wrap: break-word;
         }
         .dash-table tbody tr {
             transition: background-color 0.15s ease;
@@ -1124,6 +1145,241 @@
         .btn-ref-edit:hover {
             background: #e2e8f0; color: #0f172a; border-color: #94a3b8; transform: scale(1.08);
         }
+
+        /* ================= MODERN GEOMETRIC EXECUTIVE CATEGORIES & INTELLIGENCE HUB ================= */
+        .exec-cat-nav {
+            background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+            border: 1.5px solid #cbd5e1;
+            border-radius: 14px;
+            padding: 10px 14px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.06);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            position: relative;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+        .exec-cat-nav::before {
+            content: "";
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 3.5px;
+            background: linear-gradient(90deg, #0ea5e9, #6366f1, #8b5cf6, #10b981, #f59e0b);
+        }
+        .exec-cat-pills {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            flex: 1;
+        }
+        .exec-cat-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 8px 14px;
+            border-radius: 10px;
+            border: 1.5px solid #e2e8f0;
+            background: #ffffff;
+            color: #334155;
+            font-size: 0.84em;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+        }
+        .exec-cat-btn:hover {
+            border-color: #94a3b8;
+            background: #f1f5f9;
+            transform: translateY(-1px);
+        }
+        .exec-cat-btn.active {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #ffffff;
+            border-color: #0f172a;
+            box-shadow: 0 6px 14px -3px rgba(15, 23, 42, 0.25);
+        }
+        .exec-cat-btn .cat-diamond {
+            width: 8px;
+            height: 8px;
+            transform: rotate(45deg);
+            border-radius: 1.5px;
+            flex-shrink: 0;
+        }
+        .exec-cat-btn .cat-count {
+            font-size: 0.78em;
+            padding: 1px 7px;
+            border-radius: 999px;
+            background: #f1f5f9;
+            color: #0f172a;
+            font-weight: 800;
+        }
+        .exec-cat-btn.active .cat-count {
+            background: rgba(255, 255, 255, 0.2);
+            color: #ffffff;
+        }
+
+        .exec-geo-section {
+            background: #ffffff;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 16px;
+            padding: 20px 22px;
+            margin-bottom: 24px;
+            box-shadow: 0 6px 20px -6px rgba(15, 23, 42, 0.07);
+            position: relative;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+        .exec-geo-section::before {
+            content: "";
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 4px;
+        }
+        .exec-geo-section.theme-pmc::before {
+            background: linear-gradient(90deg, #059669, #10b981, #14b8a6);
+        }
+        .exec-geo-section.theme-mkt::before {
+            background: linear-gradient(90deg, #7c3aed, #8b5cf6, #ec4899);
+        }
+        .exec-geo-section.theme-mgr::before {
+            background: linear-gradient(90deg, #0284c7, #2563eb, #4f46e5);
+        }
+        .exec-geo-section::after {
+            content: "";
+            position: absolute;
+            top: 12px;
+            inset-inline-end: 16px;
+            width: 64px;
+            height: 64px;
+            border: 10px solid rgba(148, 163, 184, 0.06);
+            border-radius: 18px;
+            transform: rotate(18deg);
+            pointer-events: none;
+        }
+        .exec-geo-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 18px;
+            padding-bottom: 12px;
+            border-bottom: 1.5px solid #f1f5f9;
+            position: relative;
+            z-index: 1;
+        }
+        .exec-geo-icon-hex {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            transform: rotate(6deg);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.15em;
+            flex-shrink: 0;
+            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08);
+        }
+        .exec-geo-icon-hex > span {
+            transform: rotate(-6deg);
+            display: inline-block;
+        }
+        .exec-geo-grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 16px;
+            margin-bottom: 16px;
+            position: relative;
+            z-index: 1;
+        }
+        @media (max-width: 1120px) {
+            .exec-geo-grid-3 {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+        @media (max-width: 760px) {
+            .exec-geo-grid-3 {
+                grid-template-columns: 1fr;
+            }
+        }
+        .exec-geo-card {
+            background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 12px;
+            min-width: 0;
+            box-sizing: border-box;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+            transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+        }
+        .exec-geo-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.08);
+            border-color: #cbd5e1;
+        }
+        .geo-donut-row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            min-width: 0;
+        }
+        .geo-mini-tiles {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+        }
+        .geo-mini-tile {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 9px;
+            padding: 8px 10px;
+            min-width: 0;
+        }
+        .geo-mini-tile .gmt-lbl {
+            font-size: 0.72em;
+            color: #64748b;
+            font-weight: 700;
+            margin-bottom: 2px;
+        }
+        .geo-mini-tile .gmt-val {
+            font-size: 0.98em;
+            font-weight: 800;
+            color: #0f172a;
+            overflow-wrap: anywhere;
+        }
+        .geo-seg-bar {
+            width: 100%;
+            height: 9px;
+            background: #e2e8f0;
+            border-radius: 999px;
+            overflow: hidden;
+            display: flex;
+        }
+        .geo-seg-bar > span {
+            height: 100%;
+            display: block;
+            transition: width 0.35s ease;
+        }
+        .no-hscroll-wrap {
+            width: 100%;
+            max-width: 100%;
+            overflow-x: visible;
+            box-sizing: border-box;
+        }
+        @media (max-width: 960px) {
+            .no-hscroll-wrap {
+                overflow-x: auto;
+            }
+        }
     </style>
 </head>
 <body>
@@ -1231,6 +1487,39 @@
                     <option value="" data-i18n="opt_all_agents">👤 All Agents</option>
                 </select>
                 <button class="btn btn-outline btn-sm" onclick="resetToGlobalScope()" title="إعادة تعيين النطاق إلى العرض الشامل الافتراضي (Global Overview)" data-i18n="btn_reset">↺ Reset</button>
+            </div>
+        </div>
+
+        <!-- ================= EXECUTIVE DASHBOARD CATEGORY SWITCHER (تصنيفات لوحة التحكم التنفيذية) ================= -->
+        <div class="exec-cat-nav" id="executive-category-bar">
+            <div style="display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 0.86em; color: #0f172a; padding-inline-end: 6px;">
+                <span style="display: inline-flex; width: 26px; height: 26px; border-radius: 7px; background: #e0f2fe; color: #0284c7; align-items: center; justify-content: center;">❖</span>
+                <span id="lbl-exec-cat-bar">تصنيفات لوحة التحكم:</span>
+            </div>
+            <div class="exec-cat-pills" id="exec-category-pills">
+                <button type="button" class="exec-cat-btn active" data-dash-cat="ALL" onclick="setDashboardCategory('ALL')">
+                    <span class="cat-diamond" style="background: #38bdf8;"></span>
+                    <span id="lbl-cat-all">العرض التنفيذي الشامل</span>
+                </button>
+                <button type="button" class="exec-cat-btn" data-dash-cat="SALES_OPS" onclick="setDashboardCategory('SALES_OPS')">
+                    <span class="cat-diamond" style="background: #2563eb;"></span>
+                    <span id="lbl-cat-sales">العمليات والمبيعات والتأجير</span>
+                    <span class="cat-count" id="cnt-cat-sales">--</span>
+                </button>
+                <button type="button" class="exec-cat-btn" data-dash-cat="PROPERTY_MGMT" onclick="setDashboardCategory('PROPERTY_MGMT')">
+                    <span class="cat-diamond" style="background: #10b981;"></span>
+                    <span id="lbl-cat-pmc">إدارة الأملاك والصيانة</span>
+                    <span class="cat-count" id="cnt-cat-pmc">--</span>
+                </button>
+                <button type="button" class="exec-cat-btn" data-dash-cat="MARKETING_ADS" onclick="setDashboardCategory('MARKETING_ADS')">
+                    <span class="cat-diamond" style="background: #8b5cf6;"></span>
+                    <span id="lbl-cat-mkt">الحملات الإعلانية والعروض</span>
+                    <span class="cat-count" id="cnt-cat-mkt">--</span>
+                </button>
+                <button type="button" class="exec-cat-btn" data-dash-cat="EXECUTIVE_ANALYTICS" onclick="setDashboardCategory('EXECUTIVE_ANALYTICS')">
+                    <span class="cat-diamond" style="background: #f59e0b;"></span>
+                    <span id="lbl-cat-mgr">إحصاءات المدراء الإدارية والمالية</span>
+                </button>
             </div>
         </div>
 
@@ -1600,8 +1889,77 @@
                 </div>
             </div>
 
-            <div id="drilldown-table-container" style="overflow-x: auto; max-height: 540px; overflow-y: auto;">
+            <div id="drilldown-table-container" class="no-hscroll-wrap" style="max-height: 540px; overflow-y: auto;">
                 <!-- Dynamically rendered table: Branches -> Agents -> Opportunities -->
+            </div>
+        </div>
+
+        <!-- ================= EXECUTIVE INTELLIGENCE HUB (إدارة الأملاك | الحملات الإعلانية | مؤشرات المدراء الإدارية والمالية) ================= -->
+        <div id="executive-categories-hub">
+            <!-- 1. PROPERTY MANAGEMENT INTELLIGENCE (قطاع إدارة الأملاك والتشغيل والصيانة) -->
+            <div class="exec-geo-section theme-pmc" id="exec-pmc-section">
+                <div class="exec-geo-header">
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <div class="exec-geo-icon-hex" style="background: linear-gradient(135deg, #d1fae5, #a7f3d0); color: #065f46; border: 1px solid #6ee7b7;">
+                            <span>🏢</span>
+                        </div>
+                        <div>
+                            <h3 id="title-exec-pmc" style="margin: 0; font-size: 1.18em; color: #0f172a;">قطاع إدارة الأملاك والإشغال والصيانة التشغيلية (PMC)</h3>
+                            <small id="sub-exec-pmc" style="color: #64748b; font-size: 0.84em;">متابعة عقود إدارة الأملاك، نسب الإشغال والشغور، التحصيلات الإيجارية، أتعاب الإدارة، وأوامر الصيانة</small>
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <a href="management.html" class="btn-drill" style="border-color: #10b981; color: #047857; background: #ecfdf5;">🔑 <span id="btn-goto-pmc">فتح إدارة الأملاك ➔</span></a>
+                        <a href="properties.html" class="btn-drill">🏗️ <span id="btn-goto-inv-pmc">المخزون العقاري ➔</span></a>
+                    </div>
+                </div>
+                <div id="exec-pmc-body">
+                    <!-- Rendered dynamically via renderExecutiveCategoriesOverview -->
+                </div>
+            </div>
+
+            <!-- 2. MARKETING CAMPAIGNS & LISTINGS INTELLIGENCE (قطاع الحملات الإعلانية والعروض وربحية التسويق) -->
+            <div class="exec-geo-section theme-mkt" id="exec-marketing-section">
+                <div class="exec-geo-header">
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <div class="exec-geo-icon-hex" style="background: linear-gradient(135deg, #ede9fe, #ddd6fe); color: #5b21b6; border: 1px solid #c4b5fd;">
+                            <span>📣</span>
+                        </div>
+                        <div>
+                            <h3 id="title-exec-mkt" style="margin: 0; font-size: 1.18em; color: #0f172a;">قطاع الحملات الإعلانية والعروض التسويقية والعائد (Marketing & Listings P&L)</h3>
+                            <small id="sub-exec-mkt" style="color: #64748b; font-size: 0.84em;">الميزانيات والمنصرف الفعلي، فواتير الموردين، العروض المنشورة، استقطاب وتحويل العملاء، وصافي ربحية التسويق</small>
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <a href="campaigns.html" class="btn-drill" style="border-color: #8b5cf6; color: #6d28d9; background: #f5f3ff;">📣 <span id="btn-goto-campaigns">إدارة الحملات ➔</span></a>
+                        <a href="listings.html" class="btn-drill">🏷️ <span id="btn-goto-listings">منصة العروض والإعلانات ➔</span></a>
+                    </div>
+                </div>
+                <div id="exec-marketing-body">
+                    <!-- Rendered dynamically via renderExecutiveCategoriesOverview -->
+                </div>
+            </div>
+
+            <!-- 3. EXECUTIVE MANAGERIAL, INVENTORY & FINANCIAL P&L ANALYTICS (إحصاءات المدراء الإدارية والمالية) -->
+            <div class="exec-geo-section theme-mgr" id="exec-managers-section">
+                <div class="exec-geo-header">
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <div class="exec-geo-icon-hex" style="background: linear-gradient(135deg, #dbeafe, #bfdbfe); color: #1e40af; border: 1px solid #93c5fd;">
+                            <span>🏛️</span>
+                        </div>
+                        <div>
+                            <h3 id="title-exec-mgr" style="margin: 0; font-size: 1.18em; color: #0f172a;">الملخص التنفيذي الشامل للمدراء (الإحصاءات الإدارية والمالية وهيكلة المخزون)</h3>
+                            <small id="sub-exec-mgr" style="color: #64748b; font-size: 0.84em;">قائمة الدخل التشغيلي للمنشأة، الضرائب النظامية (VAT 15% & RETT 5%)، توزيع المخزون، وانضباط المهام والفروع</small>
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <a href="finance.html" class="btn-drill" style="border-color: #0284c7; color: #0369a1; background: #f0f9ff;">💳 <span id="btn-goto-finance-mgr">المركز المالي ➔</span></a>
+                        <a href="tasks.html" class="btn-drill">📋 <span id="btn-goto-tasks-mgr">حوكمة المهام ➔</span></a>
+                    </div>
+                </div>
+                <div id="exec-managers-body">
+                    <!-- Rendered dynamically via renderExecutiveCategoriesOverview -->
+                </div>
             </div>
         </div>
 
@@ -1740,19 +2098,19 @@
 
             <!-- View 2: Agenda Timeline List View (Hidden by default or toggled) -->
             <div id="agenda-timeline-container" style="display: none;">
-                <div style="overflow-x: auto; max-height: 480px; overflow-y: auto;">
+                <div class="no-hscroll-wrap" style="max-height: 480px; overflow-y: auto;">
                     <table class="dash-table" id="agenda-timeline-table">
                         <thead>
                             <tr id="agenda-timeline-headers">
-                                <th data-i18n="ag_th_time" style="width: 125px; min-width: 125px; text-align: center; white-space: nowrap;">الموعد والتوقيت</th>
-                                <th data-i18n="ag_th_type" style="width: 95px; min-width: 95px; text-align: center;">النوع</th>
-                                <th data-i18n="ag_th_lead" style="width: 125px; min-width: 125px; text-align: center;">رقم الطلب (Lead_id)</th>
-                                <th data-i18n="ag_th_ref" style="width: 155px; min-width: 150px; text-align: center;">المعرف المباشر (Task/Viewing/Res ID)</th>
-                                <th data-i18n="ag_th_title" style="min-width: 180px;">الموضوع والعقار</th>
-                                <th data-i18n="ag_th_assignee" style="width: 125px; min-width: 120px;">المسؤول والفرع</th>
-                                <th data-i18n="ag_th_status" style="width: 140px; min-width: 135px; text-align: center;">الحالة</th>
-                                <th data-i18n="ag_th_amount" style="width: 110px; min-width: 105px; text-align: right; white-space: nowrap;">المبلغ (SAR)</th>
-                                <th data-i18n="ag_th_actions" style="width: 120px; min-width: 120px; text-align: center;">إجراءات</th>
+                                <th data-i18n="ag_th_time" style="text-align: center;">الموعد والتوقيت</th>
+                                <th data-i18n="ag_th_type" style="text-align: center;">النوع</th>
+                                <th data-i18n="ag_th_lead" style="text-align: center;">رقم الطلب (Lead_id)</th>
+                                <th data-i18n="ag_th_ref" style="text-align: center;">المعرف المباشر</th>
+                                <th data-i18n="ag_th_title">الموضوع والعقار</th>
+                                <th data-i18n="ag_th_assignee">المسؤول والفرع</th>
+                                <th data-i18n="ag_th_status" style="text-align: center;">الحالة</th>
+                                <th data-i18n="ag_th_amount" style="text-align: right;">المبلغ (SAR)</th>
+                                <th data-i18n="ag_th_actions" style="text-align: center;">إجراءات</th>
                             </tr>
                         </thead>
                         <tbody id="agenda-timeline-body">
@@ -1807,7 +2165,7 @@
                 </div>
                 <div class="fin-ledger-kpi purple" style="border-inline-start-color: #8b5cf6;">
                     <div id="fin-kpi-5-title" style="font-size: 0.76em; color: #64748b; font-weight: 700; text-transform: uppercase;">🏷️ توزيع البنود حسب القطاع</div>
-                    <div style="font-size: 0.76em; font-weight: 700; color: #334155; margin: 5px 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; white-space: nowrap;">
+                    <div style="font-size: 0.76em; font-weight: 700; color: #334155; margin: 5px 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap;">
                         <span>💼 <span id="fin-kpi-cnt-deals">0</span> <span id="lbl-cnt-deals-txt">صفقات</span></span> &bull; 
                         <span>🔑 <span id="fin-kpi-cnt-prop">0</span> <span id="lbl-cnt-prop-txt">أملاك</span></span> &bull; 
                         <span>📢 <span id="fin-kpi-cnt-mkt">0</span> <span id="lbl-cnt-mkt-txt">تسويق</span></span>
@@ -1846,20 +2204,20 @@
             </div>
 
             <!-- Financial Table -->
-            <div style="overflow-x: auto; max-height: 520px; overflow-y: auto;">
+            <div class="no-hscroll-wrap" style="max-height: 520px; overflow-y: auto;">
                 <table class="dash-table" id="fin-schedule-table">
                     <thead>
                         <tr id="fin-schedule-headers">
-                            <th data-i18n="fin_th_ref" style="width: 160px; min-width: 155px; text-align: center;">رقم التخصيص والمرجع</th>
-                            <th data-i18n="fin_th_item" style="min-width: 180px;">البند والتصنيف المالي</th>
-                            <th data-i18n="fin_th_tot" style="width: 120px; min-width: 115px; text-align: right; white-space: nowrap;">المبلغ الإجمالي (SAR)</th>
-                            <th data-i18n="fin_th_paid" style="width: 115px; min-width: 110px; text-align: right; white-space: nowrap;">المحصل (SAR)</th>
-                            <th data-i18n="fin_th_rem" style="width: 115px; min-width: 110px; text-align: right; white-space: nowrap;">المتبقي (SAR)</th>
-                            <th data-i18n="fin_th_status" style="width: 165px; min-width: 160px; text-align: center;">مؤشر حالة التحصيل</th>
-                            <th data-i18n="fin_th_due" style="width: 110px; min-width: 105px; text-align: center; white-space: nowrap;">موعد الاستحقاق</th>
-                            <th data-i18n="fin_th_coll" style="width: 130px; min-width: 125px; text-align: center; white-space: nowrap;">تاريخ التحصيل الفعلي</th>
-                            <th data-i18n="fin_th_agent" style="width: 130px; min-width: 125px;">المسؤول والفرع</th>
-                            <th data-i18n="fin_th_actions" style="width: 120px; min-width: 120px; text-align: center;">إجراءات</th>
+                            <th data-i18n="fin_th_ref" style="text-align: center;">رقم التخصيص والمرجع</th>
+                            <th data-i18n="fin_th_item">البند والتصنيف المالي</th>
+                            <th data-i18n="fin_th_tot" style="text-align: right;">المبلغ الإجمالي (SAR)</th>
+                            <th data-i18n="fin_th_paid" style="text-align: right;">المحصل (SAR)</th>
+                            <th data-i18n="fin_th_rem" style="text-align: right;">المتبقي (SAR)</th>
+                            <th data-i18n="fin_th_status" style="text-align: center;">مؤشر حالة التحصيل</th>
+                            <th data-i18n="fin_th_due" style="text-align: center;">موعد الاستحقاق</th>
+                            <th data-i18n="fin_th_coll" style="text-align: center;">تاريخ التحصيل الفعلي</th>
+                            <th data-i18n="fin_th_agent">المسؤول والفرع</th>
+                            <th data-i18n="fin_th_actions" style="text-align: center;">إجراءات</th>
                         </tr>
                     </thead>
                     <tbody id="fin-schedule-body">
@@ -1945,7 +2303,7 @@
                 nav_management: "Property Management",
                 nav_api: "API Docs (Swagger)",
                 title: "Real Estate Operations Dashboard",
-                subtitle: "Live metrics synchronized with PostgreSQL (redb)",
+                subtitle: "Live operational, property management & financial intelligence synchronized with PostgreSQL",
                 kpi_leads: "Active Leads",
                 kpi_customers: "Customers 360",
                 kpi_customers_sub: "Buyers & Tenants",
@@ -2166,7 +2524,7 @@
                 nav_listings: "العروض والإعلانات",
                 nav_api: "توثيق واجهة البرمجة (Swagger)",
                 title: "لوحة العمليات العقارية",
-                subtitle: "مؤشرات مباشرة متزامنة مع قاعدة البيانات (redb)",
+                subtitle: "مؤشرات تشغيلية ومالية وإدارية حية متزامنة مع قاعدة البيانات",
                 kpi_leads: "الطلبات النشطة",
                 kpi_customers: "ملف العميل 360",
                 kpi_customers_sub: "مشترين ومستأجرين",
@@ -2849,6 +3207,10 @@
 
             // Synchronize static UI text & dynamically re-render all modules
             updateStaticDashboardBilinguals();
+            if (typeof updateExecutiveCategoriesBilinguals === 'function') updateExecutiveCategoriesBilinguals();
+            if (dashboardState.executiveOverviewData && typeof renderExecutiveCategoriesOverview === 'function') {
+                renderExecutiveCategoriesOverview(dashboardState.executiveOverviewData);
+            }
             renderExecutiveAlertsRibbon();
             renderDrilldown();
             renderAgendaHeaderSummary();
@@ -2934,6 +3296,7 @@
         // ================= MULTI-TIER FUNNEL & DRILLDOWN STATE =================
         const dashboardState = {
             viewMode: 'SALES',        // 'SALES' | 'FINANCE'
+            activeCategory: 'ALL',    // 'ALL' | 'SALES_OPS' | 'PROPERTY_MGMT' | 'MARKETING_ADS' | 'EXECUTIVE_ANALYTICS'
             scope: 'GLOBAL',          // 'GLOBAL' | 'BRANCH' | 'TEAM' | 'OWN'
             branchId: null,
             userId: null,
@@ -2946,6 +3309,7 @@
             cachedData: null,
             financeCachedData: null,
             managerialData: null,
+            executiveOverviewData: null,
             branchesList: [],
             agentsList: []
         };
@@ -3563,13 +3927,13 @@
                             <small style="color:#64748b;">${isAr ? item.item_type_label_ar : (item.item_type_label_en || item.item_type_label_ar)} &bull; <span style="color:#475569;">${isAr ? item.category_label_ar : (item.category_label_en || item.category)}</span></small>
                             ${item.customer_name ? `<div style="font-size:0.78em; color:#64748b;">${isAr ? 'العميل: ' : 'Customer: '}${item.customer_name}</div>` : ''}
                         </td>
-                        <td style="text-align: right; white-space: nowrap;">
-                            <strong style="color:#0f172a; font-size:1.02em;">${fmt(item.amount)} SAR</strong>
+                        <td style="text-align: right;">
+                            <strong style="color:#0f172a;">${fmt(item.amount)} SAR</strong>
                         </td>
-                        <td style="text-align: right; white-space: nowrap;">
+                        <td style="text-align: right;">
                             <span style="color:#15803d; font-weight:700;">${fmt(item.amount_paid)} SAR</span>
                         </td>
-                        <td style="text-align: right; white-space: nowrap;">
+                        <td style="text-align: right;">
                             <span style="color:${item.amount_remaining > 0 ? '#dc2626' : '#64748b'}; font-weight:700;">${fmt(item.amount_remaining)} SAR</span>
                         </td>
                         <td style="text-align: center;">
@@ -3577,10 +3941,10 @@
                                 ${isAr ? item.collection_status_ar : (item.collection_status_en || item.collection_status)}
                             </span>
                         </td>
-                        <td style="text-align: center; white-space: nowrap;">
+                        <td style="text-align: center;">
                             <span style="font-weight:600; color:#334155;">${dueDateDisplay}</span>
                         </td>
-                        <td style="text-align: center; white-space: nowrap;">
+                        <td style="text-align: center;">
                             <span style="color:#15803d; font-weight:600;">${collDateDisplay}</span>
                         </td>
                         <td>
@@ -4233,7 +4597,7 @@
                     const mainTitle = document.getElementById('dashboard-main-title');
                     const mainSub = document.getElementById('dashboard-main-subtitle');
                     if (mainTitle) mainTitle.textContent = isAr ? 'لوحة التحكم المالية والمحاسبية' : 'Finance & Accounting Dashboard';
-                    if (mainSub) mainSub.textContent = isAr ? 'مؤشرات السيولة والتحصيلات والضرائب المتزامنة مع قاعدة البيانات (redb)' : 'Live liquidity, collections and tax metrics synchronized with PostgreSQL (redb)';
+                    if (mainSub) mainSub.textContent = isAr ? 'مؤشرات السيولة والتحصيلات والضرائب المتزامنة لحظياً مع قاعدة البيانات' : 'Live liquidity, collections and tax metrics synchronized with PostgreSQL';
 
                     let url = `${API_BASE}/api/v1/reports/finance-dashboard?scope=${dashboardState.scope}`;
                     if (dashboardState.branchId) url += `&branch_id=${encodeURIComponent(dashboardState.branchId)}`;
@@ -4252,6 +4616,7 @@
 
                     await Promise.all([
                         fetchManagerialKPIs('FINANCE'),
+                        fetchExecutiveOverview(),
                         fetchAgendaCalendar(),
                         fetchFinancialSchedule(),
                         initLeadHistory(dashboardState.scope, dashboardState.branchId, dashboardState.userId)
@@ -4266,7 +4631,7 @@
                     const mainTitle = document.getElementById('dashboard-main-title');
                     const mainSub = document.getElementById('dashboard-main-subtitle');
                     if (mainTitle) mainTitle.textContent = isAr ? 'لوحة تحكم العمليات العقارية' : 'Real Estate Operations Dashboard';
-                    if (mainSub) mainSub.textContent = isAr ? 'مؤشرات مباشرة متزامنة مع قاعدة البيانات (redb)' : 'Live metrics synchronized with PostgreSQL (redb)';
+                    if (mainSub) mainSub.textContent = isAr ? 'مؤشرات تشغيلية ومالية وإدارية حية متزامنة مع قاعدة البيانات' : 'Live operational, property management & financial intelligence synchronized with PostgreSQL';
 
                     let url = `${API_BASE}/api/v1/reports/funnel-dashboard?scope=${dashboardState.scope}`;
                     if (dashboardState.branchId) url += `&branch_id=${encodeURIComponent(dashboardState.branchId)}`;
@@ -4284,11 +4649,13 @@
 
                     await Promise.all([
                         fetchManagerialKPIs('SALES'),
+                        fetchExecutiveOverview(),
                         fetchAgendaCalendar(),
                         fetchFinancialSchedule(),
                         initLeadHistory(dashboardState.scope, dashboardState.branchId, dashboardState.userId)
                     ]);
                 }
+                applyDashboardCategoryVisibility(dashboardState.activeCategory || 'ALL');
 
                 document.getElementById('db-status').textContent = 'PostgreSQL Connected';
                 const dot = document.querySelector('.status-dot');
@@ -4302,6 +4669,660 @@
                 document.getElementById('db-status').textContent = 'Backend Offline';
                 const dot = document.querySelector('.status-dot');
                 if (dot) dot.style.background = '#ef4444';
+            }
+        }
+
+        // ================= EXECUTIVE CATEGORIES & GEOMETRIC INTELLIGENCE HUB =================
+        function updateExecutiveCategoriesBilinguals() {
+            const isAr = currentLang === 'ar';
+            const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+            setTxt('lbl-exec-cat-bar', isAr ? 'تصنيفات لوحة التحكم:' : 'Dashboard Categories:');
+            setTxt('lbl-cat-all', isAr ? 'العرض التنفيذي الشامل' : 'Full Executive View');
+            setTxt('lbl-cat-sales', isAr ? 'العمليات والمبيعات والتأجير' : 'Sales, Leasing & Workspace');
+            setTxt('lbl-cat-pmc', isAr ? 'إدارة الأملاك والصيانة' : 'Property Management (PMC)');
+            setTxt('lbl-cat-mkt', isAr ? 'الحملات الإعلانية والعروض' : 'Marketing & Listings');
+            setTxt('lbl-cat-mgr', isAr ? 'إحصاءات المدراء الإدارية والمالية' : 'Executive & Financial Analytics');
+
+            setTxt('title-exec-pmc', isAr ? 'قطاع إدارة الأملاك والإشغال والصيانة التشغيلية (PMC)' : 'Property Management, Occupancy & Maintenance Intelligence (PMC)');
+            setTxt('sub-exec-pmc', isAr ? 'متابعة عقود إدارة الأملاك، نسب الإشغال والشغور، التحصيلات الإيجارية، أتعاب الإدارة، وأوامر الصيانة' : 'Active PMC contracts, occupancy & vacancy rates, rent collections, management fees, and maintenance work orders');
+            setTxt('btn-goto-pmc', isAr ? 'فتح إدارة الأملاك ➔' : 'Open Property Mgmt ➔');
+            setTxt('btn-goto-inv-pmc', isAr ? 'المخزون العقاري ➔' : 'Inventory ➔');
+
+            setTxt('title-exec-mkt', isAr ? 'قطاع الحملات الإعلانية والعروض التسويقية والعائد (Marketing & Listings P&L)' : 'Marketing Campaigns, Listings & Agency Net P&L');
+            setTxt('sub-exec-mkt', isAr ? 'الميزانيات والمنصرف الفعلي، فواتير الموردين، العروض المنشورة، استقطاب وتحويل العملاء، وصافي ربحية التسويق' : 'Budgets vs actual spend, vendor payables, published listings, lead attribution funnel, ROAS & net profit/loss');
+            setTxt('btn-goto-campaigns', isAr ? 'إدارة الحملات ➔' : 'Campaigns Hub ➔');
+            setTxt('btn-goto-listings', isAr ? 'منصة العروض والإعلانات ➔' : 'Listings Board ➔');
+
+            setTxt('title-exec-mgr', isAr ? 'الملخص التنفيذي الشامل للمدراء (الإحصاءات الإدارية والمالية وهيكلة المخزون)' : 'Executive Managerial, Inventory & Consolidated Financial P&L');
+            setTxt('sub-exec-mgr', isAr ? 'قائمة الدخل التشغيلي للمنشأة، الضرائب النظامية (VAT 15% & RETT 5%)، توزيع المخزون، وانضباط المهام والفروع' : 'Agency net operating income, statutory taxes (VAT 15% & RETT 5%), inventory geometry, and task SLA discipline');
+            setTxt('btn-goto-finance-mgr', isAr ? 'المركز المالي ➔' : 'Finance Center ➔');
+            setTxt('btn-goto-tasks-mgr', isAr ? 'حوكمة المهام ➔' : 'Tasks Governance ➔');
+        }
+
+        function applyDashboardCategoryVisibility(cat) {
+            const show = (id, visible, displayVal = 'block') => {
+                const el = document.getElementById(id);
+                if (el) el.style.display = visible ? displayVal : 'none';
+            };
+            const isFinMode = dashboardState.viewMode === 'FINANCE';
+            const alertsEl = document.getElementById('executive-alerts-ribbon');
+            const salesKpiEl = document.getElementById('kpi-sales-grid');
+            const finKpiEl = document.getElementById('kpi-finance-grid');
+
+            if (cat === 'ALL') {
+                if (alertsEl) alertsEl.style.display = 'grid';
+                if (salesKpiEl) salesKpiEl.style.display = isFinMode ? 'none' : 'grid';
+                if (finKpiEl) finKpiEl.style.display = isFinMode ? 'grid' : 'none';
+                show('managerial-kpis-section', true);
+                show('personal-workspace-section', true);
+                show('executive-categories-hub', true);
+                show('exec-pmc-section', true);
+                show('exec-marketing-section', true);
+                show('exec-managers-section', true);
+                show('agenda-calendar-section', true);
+                show('financial-schedule-section', true);
+                show('lead-history-section', true);
+            } else if (cat === 'SALES_OPS') {
+                if (alertsEl) alertsEl.style.display = 'grid';
+                if (salesKpiEl) salesKpiEl.style.display = isFinMode ? 'none' : 'grid';
+                if (finKpiEl) finKpiEl.style.display = isFinMode ? 'grid' : 'none';
+                show('managerial-kpis-section', true);
+                show('personal-workspace-section', true);
+                show('executive-categories-hub', false);
+                show('agenda-calendar-section', true);
+                show('financial-schedule-section', true);
+                show('lead-history-section', true);
+            } else if (cat === 'PROPERTY_MGMT') {
+                if (alertsEl) alertsEl.style.display = 'none';
+                if (salesKpiEl) salesKpiEl.style.display = 'none';
+                if (finKpiEl) finKpiEl.style.display = 'none';
+                show('managerial-kpis-section', false);
+                show('personal-workspace-section', false);
+                show('executive-categories-hub', true);
+                show('exec-pmc-section', true);
+                show('exec-marketing-section', false);
+                show('exec-managers-section', false);
+                show('agenda-calendar-section', true);
+                show('financial-schedule-section', true);
+                show('lead-history-section', false);
+            } else if (cat === 'MARKETING_ADS') {
+                if (alertsEl) alertsEl.style.display = 'none';
+                if (salesKpiEl) salesKpiEl.style.display = 'none';
+                if (finKpiEl) finKpiEl.style.display = 'none';
+                show('managerial-kpis-section', false);
+                show('personal-workspace-section', false);
+                show('executive-categories-hub', true);
+                show('exec-pmc-section', false);
+                show('exec-marketing-section', true);
+                show('exec-managers-section', false);
+                show('agenda-calendar-section', false);
+                show('financial-schedule-section', true);
+                show('lead-history-section', false);
+            } else if (cat === 'EXECUTIVE_ANALYTICS') {
+                if (alertsEl) alertsEl.style.display = 'grid';
+                if (salesKpiEl) salesKpiEl.style.display = isFinMode ? 'none' : 'grid';
+                if (finKpiEl) finKpiEl.style.display = isFinMode ? 'grid' : 'none';
+                show('executive-categories-hub', true);
+                show('exec-pmc-section', true);
+                show('exec-marketing-section', true);
+                show('exec-managers-section', true);
+                show('managerial-kpis-section', true);
+                show('personal-workspace-section', true);
+                show('agenda-calendar-section', false);
+                show('financial-schedule-section', true);
+                show('lead-history-section', false);
+            }
+        }
+
+        function setDashboardCategory(cat) {
+            dashboardState.activeCategory = cat || 'ALL';
+            document.querySelectorAll('#exec-category-pills .exec-cat-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data-dash-cat') === dashboardState.activeCategory);
+            });
+            applyDashboardCategoryVisibility(dashboardState.activeCategory);
+            if (dashboardState.activeCategory === 'PROPERTY_MGMT') {
+                filterFinancialCategory('PROPERTY_MANAGEMENT');
+            } else if (dashboardState.activeCategory === 'MARKETING_ADS') {
+                filterFinancialCategory('MARKETING');
+            } else if (financialState.selectedCategory !== 'ALL') {
+                filterFinancialCategory('ALL');
+            }
+        }
+
+        function buildSvgDonutRing(percent, strokeColor, trackColor, centerTop, centerSub, size = 86) {
+            const pct = Math.max(0, Math.min(100, Number(percent || 0)));
+            const r = 34;
+            const c = 2 * Math.PI * r;
+            const dash = (pct / 100) * c;
+            return `
+                <svg width="${size}" height="${size}" viewBox="0 0 88 88" style="flex-shrink:0;">
+                    <circle cx="44" cy="44" r="${r}" fill="none" stroke="${trackColor || '#e2e8f0'}" stroke-width="9"></circle>
+                    <circle cx="44" cy="44" r="${r}" fill="none" stroke="${strokeColor}" stroke-width="9"
+                        stroke-linecap="round"
+                        stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}"
+                        transform="rotate(-90 44 44)"></circle>
+                    <text x="44" y="42" text-anchor="middle" font-size="14" font-weight="800" fill="#0f172a">${centerTop}</text>
+                    <text x="44" y="56" text-anchor="middle" font-size="8.5" font-weight="700" fill="#64748b">${centerSub}</text>
+                </svg>
+            `;
+        }
+
+        function buildSvgMultiDonut(segments, centerTop, centerSub, size = 90) {
+            const r = 34;
+            const c = 2 * Math.PI * r;
+            const total = segments.reduce((acc, s) => acc + Math.max(0, Number(s.value || 0)), 0) || 1;
+            let offset = 0;
+            const circles = segments.map(s => {
+                const v = Math.max(0, Number(s.value || 0));
+                if (v <= 0) return '';
+                const segLen = (v / total) * c;
+                const html = `<circle cx="44" cy="44" r="${r}" fill="none" stroke="${s.color}" stroke-width="10"
+                    stroke-dasharray="${segLen.toFixed(2)} ${c.toFixed(2)}"
+                    stroke-dashoffset="${(-offset).toFixed(2)}"
+                    transform="rotate(-90 44 44)"></circle>`;
+                offset += segLen;
+                return html;
+            }).join('');
+            return `
+                <svg width="${size}" height="${size}" viewBox="0 0 88 88" style="flex-shrink:0;">
+                    <circle cx="44" cy="44" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="10"></circle>
+                    ${circles}
+                    <text x="44" y="42" text-anchor="middle" font-size="14" font-weight="800" fill="#0f172a">${centerTop}</text>
+                    <text x="44" y="56" text-anchor="middle" font-size="8.5" font-weight="700" fill="#64748b">${centerSub}</text>
+                </svg>
+            `;
+        }
+
+        async function fetchExecutiveOverview() {
+            try {
+                let url = `${API_BASE}/api/v1/reports/executive-overview?scope=${encodeURIComponent(dashboardState.scope || 'GLOBAL')}`;
+                if (dashboardState.branchId) url += `&branch_id=${encodeURIComponent(dashboardState.branchId)}`;
+                if (dashboardState.userId) url += `&user_id=${encodeURIComponent(dashboardState.userId)}`;
+
+                const headers = { 'X-User-ID': localStorage.getItem('recrm_user_id') || 'user-51' };
+                const res = await fetch(url, { headers });
+                if (!res.ok) throw new Error('Failed to load executive overview');
+                const json = await res.json();
+                dashboardState.executiveOverviewData = json.data;
+                updateExecutiveCategoriesBilinguals();
+                renderExecutiveCategoriesOverview(json.data);
+            } catch (err) {
+                console.warn('fetchExecutiveOverview error:', err);
+            }
+        }
+
+        function renderExecutiveCategoriesOverview(data) {
+            if (!data) return;
+            const isAr = currentLang === 'ar';
+            const fmtMoney = (v) => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' SAR';
+            const fmtCompact = (v) => {
+                const n = Number(v || 0);
+                if (Math.abs(n) >= 1000000) return (n / 1000000).toFixed(2) + 'M SAR';
+                return n.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' SAR';
+            };
+
+            const pmc = data.property_management || {};
+            const mkt = data.marketing_campaigns || {};
+            const exe = data.executive_analytics || {};
+            const inv = exe.inventory || {};
+            const gov = exe.governance_sla || {};
+            const pnl = exe.financial_pnl || {};
+            const stg = exe.pipeline_stages || {};
+
+            // Update Category Pill Counters
+            const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+            const salesCnt = (dashboardState.cachedData && dashboardState.cachedData.kpis) ? (dashboardState.cachedData.kpis.contracts || 0) : ((pnl.sales_contracts_count || 0) + (pnl.rental_contracts_count || 0));
+            setTxt('cnt-cat-sales', `${salesCnt} ${isAr ? 'عقد' : 'Deals'}`);
+            setTxt('cnt-cat-pmc', `${pmc.active_contracts_count || 0} ${isAr ? 'عقود أملاك' : 'PMC'}`);
+            setTxt('cnt-cat-mkt', `${mkt.active_campaigns || 0} ${isAr ? 'حملات' : 'Active'}`);
+
+            // -----------------------------------------------------------------
+            // 1. RENDER PROPERTY MANAGEMENT PANEL (#exec-pmc-body)
+            // -----------------------------------------------------------------
+            const pmcBody = document.getElementById('exec-pmc-body');
+            if (pmcBody) {
+                const occDonut = buildSvgDonutRing(
+                    pmc.occupancy_rate_pct || 0,
+                    '#10b981',
+                    '#d1fae5',
+                    `${pmc.occupancy_rate_pct || 0}%`,
+                    isAr ? 'نسبة الإشغال' : 'Occupancy'
+                );
+                const collDonut = buildSvgDonutRing(
+                    pmc.rent_collection_rate_pct || 0,
+                    '#0284c7',
+                    '#e0f2fe',
+                    `${pmc.rent_collection_rate_pct || 0}%`,
+                    isAr ? 'كفاءة التحصيل' : 'Collected'
+                );
+                const rentDueBase = Math.max(1, Number(pmc.rent_due_total || 0));
+                const pCollW = Math.min(100, ((pmc.rent_collected_total || 0) / rentDueBase) * 100).toFixed(1);
+                const pPendW = Math.min(100, ((pmc.rent_pending_total || 0) / rentDueBase) * 100).toFixed(1);
+                const pOverW = Math.min(100, ((pmc.rent_overdue_total || 0) / rentDueBase) * 100).toFixed(1);
+
+                const pmcRows = (pmc.contracts_list || []).map(c => {
+                    const scopeLbl = c.management_scope === 'BUILDING'
+                        ? (isAr ? '🏢 مبنى كامل' : '🏢 Building')
+                        : (c.management_scope === 'PROJECT' ? (isAr ? '🏙️ مشروع' : '🏙️ Project') : (isAr ? '🔑 وحدات' : '🔑 Units'));
+                    const feeLbl = (String(c.fee_type).toUpperCase().includes('PERCENT'))
+                        ? `${c.fee_rate}%`
+                        : fmtCompact(c.fee_rate);
+                    return `
+                        <tr>
+                            <td><strong style="color:#065f46; font-family:monospace;">${c.contract_number}</strong></td>
+                            <td><strong>${c.owner_name}</strong></td>
+                            <td style="text-align:center;"><span class="badge" style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0;">${scopeLbl}</span></td>
+                            <td style="text-align:center;">
+                                <strong>${c.occupied_units_count}</strong> / ${c.units_count}
+                                <span style="font-size:0.75em; color:#64748b;">(${c.vacant_units_count} ${isAr ? 'شاغر' : 'vacant'})</span>
+                            </td>
+                            <td style="min-width:110px;">
+                                <div style="display:flex; align-items:center; gap:6px;">
+                                    <div class="geo-seg-bar" style="height:7px; flex:1;">
+                                        <span style="width:${c.occupancy_rate_pct}%; background:#10b981;"></span>
+                                    </div>
+                                    <strong style="font-size:0.78em; color:#047857;">${c.occupancy_rate_pct}%</strong>
+                                </div>
+                            </td>
+                            <td style="text-align:right;"><strong style="color:#0f172a;">${fmtMoney(c.active_annual_rent)}</strong></td>
+                            <td style="text-align:center;"><span class="badge" style="background:#f1f5f9; color:#334155;">${feeLbl}</span></td>
+                            <td style="text-align:right;"><strong style="color:#059669;">${fmtMoney(c.estimated_agency_fee)}</strong></td>
+                        </tr>
+                    `;
+                }).join('');
+
+                pmcBody.innerHTML = `
+                    <div class="exec-geo-grid-3">
+                        <div class="exec-geo-card">
+                            <div style="font-size:0.8em; font-weight:800; color:#065f46; text-transform:uppercase;">
+                                🏢 ${isAr ? 'محفظة الأملاك المدارة والإشغال' : 'Managed Portfolio & Occupancy'}
+                            </div>
+                            <div class="geo-donut-row">
+                                ${occDonut}
+                                <div style="flex:1; min-width:0;">
+                                    <div style="font-size:1.25em; font-weight:800; color:#0f172a;">
+                                        ${pmc.occupied_managed_units || 0} / ${pmc.total_managed_units || 0} <span style="font-size:0.68em; color:#64748b; font-weight:700;">${isAr ? 'وحدة مؤجرة' : 'Occupied Units'}</span>
+                                    </div>
+                                    <div style="font-size:0.78em; color:#475569; margin-top:4px;">
+                                        🟢 ${pmc.occupied_managed_units || 0} ${isAr ? 'مؤجرة' : 'Rented'} &bull;
+                                        🟡 ${pmc.vacant_managed_units || 0} ${isAr ? 'شاغرة للتسويق' : 'Vacant'}
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="geo-mini-tiles">
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'عقود إدارة نشطة' : 'Active PMC Contracts'}</div>
+                                    <div class="gmt-val" style="color:#059669;">${pmc.active_contracts_count || 0} ${isAr ? 'عقود' : 'Contracts'}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'الأصول تحت الإدارة' : 'Managed Assets'}</div>
+                                    <div class="gmt-val">${pmc.managed_projects_count || 0} ${isAr ? 'مشروع' : 'Proj'} &bull; ${pmc.managed_buildings_count || 0} ${isAr ? 'مبنى' : 'Bldg'}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="exec-geo-card">
+                            <div style="font-size:0.8em; font-weight:800; color:#0369a1; text-transform:uppercase;">
+                                💰 ${isAr ? 'تحصيل الإيجارات والتدفقات الدورية' : 'Rent Collections & Arrears'}
+                            </div>
+                            <div class="geo-donut-row">
+                                ${collDonut}
+                                <div style="flex:1; min-width:0;">
+                                    <div style="font-size:1.18em; font-weight:800; color:#0284c7;">${fmtCompact(pmc.rent_collected_total)}</div>
+                                    <div style="font-size:0.76em; color:#64748b;">${isAr ? 'محصل من إجمالي مستحق' : 'Collected of'} ${fmtCompact(pmc.rent_due_total)}</div>
+                                    <div class="geo-seg-bar" style="margin-top:7px;">
+                                        <span style="width:${pCollW}%; background:#10b981;" title="${isAr ? 'محصل' : 'Collected'}"></span>
+                                        <span style="width:${pPendW}%; background:#f59e0b;" title="${isAr ? 'قادم' : 'Upcoming'}"></span>
+                                        <span style="width:${pOverW}%; background:#ef4444;" title="${isAr ? 'متأخر' : 'Overdue'}"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="geo-mini-tiles">
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'أقساط قادمة قيد التحصيل' : 'Upcoming Installments'}</div>
+                                    <div class="gmt-val" style="color:#b45309;">${fmtCompact(pmc.rent_pending_total)}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'متأخرات إيجارية' : 'Overdue Rent'} (${pmc.rent_overdue_count || 0})</div>
+                                    <div class="gmt-val" style="color:#dc2626;">${fmtCompact(pmc.rent_overdue_total)}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="exec-geo-card">
+                            <div style="font-size:0.8em; font-weight:800; color:#4f46e5; text-transform:uppercase;">
+                                🛠️ ${isAr ? 'عوائد الإدارة والتشغيل والصيانة' : 'Agency PMC Revenue & Maintenance'}
+                            </div>
+                            <div class="geo-mini-tiles">
+                                <div class="geo-mini-tile" style="background:#ecfdf5; border-color:#a7f3d0;">
+                                    <div class="gmt-lbl" style="color:#065f46;">${isAr ? 'أتعاب إدارة الأملاك للمنشأة' : 'Earned Agency PMC Fees'}</div>
+                                    <div class="gmt-val" style="color:#047857;">${fmtCompact(pmc.estimated_agency_pmc_fees)}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'عقود الإيجار السارية' : 'Active Tenancies Value'} (${pmc.active_tenancies_count || 0})</div>
+                                    <div class="gmt-val" style="color:#1e293b;">${fmtCompact(pmc.total_annual_rent_value)}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'تذاكر الصيانة (مفتوحة / مغلقة)' : 'Maintenance Tickets'}</div>
+                                    <div class="gmt-val"><span style="color:#d97706;">${pmc.open_maintenance_tickets || 0} ${isAr ? 'مفتوحة' : 'Open'}</span> / ${pmc.closed_maintenance_tickets || 0}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'أوامر العمل وتكلفة الصيانة' : 'Work Orders & Cost'}</div>
+                                    <div class="gmt-val">${pmc.total_work_orders || 0} (${fmtCompact(pmc.total_maintenance_cost)})</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="no-hscroll-wrap" style="border:1px solid #e2e8f0; border-radius:12px; overflow:hidden;">
+                        <table class="dash-table">
+                            <thead>
+                                <tr>
+                                    <th>${isAr ? 'رقم عقد الإدارة' : 'PMC Contract #'}</th>
+                                    <th>${isAr ? 'المالك / الموكل' : 'Property Owner'}</th>
+                                    <th style="text-align:center;">${isAr ? 'نطاق الإدارة' : 'Scope'}</th>
+                                    <th style="text-align:center;">${isAr ? 'الوحدات (مؤجر / إجمالي)' : 'Occupied / Total'}</th>
+                                    <th>${isAr ? 'مؤشر الإشغال' : 'Occupancy'}</th>
+                                    <th style="text-align:right;">${isAr ? 'الإيجار السنوي النشط' : 'Active Annual Rent'}</th>
+                                    <th style="text-align:center;">${isAr ? 'نسبة / رسم الإدارة' : 'Fee Rate'}</th>
+                                    <th style="text-align:right;">${isAr ? 'عائد المنشأة السنوي' : 'Agency PMC Fee'}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${pmcRows || `<tr><td colspan="8" style="text-align:center; padding:18px; color:#64748b;">${isAr ? 'لا توجد عقود إدارة أملاك مسجلة' : 'No PMC contracts found'}</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+            }
+
+            // -----------------------------------------------------------------
+            // 2. RENDER MARKETING CAMPAIGNS & LISTINGS PANEL (#exec-marketing-body)
+            // -----------------------------------------------------------------
+            const mktBody = document.getElementById('exec-marketing-body');
+            if (mktBody) {
+                const winDonut = buildSvgDonutRing(
+                    mkt.lead_to_win_rate_pct || 0,
+                    '#8b5cf6',
+                    '#ede9fe',
+                    `${mkt.lead_to_win_rate_pct || 0}%`,
+                    isAr ? 'معدل الإغلاق' : 'Win Rate'
+                );
+                const totalGrossMktRev = Number(mkt.agency_brokerage_revenue || 0) + Number(mkt.agency_pmc_revenue || 0) + Number(mkt.owner_ad_revenue || 0);
+
+                const campRows = (mkt.campaigns_list || []).slice(0, 7).map(c => {
+                    const pnlVal = Number(c.agency_net_profit_loss || 0);
+                    const pnlColor = pnlVal >= 0 ? '#047857' : '#be123c';
+                    const pnlBg = pnlVal >= 0 ? '#ecfdf5' : '#fff1f2';
+                    const stBg = (c.status === 'ACTIVE') ? '#ede9fe' : '#f1f5f9';
+                    const stCol = (c.status === 'ACTIVE') ? '#6d28d9' : '#475569';
+                    return `
+                        <tr>
+                            <td>
+                                <strong style="color:#0f172a;">${c.name}</strong>
+                                <div style="font-size:0.74em; color:#64748b;">
+                                    <span style="font-family:monospace;">#${c.campaign_id}</span>
+                                    ${c.rega_ad_license_number ? ` &bull; REGA: <span style="font-family:monospace; color:#0369a1;">${c.rega_ad_license_number}</span>` : ''}
+                                </div>
+                            </td>
+                            <td style="text-align:center;"><span class="badge" style="background:#f8fafc; color:#334155; border:1px solid #cbd5e1;">${c.channel || '--'}</span></td>
+                            <td style="text-align:center;"><span class="badge" style="background:${stBg}; color:${stCol};">${c.status}</span></td>
+                            <td style="text-align:right;">
+                                <strong>${fmtMoney(c.actual_spend)}</strong>
+                                <div style="font-size:0.73em; color:#64748b;">${isAr ? 'من' : 'of'} ${fmtMoney(c.budget)}</div>
+                            </td>
+                            <td style="text-align:center;">
+                                <span style="font-weight:700; color:#1d4ed8;">${c.leads_count}</span> ➔
+                                <span style="font-weight:700; color:#6d28d9;">${c.qualified_leads_count}</span> ➔
+                                <span style="font-weight:800; color:#047857;">${c.won_deals_count}</span>
+                            </td>
+                            <td style="text-align:right;"><strong style="color:#0f172a;">${fmtCompact(c.won_deals_value)}</strong></td>
+                            <td style="text-align:right;">
+                                <span style="color:#059669; font-weight:700;">${fmtMoney((c.agency_brokerage_revenue || 0) + (c.agency_pmc_revenue || 0))}</span>
+                            </td>
+                            <td style="text-align:right;">
+                                <span class="badge" style="background:${pnlBg}; color:${pnlColor}; border:1px solid ${pnlColor}30; font-weight:800;">
+                                    ${pnlVal >= 0 ? '+' : ''}${Number(pnlVal).toLocaleString('en-US', { maximumFractionDigits: 2 })} SAR
+                                </span>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+
+                mktBody.innerHTML = `
+                    <div class="exec-geo-grid-3">
+                        <div class="exec-geo-card">
+                            <div style="font-size:0.8em; font-weight:800; color:#6d28d9; text-transform:uppercase;">
+                                🎯 ${isAr ? 'قمع استقطاب وتحويل عملاء الحملات' : 'Campaign Attribution & Conversion'}
+                            </div>
+                            <div class="geo-donut-row">
+                                ${winDonut}
+                                <div style="flex:1; min-width:0;">
+                                    <div style="font-size:1.2em; font-weight:800; color:#0f172a;">
+                                        ${mkt.won_deals_total || 0} ${isAr ? 'صفقات ناجحة' : 'Won Deals'}
+                                    </div>
+                                    <div style="font-size:0.78em; color:#475569; margin-top:3px;">
+                                        ${mkt.attributed_leads_total || 0} ${isAr ? 'طلبات' : 'Leads'} ➔
+                                        ${mkt.qualified_leads_total || 0} ${isAr ? 'مؤهلة' : 'Qualified'} ➔
+                                        ${mkt.won_deals_total || 0} ${isAr ? 'عقود' : 'Won'}
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="geo-mini-tiles">
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'الحملات النشطة / الإجمالي' : 'Active / Total Campaigns'}</div>
+                                    <div class="gmt-val" style="color:#6d28d9;">${mkt.active_campaigns || 0} / ${mkt.total_campaigns || 0}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'العروض المنشورة والوحدات المتاحة' : 'Published Listings & Units'}</div>
+                                    <div class="gmt-val" style="color:#0284c7;">${mkt.published_listings || 0} ${isAr ? 'إعلان' : 'Live'} (${mkt.available_listed_units || 0} ${isAr ? 'وحدات' : 'Units'})</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="exec-geo-card">
+                            <div style="font-size:0.8em; font-weight:800; color:#be185d; text-transform:uppercase;">
+                                💳 ${isAr ? 'الميزانيات والإنفاق وفواتير الموردين' : 'Ad Budgets, Spend & Vendor AP'}
+                            </div>
+                            <div class="geo-mini-tiles">
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'إجمالي الميزانيات المرصودة' : 'Allocated Budgets'}</div>
+                                    <div class="gmt-val">${fmtCompact(mkt.total_allocated_budget)}</div>
+                                </div>
+                                <div class="geo-mini-tile" style="background:#fdf2f8; border-color:#fbcfe8;">
+                                    <div class="gmt-lbl" style="color:#9d174d;">${isAr ? 'المنصرف الإعلاني الفعلي' : 'Actual Ad Spend'}</div>
+                                    <div class="gmt-val" style="color:#be185d;">${fmtCompact(mkt.total_actual_spend)}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'فواتير موردي الإعلان (مسدد / معلق)' : 'Vendor AP Paid / Pending'}</div>
+                                    <div class="gmt-val"><span style="color:#059669;">${fmtCompact(mkt.vendor_ap_paid)}</span> / <span style="color:#d97706;">${fmtCompact(mkt.vendor_ap_pending)}</span></div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'عائد القيمة التعاقدية ROAS' : 'Overall Deal ROAS'}</div>
+                                    <div class="gmt-val" style="color:#4f46e5;">${Number(mkt.overall_roas_pct || 0).toLocaleString()}%</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="exec-geo-card">
+                            <div style="font-size:0.8em; font-weight:800; color:#047857; text-transform:uppercase;">
+                                📈 ${isAr ? 'إيرادات وعوائد الصفقات المستقطبة' : 'Attributed Revenue & Deal Volume'}
+                            </div>
+                            <div class="geo-mini-tiles">
+                                <div class="geo-mini-tile" style="background:#ecfdf5; border-color:#a7f3d0;">
+                                    <div class="gmt-lbl" style="color:#065f46;">${isAr ? 'قيمة الصفقات المغلقة من الحملات' : 'Attributed Closed Volume'}</div>
+                                    <div class="gmt-val" style="color:#047857;">${fmtCompact(mkt.won_deals_value)}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'إجمالي إيراد المنشأة (سعي + أملاك)' : 'Gross Agency Fee + PMC'}</div>
+                                    <div class="gmt-val" style="color:#059669;">${fmtCompact(totalGrossMktRev)}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'سعي الوساطة المحقق' : 'Brokerage Fee Earned'}</div>
+                                    <div class="gmt-val">${fmtCompact(mkt.agency_brokerage_revenue)}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'عائد إدارة الأملاك المرتبط' : 'Attributed PMC Fees'}</div>
+                                    <div class="gmt-val">${fmtCompact(mkt.agency_pmc_revenue)}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="no-hscroll-wrap" style="border:1px solid #e2e8f0; border-radius:12px; overflow:hidden;">
+                        <table class="dash-table">
+                            <thead>
+                                <tr>
+                                    <th>${isAr ? 'الحملة الإعلانية والترخيص' : 'Campaign & REGA License'}</th>
+                                    <th style="text-align:center;">${isAr ? 'القناة' : 'Channel'}</th>
+                                    <th style="text-align:center;">${isAr ? 'الحالة' : 'Status'}</th>
+                                    <th style="text-align:right;">${isAr ? 'المنصرف / الميزانية' : 'Spend / Budget'}</th>
+                                    <th style="text-align:center;">${isAr ? 'طلبات ➔ مؤهل ➔ فوز' : 'Leads ➔ Qual ➔ Won'}</th>
+                                    <th style="text-align:right;">${isAr ? 'قيمة العقود المغلقة' : 'Closed Deal Value'}</th>
+                                    <th style="text-align:right;">${isAr ? 'إيراد السعي والأملاك' : 'Agency Revenue'}</th>
+                                    <th style="text-align:right;">${isAr ? 'صافي ربح/خسارة الحملة' : 'Net Campaign P&L'}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${campRows || `<tr><td colspan="8" style="text-align:center; padding:18px; color:#64748b;">${isAr ? 'لا توجد حملات إعلانية مسجلة' : 'No marketing campaigns found'}</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+            }
+
+            // -----------------------------------------------------------------
+            // 3. RENDER EXECUTIVE MANAGERIAL & FINANCIAL ANALYTICS (#exec-managers-body)
+            // -----------------------------------------------------------------
+            const mgrBody = document.getElementById('exec-managers-body');
+            if (mgrBody) {
+                const invDonut = buildSvgMultiDonut([
+                    { value: inv.available_units || 0, color: '#10b981' },
+                    { value: inv.rented_units || 0, color: '#3b82f6' },
+                    { value: inv.sold_units || 0, color: '#6366f1' },
+                    { value: inv.reserved_units || 0, color: '#f59e0b' }
+                ], `${inv.total_units || 0}`, isAr ? 'إجمالي الوحدات' : 'Total Units');
+
+                const slaDonut = buildSvgDonutRing(
+                    gov.on_time_rate_pct || 0,
+                    '#2563eb',
+                    '#dbeafe',
+                    `${gov.on_time_rate_pct || 0}%`,
+                    isAr ? 'انضباط SLA' : 'On-Time SLA'
+                );
+
+                const stageOrder = [
+                    { key: 'QUALIFIED_DISCOVERY', ar: 'تأهيل واستكشاف', en: 'Qualified & Discovery', color: '#38bdf8' },
+                    { key: 'VIEWING', ar: 'معاينات ميدانية', en: 'Site Viewings', color: '#f59e0b' },
+                    { key: 'OFFER_NEGOTIATION', ar: 'عروض وتفاوض', en: 'Offers & Negotiation', color: '#8b5cf6' },
+                    { key: 'RESERVATION_CONTRACT', ar: 'حجوزات وإعداد عقود', en: 'Reservation & Contract', color: '#0284c7' },
+                    { key: 'WON', ar: 'صفقات ناجحة ومبرمة', en: 'Closed Won Deals', color: '#10b981' }
+                ];
+                const maxStgCnt = Math.max(1, ...stageOrder.map(s => (stg[s.key] && stg[s.key].count) || 0));
+                const stageBarsHtml = stageOrder.map(s => {
+                    const item = stg[s.key] || { count: 0, value: 0 };
+                    const wPct = Math.max(6, Math.round((item.count / maxStgCnt) * 100));
+                    return `
+                        <div style="display:flex; align-items:center; gap:8px; font-size:0.78em;">
+                            <div style="width:125px; font-weight:700; color:#334155; flex-shrink:0;">${isAr ? s.ar : s.en}</div>
+                            <div style="flex:1; background:#f1f5f9; border-radius:999px; height:8px; overflow:hidden;">
+                                <div style="width:${wPct}%; height:100%; background:${s.color}; border-radius:999px;"></div>
+                            </div>
+                            <div style="width:115px; text-align:end; font-weight:800; color:#0f172a; flex-shrink:0;">
+                                ${item.count} <span style="font-weight:600; color:#64748b; font-size:0.88em;">(${fmtCompact(item.value)})</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                const netOp = Number(pnl.net_operating_income || 0);
+                mgrBody.innerHTML = `
+                    <div class="exec-geo-grid-3">
+                        <!-- Card A: Inventory Geometry -->
+                        <div class="exec-geo-card">
+                            <div style="font-size:0.8em; font-weight:800; color:#1e40af; text-transform:uppercase;">
+                                🏗️ ${isAr ? 'هيكلة المخزون والأصول العقارية' : 'Inventory & Asset Portfolio Geometry'}
+                            </div>
+                            <div class="geo-donut-row">
+                                ${invDonut}
+                                <div style="flex:1; min-width:0; font-size:0.78em; display:flex; flex-direction:column; gap:4px;">
+                                    <div><span style="color:#10b981;">●</span> <strong>${isAr ? 'متاحة:' : 'Available:'}</strong> ${inv.available_units || 0} (${inv.available_pct || 0}%)</div>
+                                    <div><span style="color:#3b82f6;">●</span> <strong>${isAr ? 'مؤجرة:' : 'Rented:'}</strong> ${inv.rented_units || 0} (${inv.rented_pct || 0}%)</div>
+                                    <div><span style="color:#6366f1;">●</span> <strong>${isAr ? 'مباعة:' : 'Sold:'}</strong> ${inv.sold_units || 0} (${inv.sold_pct || 0}%)</div>
+                                    <div><span style="color:#f59e0b;">●</span> <strong>${isAr ? 'محجوزة:' : 'Reserved:'}</strong> ${inv.reserved_units || 0} (${inv.reserved_pct || 0}%)</div>
+                                </div>
+                            </div>
+                            <div class="geo-mini-tiles">
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'المشاريع والمباني المسجلة' : 'Projects & Buildings'}</div>
+                                    <div class="gmt-val">${inv.total_projects || 0} ${isAr ? 'مشروع' : 'Proj'} &bull; ${inv.total_buildings || 0} ${isAr ? 'مبنى' : 'Bldg'}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'محفظة المتاح (بيع / إيجار)' : 'Available Sale / Rent Pool'}</div>
+                                    <div class="gmt-val" style="font-size:0.86em;">${fmtCompact(inv.available_sales_portfolio_val)} / ${fmtCompact(inv.available_rent_portfolio_val)}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card B: Consolidated Agency Operating P&L -->
+                        <div class="exec-geo-card">
+                            <div style="font-size:0.8em; font-weight:800; color:#047857; text-transform:uppercase;">
+                                🏦 ${isAr ? 'قائمة الدخل التشغيلي والضرائب للمنشأة' : 'Agency Operating P&L & Statutory Taxes'}
+                            </div>
+                            <div style="background:${netOp >= 0 ? '#ecfdf5' : '#fff1f2'}; border:1px solid ${netOp >= 0 ? '#86efac' : '#fecdd3'}; border-radius:10px; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                <div>
+                                    <div style="font-size:0.74em; font-weight:700; color:${netOp >= 0 ? '#065f46' : '#9f1239'};">${isAr ? 'صافي الربح التشغيلي للمنشأة' : 'Net Agency Operating Income'}</div>
+                                    <div style="font-size:1.3em; font-weight:900; color:${netOp >= 0 ? '#047857' : '#be123c'};">${netOp >= 0 ? '+' : ''}${fmtCompact(netOp)}</div>
+                                </div>
+                                <span class="badge" style="background:#ffffff; color:#047857; border:1px solid #86efac; font-weight:800;">
+                                    ${isAr ? 'هامش' : 'Margin'} ${pnl.operating_margin_pct || 0}%
+                                </span>
+                            </div>
+                            <div class="geo-mini-tiles">
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'حجم العقود (بيع + إيجار)' : 'Closed Sales + Rentals'}</div>
+                                    <div class="gmt-val">${fmtCompact(pnl.total_closed_volume)} <span style="font-size:0.74em; color:#64748b;">(${(pnl.sales_contracts_count || 0) + (pnl.rental_contracts_count || 0)})</span></div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'إجمالي إيراد المنشأة المحقق' : 'Gross Agency Revenue'}</div>
+                                    <div class="gmt-val" style="color:#059669;">${fmtCompact(pnl.gross_agency_revenue)}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'عمولات الوسطاء + التسويق' : 'Commissions + Ad Costs'}</div>
+                                    <div class="gmt-val" style="color:#be123c;">${fmtCompact(pnl.total_direct_costs)}</div>
+                                </div>
+                                <div class="geo-mini-tile">
+                                    <div class="gmt-lbl">${isAr ? 'ضريبة VAT 15% / التصرفات 5%' : 'VAT 15% / RETT 5%'}</div>
+                                    <div class="gmt-val" style="font-size:0.84em; color:#b45309;">${fmtCompact(pnl.vat_output_15_total)} / ${fmtCompact(pnl.rett_5_monitored_total)}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card C: Pipeline Geometry & Operational Governance -->
+                        <div class="exec-geo-card">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                <div style="font-size:0.8em; font-weight:800; color:#4338ca; text-transform:uppercase;">
+                                    ⚖️ ${isAr ? 'توزيع مراحل الفرص وحوكمة المهام' : 'Pipeline Geometry & SLA Governance'}
+                                </div>
+                                <span class="badge" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">
+                                    ${gov.active_branches || 0} ${isAr ? 'فروع' : 'Branches'} &bull; ${gov.active_staff || 0} ${isAr ? 'موظف' : 'Staff'}
+                                </span>
+                            </div>
+                            <div style="display:flex; flex-direction:column; gap:6px;">
+                                ${stageBarsHtml}
+                            </div>
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 12px;">
+                                <div style="display:flex; align-items:center; gap:10px;">
+                                    ${slaDonut}
+                                    <div style="font-size:0.78em; color:#334155;">
+                                        <div><strong>${gov.completed_tasks || 0}</strong> ${isAr ? 'مهمة منجزة من' : 'completed of'} ${gov.total_tasks || 0}</div>
+                                        <div style="color:#d97706; font-weight:700;">⏳ ${gov.pending_tasks || 0} ${isAr ? 'جارية' : 'pending'} &bull; <span style="color:#dc2626;">⚠️ ${gov.overdue_tasks || 0} ${isAr ? 'متأخرة' : 'overdue'}</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
             }
         }
 
@@ -4709,33 +5730,35 @@
                     const stColor = inv.status === 'PAID' ? '#166534' : (inv.status === 'PENDING' ? '#854d0e' : '#991b1b');
                     const stBg = inv.status === 'PAID' ? '#dcfce7' : (inv.status === 'PENDING' ? '#fef9c3' : '#fee2e2');
                     const invSafe = JSON.stringify(inv).replace(/"/g, '&quot;');
+                    const vatVal = inv.vat_amount !== undefined ? inv.vat_amount : (inv.tax_amount || 0);
+                    const payerDisplay = inv.payer_name || inv.payer_customer_id || (inv.payer_type === 'CUSTOMER' ? (isAr ? 'العميل' : 'Customer') : (isAr ? 'المالك / المورد' : 'Owner / Vendor'));
                     return `
                         <tr style="border-bottom: 1px solid #f1f5f9; transition: background 0.2s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='white'">
-                            <td style="padding: 10px 12px; font-weight: 700; color: #0f172a;">
-                                <div style="display: flex; align-items: center; gap: 6px;">
+                            <td style="padding: 9px 8px; font-weight: 700; color: #0f172a;">
+                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                                     <span>${inv.invoice_number || inv.invoice_id}</span>
                                     <button class="btn btn-sm btn-ref-edit" onclick="openEditReferenceModal('invoice', '${inv.invoice_id}', '${inv.invoice_number || ''}', '${inv.payment_reference || ''}', '${(inv.notes || '').replace(/'/g, "\\'")}', '${inv.payment_method || ''}')" title="تعديل الرقم المرجعي">✏️</button>
                                 </div>
-                                <small style="color: #64748b; font-size: 0.78em;">${inv.invoice_type || 'INVOICE'}</small>
+                                <small style="color: #64748b; font-size: 0.78em;">${inv.invoice_type || 'INVOICE'}${inv.unit_number ? ` &bull; #${inv.unit_number}` : ''}</small>
                             </td>
-                            <td style="padding: 10px 12px; color: #334155;">
-                                <div><strong>${inv.payer_type === 'CUSTOMER' ? (isAr ? 'العميل' : 'Customer') : (isAr ? 'المالك' : 'Owner')}</strong></div>
-                                <small style="color: #64748b;">${inv.payer_customer_id || ''}</small>
+                            <td style="padding: 9px 8px; color: #334155;">
+                                <div><strong>${payerDisplay}</strong></div>
+                                <small style="color: #64748b;">${inv.contract_number || inv.payer_type || ''}</small>
                             </td>
-                            <td style="padding: 10px 12px; font-weight: 600; color: #1e293b;">
+                            <td style="padding: 9px 8px; font-weight: 600; color: #1e293b;">
                                 ${(inv.subtotal || 0).toLocaleString()} SAR
                             </td>
-                            <td style="padding: 10px 12px; color: #b45309; font-weight: 600;">
-                                ${(inv.tax_amount || 0).toLocaleString()} SAR
+                            <td style="padding: 9px 8px; color: #b45309; font-weight: 600;">
+                                ${Number(vatVal || 0).toLocaleString()} SAR
                             </td>
-                            <td style="padding: 10px 12px; font-weight: 800; color: #047857;">
+                            <td style="padding: 9px 8px; font-weight: 800; color: #047857;">
                                 ${(inv.total_amount || 0).toLocaleString()} SAR
                             </td>
-                            <td style="padding: 10px 12px;">
+                            <td style="padding: 9px 8px;">
                                 <span class="badge" style="background: ${stBg}; color: ${stColor}; font-weight: 700; padding: 3px 8px; border-radius: 4px; font-size: 0.82em;">${inv.status}</span>
                             </td>
-                            <td style="padding: 10px 12px; text-align: end;">
-                                <div style="display: inline-flex; gap: 6px;">
+                            <td style="padding: 9px 8px; text-align: end;">
+                                <div style="display: inline-flex; gap: 6px; flex-wrap: wrap;">
                                     <button class="btn btn-sm" onclick='syncFinanceItem(${invSafe}, "INVOICE")' style="padding: 4px 8px; font-size: 0.8em; background: #f0fdf4; border: 1px solid #86efac; color: #166534; border-radius: 4px; cursor: pointer;" title="مزامنة المفكرة والطلب">
                                         🎯 ${isAr ? 'مزامنة' : 'Sync'}
                                     </button>
@@ -4749,16 +5772,16 @@
                 }).join('');
 
                 tableHtml = `
-                    <table class="table-custom" style="width: 100%; border-collapse: collapse; font-size: 0.88em;">
+                    <table class="dash-table" style="width: 100%; border-collapse: collapse; font-size: 0.86em;">
                         <thead>
                             <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0; color: #475569; text-align: start;">
-                                <th style="padding: 10px 12px;">${isAr ? 'رقم الفاتورة' : 'Invoice #'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'الطرف الدافع' : 'Payer'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'المبلغ الأساسي' : 'Subtotal'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'الضريبة 15%' : 'VAT 15%'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'الإجمالي' : 'Total'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'الحالة' : 'Status'}</th>
-                                <th style="padding: 10px 12px; text-align: end;">${isAr ? 'الإجراءات' : 'Actions'}</th>
+                                <th>${isAr ? 'رقم الفاتورة' : 'Invoice #'}</th>
+                                <th>${isAr ? 'الطرف الدافع' : 'Payer'}</th>
+                                <th>${isAr ? 'المبلغ الأساسي' : 'Subtotal'}</th>
+                                <th>${isAr ? 'الضريبة 15%' : 'VAT 15%'}</th>
+                                <th>${isAr ? 'الإجمالي' : 'Total'}</th>
+                                <th>${isAr ? 'الحالة' : 'Status'}</th>
+                                <th style="text-align: end;">${isAr ? 'الإجراءات' : 'Actions'}</th>
                             </tr>
                         </thead>
                         <tbody>${rows || `<tr><td colspan="7" style="text-align: center; padding: 24px; color: #64748b;">${isAr ? 'لا توجد فواتير مطابقة' : 'No invoices found'}</td></tr>`}</tbody>
@@ -4769,32 +5792,36 @@
                     const stColor = comm.status === 'PAID' ? '#166534' : (comm.status === 'APPROVED' ? '#0369a1' : '#854d0e');
                     const stBg = comm.status === 'PAID' ? '#dcfce7' : (comm.status === 'APPROVED' ? '#e0f2fe' : '#fef9c3');
                     const commSafe = JSON.stringify(comm).replace(/"/g, '&quot;');
+                    const brokerName = comm.user_name || comm.agent_name || comm.user_id || 'Broker';
+                    const dealVal = comm.gross_deal_value !== undefined ? comm.gross_deal_value : (comm.deal_value || 0);
+                    const orgFee = comm.gross_brokerage_amount !== undefined ? comm.gross_brokerage_amount : (comm.total_fee || 0);
+                    const netComm = comm.amount !== undefined ? comm.amount : (comm.commission_amount || 0);
                     return `
                         <tr style="border-bottom: 1px solid #f1f5f9; transition: background 0.2s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='white'">
-                            <td style="padding: 10px 12px; font-weight: 700; color: #0f172a;">
-                                <div style="display: flex; align-items: center; gap: 6px;">
+                            <td style="padding: 9px 8px; font-weight: 700; color: #0f172a;">
+                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                                     <span>${comm.commission_number || comm.commission_id}</span>
                                     <button class="btn btn-sm btn-ref-edit" onclick="openEditReferenceModal('commission', '${comm.commission_id}', '${comm.commission_id}', '', '${(comm.calculation_notes || '').replace(/'/g, "\\'")}')" title="تعديل الملاحظات والمرجع">✏️</button>
                                 </div>
-                                <small style="color: #64748b; font-size: 0.78em;">${comm.contract_id || ''}</small>
+                                <small style="color: #64748b; font-size: 0.78em;">${comm.contract_number || comm.contract_id || ''}</small>
                             </td>
-                            <td style="padding: 10px 12px; color: #1e293b; font-weight: 600;">
-                                ${comm.agent_name || comm.agent_user_id || 'Broker'}
+                            <td style="padding: 9px 8px; color: #1e293b; font-weight: 600;">
+                                ${brokerName}
                             </td>
-                            <td style="padding: 10px 12px; color: #475569;">
-                                ${(comm.deal_value || 0).toLocaleString()} SAR
+                            <td style="padding: 9px 8px; color: #475569;">
+                                ${Number(dealVal || 0).toLocaleString()} SAR
                             </td>
-                            <td style="padding: 10px 12px; font-weight: 600; color: #0284c7;">
-                                ${(comm.total_fee || 0).toLocaleString()} SAR
+                            <td style="padding: 9px 8px; font-weight: 600; color: #0284c7;">
+                                ${Number(orgFee || 0).toLocaleString()} SAR
                             </td>
-                            <td style="padding: 10px 12px; font-weight: 800; color: #059669;">
-                                ${(comm.commission_amount || 0).toLocaleString()} SAR (${comm.split_percentage || 0}%)
+                            <td style="padding: 9px 8px; font-weight: 800; color: #059669;">
+                                ${Number(netComm || 0).toLocaleString()} SAR
                             </td>
-                            <td style="padding: 10px 12px;">
+                            <td style="padding: 9px 8px;">
                                 <span class="badge" style="background: ${stBg}; color: ${stColor}; font-weight: 700; padding: 3px 8px; border-radius: 4px; font-size: 0.82em;">${comm.status}</span>
                             </td>
-                            <td style="padding: 10px 12px; text-align: end;">
-                                <div style="display: inline-flex; gap: 6px;">
+                            <td style="padding: 9px 8px; text-align: end;">
+                                <div style="display: inline-flex; gap: 6px; flex-wrap: wrap;">
                                     <button class="btn btn-sm" onclick='syncFinanceItem(${commSafe}, "COMMISSION")' style="padding: 4px 8px; font-size: 0.8em; background: #f0fdf4; border: 1px solid #86efac; color: #166534; border-radius: 4px; cursor: pointer;" title="مزامنة المفكرة والطلب">
                                         🎯 ${isAr ? 'مزامنة' : 'Sync'}
                                     </button>
@@ -4808,16 +5835,16 @@
                 }).join('');
 
                 tableHtml = `
-                    <table class="table-custom" style="width: 100%; border-collapse: collapse; font-size: 0.88em;">
+                    <table class="dash-table" style="width: 100%; border-collapse: collapse; font-size: 0.86em;">
                         <thead>
                             <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0; color: #475569; text-align: start;">
-                                <th style="padding: 10px 12px;">${isAr ? 'رقم العمولة' : 'Commission #'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'الوسيط المستحق' : 'Broker'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'قيمة الصفقة' : 'Deal Value'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'سعي المنظمة' : 'Org Fee'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'صافي عمولة الوسيط' : 'Broker Net'}</th>
-                                <th style="padding: 10px 12px;">${isAr ? 'الحالة' : 'Status'}</th>
-                                <th style="padding: 10px 12px; text-align: end;">${isAr ? 'الإجراءات' : 'Actions'}</th>
+                                <th>${isAr ? 'رقم العمولة' : 'Commission #'}</th>
+                                <th>${isAr ? 'الوسيط المستحق' : 'Broker'}</th>
+                                <th>${isAr ? 'قيمة الصفقة' : 'Deal Value'}</th>
+                                <th>${isAr ? 'سعي المنظمة' : 'Org Fee'}</th>
+                                <th>${isAr ? 'صافي عمولة الوسيط' : 'Broker Net'}</th>
+                                <th>${isAr ? 'الحالة' : 'Status'}</th>
+                                <th style="text-align: end;">${isAr ? 'الإجراءات' : 'Actions'}</th>
                             </tr>
                         </thead>
                         <tbody>${rows || `<tr><td colspan="7" style="text-align: center; padding: 24px; color: #64748b;">${isAr ? 'لا توجد عمولات مطابقة' : 'No commissions found'}</td></tr>`}</tbody>
@@ -5445,6 +6472,12 @@
             const counterEl = document.getElementById('drill-counter-badge');
             const backActionsEl = document.getElementById('drill-quick-back-actions');
             if (!container || !dashboardState.cachedData) return;
+            if (dashboardState.viewMode === 'FINANCE' || !dashboardState.cachedData.drilldown) {
+                if (dashboardState.financeCachedData && dashboardState.financeCachedData.ledgers) {
+                    renderFinanceLedgers(dashboardState.financeCachedData.ledgers);
+                }
+                return;
+            }
 
             const isAr = currentLang === 'ar';
             const drill = dashboardState.cachedData.drilldown;
@@ -5560,15 +6593,15 @@
                     <table class="dash-table">
                         <thead>
                             <tr>
-                                <th style="width: 110px; min-width: 110px; text-align: center;">${isAr ? 'رمز الفرع' : 'Code'}</th>
-                                <th style="min-width: 160px;">${isAr ? 'اسم الفرع' : 'Branch Name'}</th>
-                                <th style="width: 85px; min-width: 85px; text-align: center;">${isAr ? 'الوسطاء' : 'Agents'}</th>
-                                <th style="width: 85px; min-width: 85px; text-align: center;">${isAr ? 'الطلبات' : 'Leads'}</th>
-                                <th style="width: 85px; min-width: 85px; text-align: center;">${isAr ? 'الفرص' : 'Open Opps'}</th>
-                                <th style="width: 95px; min-width: 95px; text-align: center;">${isAr ? 'المعاينات' : 'Viewings'}</th>
-                                <th style="width: 95px; min-width: 95px; text-align: center;">${isAr ? 'العقود' : 'Contracts'}</th>
-                                <th style="width: 140px; min-width: 140px; text-align: right; white-space: nowrap;">${isAr ? 'قيمة المبيعات' : 'Sales Value'}</th>
-                                <th style="width: 130px; min-width: 130px; text-align: center;">${isAr ? 'التفاصيل' : 'Drilldown'}</th>
+                                <th style="text-align: center;">${isAr ? 'رمز الفرع' : 'Code'}</th>
+                                <th>${isAr ? 'اسم الفرع' : 'Branch Name'}</th>
+                                <th style="text-align: center;">${isAr ? 'الوسطاء' : 'Agents'}</th>
+                                <th style="text-align: center;">${isAr ? 'الطلبات' : 'Leads'}</th>
+                                <th style="text-align: center;">${isAr ? 'الفرص النشطة' : 'Open Opps'}</th>
+                                <th style="text-align: center;">${isAr ? 'المعاينات' : 'Viewings'}</th>
+                                <th style="text-align: center;">${isAr ? 'العقود (بيع وإيجار)' : 'Contracts'}</th>
+                                <th style="text-align: right;">${isAr ? 'إجمالي قيمة العقود' : 'Closed Volume'}</th>
+                                <th style="text-align: center;">${isAr ? 'التفاصيل' : 'Drilldown'}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -5581,7 +6614,7 @@
                                     <td style="text-align: center;">${b.open_opps}</td>
                                     <td style="text-align: center;"><span class="badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;">${b.viewings_count || 0}</span></td>
                                     <td style="text-align: center;"><span class="badge" style="background:#dcfce7; color:#15803d; border:1px solid #bbf7d0;">${b.contracts_count}</span></td>
-                                    <td style="text-align: right; white-space: nowrap;"><strong style="color:#047857;">${Number(b.sales_value).toLocaleString()} SAR</strong></td>
+                                    <td style="text-align: right;"><strong style="color:#047857;">${Number(b.sales_value).toLocaleString()} SAR</strong></td>
                                     <td style="text-align: center;">
                                         <button class="btn-drill" onclick="drillToBranch('${b.branch_id}', '${b.name.replace(/'/g, "\\'")}', '${b.branch_code}')">
                                             ${isAr ? 'استعراض الوسطاء ❯' : 'View Agents ❯'}
@@ -5607,14 +6640,14 @@
                     <table class="dash-table">
                         <thead>
                             <tr>
-                                <th style="min-width: 170px;">${isAr ? 'الموظف / الوسيط' : 'Agent / Staff'}</th>
-                                <th style="width: 140px; min-width: 130px;">${isAr ? 'الفرع' : 'Branch'}</th>
-                                <th style="width: 85px; min-width: 85px; text-align: center;">${isAr ? 'الطلبات' : 'Leads'}</th>
-                                <th style="width: 100px; min-width: 95px; text-align: center;">${isAr ? 'الفرص البيعية' : 'Open Opps'}</th>
-                                <th style="width: 95px; min-width: 95px; text-align: center;">${isAr ? 'المعاينات' : 'Viewings'}</th>
-                                <th style="width: 105px; min-width: 100px; text-align: center;">${isAr ? 'العقود المبرمة' : 'Contracts'}</th>
-                                <th style="width: 140px; min-width: 140px; text-align: right; white-space: nowrap;">${isAr ? 'قيمة المبيعات' : 'Sales Value'}</th>
-                                <th style="width: 130px; min-width: 130px; text-align: center;">${isAr ? 'استعراض الصفقات' : 'Action'}</th>
+                                <th>${isAr ? 'الموظف / الوسيط' : 'Agent / Staff'}</th>
+                                <th>${isAr ? 'الفرع' : 'Branch'}</th>
+                                <th style="text-align: center;">${isAr ? 'الطلبات' : 'Leads'}</th>
+                                <th style="text-align: center;">${isAr ? 'الفرص النشطة' : 'Open Opps'}</th>
+                                <th style="text-align: center;">${isAr ? 'المعاينات' : 'Viewings'}</th>
+                                <th style="text-align: center;">${isAr ? 'العقود المبرمة' : 'Contracts'}</th>
+                                <th style="text-align: right;">${isAr ? 'إجمالي قيمة العقود' : 'Closed Volume'}</th>
+                                <th style="text-align: center;">${isAr ? 'استعراض الصفقات' : 'Action'}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -5631,7 +6664,7 @@
                                     <td style="text-align: center;">${a.open_opps}</td>
                                     <td style="text-align: center;">${a.viewings_count}</td>
                                     <td style="text-align: center;"><span class="badge" style="background:#dcfce7; color:#15803d; border:1px solid #bbf7d0;">${a.contracts_count}</span></td>
-                                    <td style="text-align: right; white-space: nowrap;"><strong style="color:#047857;">${Number(a.sales_value).toLocaleString()} SAR</strong></td>
+                                    <td style="text-align: right;"><strong style="color:#047857;">${Number(a.sales_value).toLocaleString()} SAR</strong></td>
                                     <td style="text-align: center;">
                                         <button class="btn-drill" onclick="drillToAgent('${a.user_id}', '${a.full_name.replace(/'/g, "\\'")}')">
                                             ${isAr ? 'استعراض الفرص ❯' : 'View Deals ❯'}
@@ -5692,16 +6725,15 @@
                     <table class="dash-table">
                         <thead>
                             <tr>
-                                <th style="width: 105px; min-width: 105px; text-align: center;">${isAr ? 'النوع' : 'Type'}</th>
-                                <th style="width: 120px; min-width: 120px; text-align: center;">${isAr ? 'رقم الطلب' : 'Lead ID'}</th>
-                                <th style="width: 155px; min-width: 155px; text-align: center;">${isAr ? 'رقم الفرصة' : 'Opportunity ID'}</th>
-                                <th style="min-width: 140px;">${isAr ? 'العميل' : 'Customer'}</th>
-                                <th style="width: 75px; min-width: 75px; text-align: center;">${isAr ? 'الغرض' : 'Inquiry'}</th>
-                                <th style="width: 140px; min-width: 135px; text-align: center;">${isAr ? 'المرحلة / الحالة' : 'Stage / Status'}</th>
-                                <th style="width: 125px; min-width: 120px; text-align: right; white-space: nowrap;">${isAr ? 'الميزانية / القيمة' : 'Budget / Value'}</th>
-                                <th style="min-width: 140px;">${isAr ? 'العقار / الوحدة' : 'Property / Unit'}</th>
-                                <th style="width: 120px; min-width: 110px;">${isAr ? 'المسؤول' : 'Agent'}</th>
-                                <th style="width: 205px; min-width: 205px; text-align: center;">${isAr ? 'إجراءات ومسار الطلب' : 'Action & History'}</th>
+                                <th style="text-align: center;">${isAr ? 'النوع' : 'Type'}</th>
+                                <th style="text-align: center;">${isAr ? 'الطلب / الفرصة' : 'Lead / Opp ID'}</th>
+                                <th>${isAr ? 'العميل' : 'Customer'}</th>
+                                <th style="text-align: center;">${isAr ? 'الغرض' : 'Inquiry'}</th>
+                                <th style="text-align: center;">${isAr ? 'المرحلة / الحالة' : 'Stage'}</th>
+                                <th style="text-align: right;">${isAr ? 'إجمالي قيمة العقد / الصفقة' : 'Contract / Deal Value'}</th>
+                                <th>${isAr ? 'العقار / الوحدات المشمولة' : 'Property / Included Units'}</th>
+                                <th>${isAr ? 'المسؤول' : 'Agent'}</th>
+                                <th style="text-align: center;">${isAr ? 'إجراءات ومسار 360°' : 'Actions'}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -5722,7 +6754,10 @@
 
                                 const safeLeadId = op.lead_id || '';
                                 const safeOppId = op.opportunity_id || '';
-                                const stageText = isAr ? (STAGE_LABELS_AR[op.stage] || op.stage) : op.stage;
+                                let stageText = isAr ? (STAGE_LABELS_AR[op.stage] || op.stage) : op.stage;
+                                if ((op.stage === 'WON' || op.stage === 'CLOSED_WON') && op.inquiry_type === 'RENT') {
+                                    stageText = isAr ? 'تم التأجير بنجاح' : 'Leased (Won)';
+                                }
                                 const inq = op.inquiry_type ? (INQUIRY_MAP[op.inquiry_type] || { ar: op.inquiry_type, en: op.inquiry_type, bg: '#f1f5f9', color: '#475569' }) : null;
                                 const safeCust = encodeURIComponent(op.customer_name || '');
                                 const formattedVal = Number(op.expected_value || 0).toLocaleString() + ' SAR';
@@ -5731,44 +6766,58 @@
                                     (safeLeadId && dashboardState.selectedDeal.leadId === safeLeadId) ||
                                     (safeOppId && dashboardState.selectedDeal.oppId === safeOppId)
                                 );
+                                const unitsCnt = Number(op.units_count || 1);
+                                const multiUnitBadge = unitsCnt > 1
+                                    ? `<span class="badge" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; margin-inline-end:4px;">🏢 ${unitsCnt} ${isAr ? 'وحدات بعقد واحد' : 'Units'}</span>`
+                                    : '';
+                                const contractRefBadge = op.contract_number
+                                    ? `<div style="margin-top:3px;"><span class="badge" style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; font-family:monospace;">📄 ${op.contract_number}</span></div>`
+                                    : '';
 
                                 return `
                                     <tr class="workspace-deal-row ${isSelected ? 'selected-deal-row' : ''}" onclick="onWorkspaceDealClick('${safeLeadId}', '${safeOppId}', this, '${safeCust}', '${safeVal}')" title="${isAr ? 'اضغط لتحديد الصفقة وتصفية المفكرات وتاريخ المسار 360°' : 'Click to select deal and filter agendas & 360° journey'}">
                                         <td style="text-align: center;">
                                             ${isLead 
-                                                ? `<span class="badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;">🎯 ${isAr ? 'طلب عقاري' : 'Lead'}</span>`
-                                                : `<span class="badge" style="background:#fef3c7; color:#b45309; border:1px solid #fde68a;">💼 ${isAr ? 'فرصة بيعية' : 'Opportunity'}</span>`
+                                                ? `<span class="badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;">🎯 ${isAr ? 'طلب' : 'Lead'}</span>`
+                                                : `<span class="badge" style="background:#fef3c7; color:#b45309; border:1px solid #fde68a;">💼 ${isAr ? 'صفقة' : 'Deal'}</span>`
                                             }
                                         </td>
                                         <td style="text-align: center;">
-                                            ${op.lead_id ? `<span class="lead-interactive-badge" onclick="event.stopPropagation(); selectLeadFromAgenda('${op.lead_id}')" title="${isAr ? 'عرض مسار الطلب' : 'View lead'}">👤 ${op.lead_id}</span>` : '<span style="color:var(--text-muted);">--</span>'}
-                                        </td>
-                                        <td style="text-align: center;">
-                                            ${op.opportunity_id ? `<span class="id-badge">${op.opportunity_id}</span>` : `<span style="color:var(--text-muted); font-size:0.75em; font-style:italic;">${isAr ? 'قيد التأهيل' : 'Qualification'}</span>`}
+                                            <div style="display:flex; flex-direction:column; align-items:center; gap:3px;">
+                                                ${op.lead_id ? `<span class="lead-interactive-badge" onclick="event.stopPropagation(); selectLeadFromAgenda('${op.lead_id}')" title="${isAr ? 'عرض مسار الطلب' : 'View lead'}">👤 ${op.lead_id}</span>` : ''}
+                                                ${op.opportunity_id ? `<span class="id-badge">${op.opportunity_id}</span>` : `<span style="color:var(--text-muted); font-size:0.74em; font-style:italic;">${isAr ? 'قيد التأهيل' : 'Qualification'}</span>`}
+                                            </div>
                                         </td>
                                         <td>
                                             <strong>${op.customer_name || 'Customer'}</strong>
-                                            ${op.customer_mobile ? `<div style="font-size:0.75em; color:var(--text-muted);">${op.customer_mobile}</div>` : ''}
+                                            ${op.customer_mobile ? `<div style="font-size:0.75em; color:var(--text-muted); direction:ltr;">${op.customer_mobile}</div>` : ''}
                                         </td>
                                         <td style="text-align: center;">
                                             ${inq ? `<span class="badge" style="background:${inq.bg}; color:${inq.color}; border:1px solid ${inq.color}30;">${isAr ? inq.ar : inq.en}</span>` : '<span style="color:var(--text-muted);">--</span>'}
                                         </td>
-                                        <td style="text-align: center;"><span class="badge" style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeColor}35;">${stageText}</span></td>
-                                        <td style="text-align: right; white-space: nowrap;"><strong>${Number(op.expected_value).toLocaleString()} SAR</strong></td>
+                                        <td style="text-align: center;">
+                                            <span class="badge" style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeColor}35;">${stageText}</span>
+                                            ${contractRefBadge}
+                                        </td>
+                                        <td style="text-align: right;">
+                                            <strong style="color:#0f172a; font-size:0.95em;">${Number(op.expected_value).toLocaleString()} SAR</strong>
+                                            ${unitsCnt > 1 ? `<div style="font-size:0.72em; color:#047857; font-weight:700;">${isAr ? `إجمالي العقد (${unitsCnt} وحدات)` : `Total (${unitsCnt} units)`}</div>` : ''}
+                                        </td>
                                         <td>
                                             ${op.unit_number 
-                                                ? `<div><strong>Unit ${op.unit_number}</strong> <span style="font-size:0.75em; color:var(--text-muted);">(${op.building_name || op.project_name || 'Asset'})</span></div>` 
+                                                ? `<div>${multiUnitBadge}<strong>${unitsCnt > 1 ? '' : 'Unit '}${op.unit_number}</strong> <span style="font-size:0.75em; color:var(--text-muted);">(${op.building_name || op.project_name || 'Asset'})</span></div>
+                                                   ${op.unit_breakdown_summary ? `<div style="font-size:0.72em; color:#64748b; margin-top:2px;">${op.unit_breakdown_summary} SAR</div>` : ''}` 
                                                 : (op.project_name ? `<span>${op.project_name}</span>` : `<span style="color:var(--text-muted); font-size:0.8em;">${isAr ? 'غير محدد بعد' : 'Unassigned'}</span>`)}
                                         </td>
                                         <td>${op.agent_name || '--'}</td>
                                         <td style="text-align: center;">
-                                            <div style="display:flex; gap:5px; align-items:center; justify-content:center;" onclick="event.stopPropagation();">
+                                            <div style="display:flex; gap:4px; align-items:center; justify-content:center; flex-wrap:wrap;" onclick="event.stopPropagation();">
                                                 <button type="button" class="btn-drill primary-drill" onclick="onWorkspaceDealClick('${safeLeadId}', '${safeOppId}', this.closest('tr'), '${safeCust}', '${safeVal}')" title="${isAr ? 'تحديد ومسار 360°' : 'Select & 360°'}">
-                                                    🎯 ${isAr ? 'تحديد ومسار 360°' : 'Select & 360°'}
+                                                    🎯 ${isAr ? 'مسار 360°' : '360°'}
                                                 </button>
                                                 ${isLead 
                                                     ? `<a href="leads.html" class="btn-drill" title="${isAr ? 'الانتقال لصفحة الطلبات' : 'Go to Leads'}">${isAr ? 'الطلبات ➔' : 'Leads ➔'}</a>`
-                                                    : `<a href="sales.html" class="btn-drill" title="${isAr ? 'الانتقال لمسار البيع' : 'Go to Pipeline'}">${isAr ? 'مسار البيع ➔' : 'Pipeline ➔'}</a>`
+                                                    : `<a href="sales.html" class="btn-drill" title="${isAr ? 'الانتقال لمسار البيع' : 'Go to Pipeline'}">${isAr ? 'المسار ➔' : 'Pipeline ➔'}</a>`
                                                 }
                                             </div>
                                         </td>

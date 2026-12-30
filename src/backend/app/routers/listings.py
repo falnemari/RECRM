@@ -460,28 +460,40 @@ async def _hydrate_listings(conn: asyncpg.Connection, rows: List[asyncpg.Record]
         b_ask = d.pop("_b_asking_price", None)
         b_rent = d.pop("_b_expected_rent", None)
 
-        price_override = float(d["price_override"]) if d.get("price_override") is not None else None
+        raw_po = float(d["price_override"]) if d.get("price_override") is not None else None
+        price_override = raw_po if (raw_po is not None and raw_po > 0) else None
         d["price_override"] = price_override
 
         u_recs = target_unit_records.get(lid, [])
         brief_units = [_to_brief(ur) for ur in u_recs]
         d["units"] = brief_units
         d["units_count"] = len(brief_units)
-        d["available_units_count"] = sum(1 for u in brief_units if u.status == "AVAILABLE")
+        avail_units = [u for u in brief_units if u.status == "AVAILABLE"]
+        d["available_units_count"] = len(avail_units)
 
         areas = [u.area_sqm for u in brief_units if u.area_sqm is not None]
         asks = [u.asking_price for u in brief_units if u.asking_price is not None and u.asking_price > 0]
         rents = [u.rent_price for u in brief_units if u.rent_price is not None and u.rent_price > 0]
 
+        avail_areas = [u.area_sqm for u in avail_units if u.area_sqm is not None]
+        avail_asks = [u.asking_price for u in avail_units if u.asking_price is not None and u.asking_price > 0]
+        avail_rents = [u.rent_price for u in avail_units if u.rent_price is not None and u.rent_price > 0]
+
         total_area = round(sum(areas), 2) if areas else None
         total_ask = round(sum(asks), 2) if asks else None
         total_rent = round(sum(rents), 2) if rents else None
-        min_ask = min(asks) if asks else None
-        min_rent = min(rents) if rents else None
+        avail_area_sum = round(sum(avail_areas), 2) if avail_areas else (0.0 if brief_units else None)
+        avail_ask_sum = round(sum(avail_asks), 2) if avail_asks else None
+        avail_rent_sum = round(sum(avail_rents), 2) if avail_rents else None
+        min_ask = min(avail_asks or asks) if (avail_asks or asks) else None
+        min_rent = min(avail_rents or rents) if (avail_rents or rents) else None
 
         d["total_area_sqm"] = total_area
         d["total_asking_price"] = total_ask
         d["total_rent_price"] = total_rent
+        d["available_area_sqm"] = avail_area_sum
+        d["available_asking_price"] = avail_ask_sum
+        d["available_rent_price"] = avail_rent_sum
         d["min_asking_price"] = min_ask
         d["min_rent_price"] = min_rent
 
@@ -495,8 +507,10 @@ async def _hydrate_listings(conn: asyncpg.Connection, rows: List[asyncpg.Record]
             nums = [u.unit_number for u in brief_units]
             d["unit_number"] = ", ".join(nums[:3]) + (f" (+{len(nums) - 3})" if len(nums) > 3 else "") if nums else "--"
             d["area_sqm"] = total_area
-            d["asking_price"] = price_override if price_override is not None else total_ask
-            d["rent_price"] = price_override if price_override is not None else total_rent
+            eff_multi_ask = avail_ask_sum if (0 < len(avail_units) < len(brief_units) and avail_ask_sum) else total_ask
+            eff_multi_rent = avail_rent_sum if (0 < len(avail_units) < len(brief_units) and avail_rent_sum) else total_rent
+            d["asking_price"] = price_override if price_override is not None else eff_multi_ask
+            d["rent_price"] = price_override if price_override is not None else eff_multi_rent
             statuses = {u.status for u in brief_units if u.status}
             d["unit_status"] = list(statuses)[0] if len(statuses) == 1 else ("MIXED" if statuses else None)
             pt_ars = {u.property_type_ar for u in brief_units if u.property_type_ar}
@@ -757,6 +771,7 @@ async def create_listing(payload: ListingCreateIn, conn: asyncpg.Connection = De
     title_en = payload.title_en or f"{auto_label} - Listing"
     title_ar = payload.title_ar or f"إعلان {auto_label}"
 
+    clean_create_po = payload.price_override if (payload.price_override is not None and float(payload.price_override) > 0) else None
     async with conn.transaction():
         await conn.execute(
             """
@@ -768,7 +783,7 @@ async def create_listing(payload: ListingCreateIn, conn: asyncpg.Connection = De
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
             """,
             listing_id, scope, primary_unit_id, eff_building_id, eff_project_id, eff_campaign_id,
-            payload.price_override, payload.listing_source.upper(), ext_id,
+            clean_create_po, payload.listing_source.upper(), ext_id,
             title_ar, title_en, payload.description_ar, payload.description_en,
             published_at, payload.expires_at, status_str,
         )
@@ -833,7 +848,8 @@ async def update_listing(
         update_fields.append(f"campaign_id = ${len(params)}")
 
     if "price_override" in fields_set:
-        params.append(payload.price_override)
+        clean_upd_po = payload.price_override if (payload.price_override is not None and float(payload.price_override) > 0) else None
+        params.append(clean_upd_po)
         update_fields.append(f"price_override = ${len(params)}")
 
     if payload.title_ar is not None:

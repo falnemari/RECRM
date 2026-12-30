@@ -66,7 +66,21 @@ async def get_management_summary(conn: asyncpg.Connection = Depends(get_db)):
 
     occupancy_rate = 0.0
     if total_managed_units > 0:
-        occupancy_rate = round(float(active_tenancies) / float(total_managed_units) * 100.0, 1)
+        occupied_managed_units = await conn.fetchval(
+            """
+            SELECT count(DISTINCT mu.unit_id)
+            FROM managed_units mu
+            WHERE EXISTS (
+                SELECT 1 FROM tenancies t
+                WHERE t.status = 'ACTIVE'
+                  AND (
+                      t.unit_id = mu.unit_id
+                      OR EXISTS (SELECT 1 FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id AND tu.unit_id = mu.unit_id)
+                  )
+            )
+            """
+        ) or active_tenancies
+        occupancy_rate = round(min(100.0, float(occupied_managed_units) / float(total_managed_units) * 100.0), 1)
 
     total_yield_distributed = await conn.fetchval(
         "SELECT COALESCE(SUM(net_yield_amount), 0) FROM owner_yield_distributions WHERE status = 'PAID'"
@@ -117,7 +131,9 @@ async def list_tenancies(
         p_idx += 1
 
     if unit_id:
-        conditions.append(f"t.unit_id = ${p_idx}")
+        conditions.append(
+            f"(t.unit_id = ${p_idx} OR EXISTS (SELECT 1 FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id AND tu.unit_id = ${p_idx}))"
+        )
         params.append(unit_id)
         p_idx += 1
 
@@ -128,7 +144,11 @@ async def list_tenancies(
 
     if search:
         s = f"%{search.strip()}%"
-        conditions.append(f"(t.contract_number ILIKE ${p_idx} OR t.ejar_contract_number ILIKE ${p_idx} OR u.unit_number ILIKE ${p_idx} OR c.first_name ILIKE ${p_idx} OR c.last_name ILIKE ${p_idx} OR c.company_name ILIKE ${p_idx})")
+        conditions.append(
+            f"(t.contract_number ILIKE ${p_idx} OR t.ejar_contract_number ILIKE ${p_idx} OR u.unit_number ILIKE ${p_idx} "
+            f"OR EXISTS (SELECT 1 FROM tenancy_units tu JOIN units u2 ON tu.unit_id = u2.unit_id WHERE tu.tenancy_id = t.tenancy_id AND u2.unit_number ILIKE ${p_idx}) "
+            f"OR c.first_name ILIKE ${p_idx} OR c.last_name ILIKE ${p_idx} OR c.company_name ILIKE ${p_idx})"
+        )
         params.append(s)
         p_idx += 1
 
@@ -148,7 +168,21 @@ async def list_tenancies(
         SELECT 
             t.tenancy_id,
             t.unit_id,
-            u.unit_number,
+            COALESCE(
+                (SELECT array_agg(tu.unit_id ORDER BY tu.sort_order) FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id),
+                ARRAY[t.unit_id]
+            ) AS unit_ids,
+            COALESCE(
+                (SELECT count(*)::int FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id),
+                1
+            ) AS units_count,
+            CASE
+                WHEN (SELECT count(*) FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id) > 1 THEN
+                    (SELECT string_agg(u2.unit_number, ' + ' ORDER BY tu.sort_order) || ' (' || count(*) || ' وحدات)'
+                     FROM tenancy_units tu JOIN units u2 ON tu.unit_id = u2.unit_id
+                     WHERE tu.tenancy_id = t.tenancy_id)
+                ELSE u.unit_number
+            END AS unit_number,
             t.tenant_customer_id,
             CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS tenant_name,
             c.mobile AS tenant_mobile,
@@ -190,6 +224,7 @@ async def create_tenancy(
             res = await WorkflowEngine.execute_tenancy_agreement(
                 conn=conn,
                 unit_id=payload.unit_id,
+                unit_ids=payload.unit_ids,
                 tenant_customer_id=payload.tenant_customer_id,
                 start_date=payload.start_date,
                 end_date=payload.end_date,
@@ -233,6 +268,8 @@ async def create_tenancy(
     out = TenancyOut(
         tenancy_id=tenancy["tenancy_id"],
         unit_id=tenancy["unit_id"],
+        unit_ids=res.get("unit_ids"),
+        units_count=res.get("units_count", 1),
         unit_number=res.get("unit_number"),
         tenant_customer_id=tenancy["tenant_customer_id"],
         tenant_name=res.get("tenant_name"),
@@ -258,7 +295,21 @@ async def get_tenancy_detail(tenancy_id: str, conn: asyncpg.Connection = Depends
         SELECT 
             t.tenancy_id,
             t.unit_id,
-            u.unit_number,
+            COALESCE(
+                (SELECT array_agg(tu.unit_id ORDER BY tu.sort_order) FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id),
+                ARRAY[t.unit_id]
+            ) AS unit_ids,
+            COALESCE(
+                (SELECT count(*)::int FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id),
+                1
+            ) AS units_count,
+            CASE
+                WHEN (SELECT count(*) FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id) > 1 THEN
+                    (SELECT string_agg(u2.unit_number, ' + ' ORDER BY tu.sort_order) || ' (' || count(*) || ' وحدات)'
+                     FROM tenancy_units tu JOIN units u2 ON tu.unit_id = u2.unit_id
+                     WHERE tu.tenancy_id = t.tenancy_id)
+                ELSE u.unit_number
+            END AS unit_number,
             t.tenant_customer_id,
             CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS tenant_name,
             c.mobile AS tenant_mobile,
@@ -283,6 +334,28 @@ async def get_tenancy_detail(tenancy_id: str, conn: asyncpg.Connection = Depends
     )
     if not row:
         raise HTTPException(status_code=404, detail="Tenancy not found")
+
+    ten_units_rows = await conn.fetch(
+        """
+        SELECT tu.unit_id, u.unit_number, u.floor_no, u.floor_label,
+               CAST(COALESCE(u.area_sqm, 0) AS FLOAT) AS area_sqm,
+               CAST(COALESCE(tu.unit_rent_amount, u.rent_price, 0) AS FLOAT) AS unit_rent_amount,
+               tu.is_primary, tu.sort_order
+        FROM tenancy_units tu
+        JOIN units u ON tu.unit_id = u.unit_id
+        WHERE tu.tenancy_id = $1
+        ORDER BY tu.sort_order ASC
+        """,
+        tenancy_id
+    )
+    tenancy_dict = dict(row)
+    if ten_units_rows:
+        tenancy_dict["units"] = [dict(r) for r in ten_units_rows]
+        tenancy_dict["unit_ids"] = [r["unit_id"] for r in ten_units_rows]
+        tenancy_dict["units_count"] = len(ten_units_rows)
+        if len(ten_units_rows) > 1:
+            nums = " + ".join(r["unit_number"] for r in ten_units_rows)
+            tenancy_dict["unit_number"] = f"{nums} ({len(ten_units_rows)} وحدات)"
 
     collections = await conn.fetch(
         """
@@ -355,7 +428,7 @@ async def get_tenancy_detail(tenancy_id: str, conn: asyncpg.Connection = Depends
         parsed_invoices.append(d)
 
     return ResponseEnvelope(data={
-        "tenancy": dict(row),
+        "tenancy": tenancy_dict,
         "collections": [dict(c) for c in collections],
         "invoices": parsed_invoices
     })
@@ -386,12 +459,21 @@ async def update_tenancy_status(
                     """,
                     status_clean, existing["contract_number"],
                 )
-            unit_released = await WorkflowEngine.release_unit_for_brokerage_readiness(
-                conn,
-                existing["unit_id"],
-                f"إغلاق/انتهاء عقد الإيجار {existing['contract_number'] or tenancy_id} ({status_clean}) وتهيئة الوحدة للوساطة لاحقاً",
-                changed_by_user_id=x_user_id,
+            tu_rows = await conn.fetch(
+                "SELECT unit_id FROM tenancy_units WHERE tenancy_id = $1",
+                tenancy_id,
             )
+            rel_uids = {r["unit_id"] for r in tu_rows if r["unit_id"]}
+            if existing["unit_id"]:
+                rel_uids.add(existing["unit_id"])
+            for rel_uid in sorted(rel_uids):
+                released_cur = await WorkflowEngine.release_unit_for_brokerage_readiness(
+                    conn,
+                    rel_uid,
+                    f"إغلاق/انتهاء عقد الإيجار {existing['contract_number'] or tenancy_id} ({status_clean}) وتهيئة الوحدة للوساطة لاحقاً",
+                    changed_by_user_id=x_user_id,
+                )
+                unit_released = unit_released or released_cur
 
     return ResponseEnvelope(data={"tenancy_id": str(tenancy_id), "status": status_clean, "unit_released": unit_released})
 
@@ -479,7 +561,13 @@ async def list_rent_collections(
             rc.rent_collection_id,
             rc.tenancy_id,
             t.contract_number,
-            u.unit_number,
+            CASE
+                WHEN (SELECT count(*) FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id) > 1 THEN
+                    (SELECT string_agg(u2.unit_number, ' + ' ORDER BY tu.sort_order) || ' (' || count(*) || ' وحدات)'
+                     FROM tenancy_units tu JOIN units u2 ON tu.unit_id = u2.unit_id
+                     WHERE tu.tenancy_id = t.tenancy_id)
+                ELSE u.unit_number
+            END AS unit_number,
             CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS tenant_name,
             rc.due_date,
             CAST(rc.amount_due AS FLOAT) AS amount_due,
@@ -2028,13 +2116,16 @@ async def calculate_owner_yield_preview(
 
     if unit_ids or bld_ids or prj_ids:
         if unit_ids:
-            # Actual collected & unsettled rents for these units in the period (prevents double-counting!)
+            # Actual collected & unsettled rents for these units in the period (supports multi-unit tenancies without double-counting!)
             rent_rows = await conn.fetch("""
                 SELECT rc.rent_collection_id, rc.amount_paid, t.unit_id, u.unit_number, rc.due_date, rc.paid_at
                 FROM rent_collections rc
                 JOIN tenancies t ON rc.tenancy_id = t.tenancy_id
                 JOIN units u ON t.unit_id = u.unit_id
-                WHERE t.unit_id = ANY($1)
+                WHERE (
+                      t.unit_id = ANY($1)
+                      OR EXISTS (SELECT 1 FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id AND tu.unit_id = ANY($1))
+                )
                   AND rc.status = 'PAID'
                   AND rc.settlement_distribution_id IS NULL
                   AND (rc.paid_at::date >= $2 AND rc.paid_at::date <= $3)
@@ -2046,7 +2137,10 @@ async def calculate_owner_yield_preview(
                     FROM rent_collections rc
                     JOIN tenancies t ON rc.tenancy_id = t.tenancy_id
                     JOIN units u ON t.unit_id = u.unit_id
-                    WHERE t.unit_id = ANY($1)
+                    WHERE (
+                          t.unit_id = ANY($1)
+                          OR EXISTS (SELECT 1 FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id AND tu.unit_id = ANY($1))
+                    )
                       AND rc.status = 'PAID'
                       AND rc.settlement_distribution_id IS NULL
                       AND (rc.due_date >= $2 AND rc.due_date <= $3)

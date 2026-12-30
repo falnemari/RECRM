@@ -17,20 +17,22 @@ The RECRM frontend was intentionally engineered without complex build chains, No
 
 ```
 src/ui/
-├── index.html                  # Executive Dashboard & Global Task Center
-├── customer_360.html           # Unified Customer Profile & Financial Summary
-├── leads.html                  # Lead Intake, Discovery & Qualification
-├── inventory.html              # Property & Unit Directory, Unit Matcher
-├── opportunities.html          # Sales Pipeline & Deal Negotiation Workbench
-├── invoices.html               # ZATCA-compliant Invoices & Commission Ledger
-├── property_management.html    # Leases, Facilities & Inspection Records
-├── maintenance.html            # Maintenance Requests & Work Orders
-├── owners.html                 # Property Owners & Yield Distribution Engine
-├── campaigns.html              # Marketing Campaigns & Multi-Channel ROI
-├── sop_tasks.html              # Step-by-Step Task Workbench & SOP Runner
-├── system_settings.html        # RBAC Roles, Scope Control & System Config
-├── common.js                   # Unified API client, toasts, formatters & modals
-└── user_session.js             # Active user switcher, RBAC gatekeeper & session sync
+├── index.html                  # Executive Dashboard, Category Switcher, Geometric SVG KPIs, Agendas & Lead 360°
+├── customers.html              # Unified Customer 360° (Individuals & Companies, Authorized Reps, Bank/IBAN)
+├── leads.html                  # Lead Intake, Campaign/Listing Attribution, Manager Routing & Qualification
+├── properties.html             # Hierarchical Inventory (Projects, Buildings, Units), Deeds/Co-Owners & Media Inheritance
+├── sales.html                  # Sales & Multi-Unit Leasing Pipeline, Viewings, Offers, 48h Reservations & Cancellation
+├── finance.html                # ZATCA Invoices (AR & Marketing Vendor AP), Multi-Installment Schedules & Commissions
+├── management.html             # Hierarchical PMC Contracts (Project/Building/Units), Tenancies, Maintenance & Owner Yields
+├── tasks.html                  # Modular SOP Task Workbench (loads 8 isolated modules from js/tasks/01..08.js)
+├── documents.html              # Legal & Operational Document Vault (51 Saudi doc types, binary uploads & HTML/PDF previews)
+├── campaigns.html              # Marketing Campaigns, 7-Stage Ad Workflow, AP/AR Billing, Attribution & True Agency Net P&L
+├── listings.html               # Single-Unit, Multi-Unit Bundle, Building & Project Syndication Listings & Galleries
+├── admin.html                  # RBAC Users/Roles/Permissions, Branches, 6 Reference Catalogs & Diff Audit Logs
+├── favicon.svg / favicon.ico   # Vector RE CRM Brand Emblem served across all portals and browser tabs
+├── common.js                   # Unified API client, global search/alerts/reports omnibar, toasts & formatters
+├── user_session.js             # Signed session switcher, RBAC gatekeeper & cross-tab BroadcastChannel sync
+└── js/tasks/                   # 8 Modular JavaScript controllers powering tasks.html (01-state-and-table .. 08-modals)
 ```
 
 ---
@@ -58,18 +60,18 @@ def root():
 
 | # | Portal File | Arabic Title | Primary Target Roles | Core Capabilities |
 |---|---|---|---|---|
-| 1 | [`index.html`](file:///home/nemro/RECRM/src/ui/index.html) | لوحة المؤشرات والتقارير | All Roles (Scoped) | KPI summary cards, personal task inbox, high-priority alerts, team workload chart. |
-| 2 | [`customer_360.html`](file:///home/nemro/RECRM/src/ui/customer_360.html) | العملاء 360 | Sales, Finance, Managers | Complete customer timeline, National ID/CR, AML status, active deals, contracts, ledger. |
-| 3 | [`leads.html`](file:///home/nemro/RECRM/src/ui/leads.html) | الطلبات الواردة والتأهيل | Sales Agents, Marketing | Lead intake form, qualification forking (Residential vs Commercial vs Investment), lead assigner. |
-| 4 | [`inventory.html`](file:///home/nemro/RECRM/src/ui/inventory.html) | المخزون والوحدات العقارية | Sales, Property Managers | Properties & units grid, availability statuses, 48-hour reservation modal, unit matcher. |
-| 5 | [`opportunities.html`](file:///home/nemro/RECRM/src/ui/opportunities.html) | الصفقات ومسار المبيعات | Sales Agents, Directors | Kanban/Table pipeline (RESERVATION → CONTRACT → CLOSING), financial terms, gated cancellation. |
-| 6 | [`invoices.html`](file:///home/nemro/RECRM/src/ui/invoices.html) | المالية والفوترة والضريبة | Accountants, Auditors | ZATCA tax invoice generation, 2.5% brokerage fee, 15% VAT, 5% RETT calculation, payment receipts. |
-| 7 | [`property_management.html`](file:///home/nemro/RECRM/src/ui/property_management.html) | إدارة الأملاك والتأجير | Property Managers | Ejar contract tracking, rent collection schedules, unit occupancy tracking, condition inspection logs. |
-| 8 | [`maintenance.html`](file:///home/nemro/RECRM/src/ui/maintenance.html) | الصيانة والتشغيل | Facility Officers | Work order tickets, contractor dispatching, cost approvals, status tracking (OPEN → IN_PROGRESS → RESOLVED). |
-| 9 | [`owners.html`](file:///home/nemro/RECRM/src/ui/owners.html) | علاقات الملاك والتوزيعات | Asset Managers, Finance | Owner registry, net operating income (NOI), management fee deductions, periodic payout statements. |
-| 10 | [`campaigns.html`](file:///home/nemro/RECRM/src/ui/campaigns.html) | التسويق والحملات الإعلانية | Marketing Managers | Advertising campaigns (Meta, Google, Snapchat, SMS), budget tracking, lead conversion attribution. |
-| 11 | [`sop_tasks.html`](file:///home/nemro/RECRM/src/ui/sop_tasks.html) | إنجاز المهام وإجراءات العمل | All Operational Staff | Dynamic SOP checklist execution, document uploads, financial verification, decision audit logging. |
-| 12 | [`system_settings.html`](file:///home/nemro/RECRM/src/ui/system_settings.html) | إعدادات النظام والصلاحيات | System Administrators | User account management, role & permission assignments, branch configuration, audit log viewer. |
+| 1 | [`index.html`](file:///home/nemro/RECRM/src/ui/index.html) | لوحة التحكم التنفيذية | All Roles (Scoped) | 5 executive category tabs (All, Sales/Leasing, PMC, Marketing, Executive P&L/Inventory), SVG donut gauges, deduplicated multi-unit deal explorer, calendar, financial dues ledger, and Lead 360° history with zero horizontal scroll. |
+| 2 | [`customers.html`](file:///home/nemro/RECRM/src/ui/customers.html) | ملف العميل 360 | Sales, Finance, Managers | 10-tab customer 360° profile, corporate authorized representative fields, customer bank/IBAN accounts, National ID/CR, deals, contracts, and ledger. |
+| 3 | [`leads.html`](file:///home/nemro/RECRM/src/ui/leads.html) | الطلبات والتأهيل | Sales/Leasing Agents, Marketing, Managers | Lead intake with Marketing Campaign & Listing cascading attribution, automatic Branch Manager assignment (`TASK_LEAD_ASSIGN`), and purpose forking (`BUY` / `RENT` / `INVESTMENT`). |
+| 4 | [`properties.html`](file:///home/nemro/RECRM/src/ui/properties.html) | المخزون والأصول العقارية | Property Managers, Brokers | Projects, Buildings & Units (including standalone units & semantic Basement/Ground/Annex floors), active legal docs tab, multi-deed (`asset_deeds`) & co-owner/POA (`asset_ownerships`) tabs, and inherited media galleries. |
+| 5 | [`sales.html`](file:///home/nemro/RECRM/src/ui/sales.html) | مسار المبيعات والصفقات | Sales/Leasing Agents, Managers | Kanban/Table pipeline, multi-unit viewings, formal offers, 48-hour locked reservations, and gated cancellation. |
+| 6 | [`finance.html`](file:///home/nemro/RECRM/src/ui/finance.html) | المالية والعقود | Accountants, Auditors, GM | ZATCA AR brokerage invoices, Marketing Vendor AP & Owner AR invoices, multi-installment payment schedules, reservations Araboun audit, and broker commissions ledger. |
+| 7 | [`management.html`](file:///home/nemro/RECRM/src/ui/management.html) | إدارة الأملاك والتشغيل | Property Managers, Accountants | Hierarchical PMC contracts (`PROJECT`, `BUILDING`, `UNITS`), single & multi-unit Ejar tenancies, rent collections, maintenance tickets, vendor work orders, and owner yield distributions. |
+| 8 | [`tasks.html`](file:///home/nemro/RECRM/src/ui/tasks.html) | المهام والأنشطة | All Operational Staff | Modular 8-script SOP workbench (`src/ui/js/tasks/01..08.js`), post-viewing multi-unit subset selector, inherited legal docs viewer, 7-stage marketing campaign runner, broker handover & commission audit panels. |
+| 9 | [`documents.html`](file:///home/nemro/RECRM/src/ui/documents.html) | المستندات والملفات | Document Control, Legal, All Staff | Secure vault across 51 Saudi document types (including expired historical contracts), binary file uploads with SHA-256 deduplication, and printable A4 HTML/PDF previews. |
+| 10 | [`campaigns.html`](file:///home/nemro/RECRM/src/ui/campaigns.html) | التسويق والحملات | Marketing, Sales Managers, Finance | Ad campaigns, REGA FAL permit & idempotent ad contracts, 7-stage workflow & AP/AR billing modal, attributed leads & events tabs, ROAS %, and True Agency Net Profit/Loss. |
+| 11 | [`listings.html`](file:///home/nemro/RECRM/src/ui/listings.html) | العروض والإعلانات | Marketing, Brokers | Single-unit, multi-unit bundle (`MULTI_UNIT`), building & project listings, inherited photo/floor-plan galleries, dynamic remaining-units pricing, and auto-pause on full lease/sale. |
+| 12 | [`admin.html`](file:///home/nemro/RECRM/src/ui/admin.html) | الإدارة والحوكمة والأمان | System Administrators, Auditors | Staff accounts, RBAC role-permission matrix, branches, 6 reference catalogs CRUD, and before/after JSON diff security audit logs. |
 
 ---
 

@@ -389,6 +389,7 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
         assigned_user_id = payload.assigned_user_id
         branch_id = None
         branch_manager_id = None
+        explicit_user_provided = bool(assigned_user_id)
 
         if assigned_user_id:
             branch_id = await conn.fetchval("SELECT branch_id FROM users WHERE user_id = $1", assigned_user_id)
@@ -398,6 +399,23 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
                 city_id=payload.preferred_city_id
             )
             assigned_user_id = branch_manager_id
+
+        # If no explicit broker was selected, or if the selected user is a Branch/Sales/General Manager
+        # rather than an operational broker, route via TASK_LEAD_ASSIGN so the manager assigns an agent.
+        manager_routing_roles = {"BRANCH_MANAGER", "SALES_MANAGER", "GENERAL_MANAGER", "SALES_DIRECTOR", "SYS_ADMIN"}
+        operational_broker_roles = {"SALES_AGENT", "LEASING_AGENT", "INVESTMENT_ADVISOR", "PROPERTY_MANAGER"}
+        assignee_roles = set()
+        if assigned_user_id:
+            role_rows = await conn.fetch(
+                "SELECT r.role_code FROM user_roles ur JOIN roles r ON ur.role_id = r.role_id WHERE ur.user_id = $1",
+                assigned_user_id,
+            )
+            assignee_roles = {str(r["role_code"]).upper() for r in role_rows if r.get("role_code")}
+
+        needs_broker_assignment = (
+            not explicit_user_provided
+            or (bool(assignee_roles & manager_routing_roles) and not bool(assignee_roles & operational_broker_roles))
+        )
 
         # 3. SLA Deadlines
         now_dt = datetime.now(timezone.utc)
@@ -552,7 +570,7 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
             """, lead_id, payload.unit_id)
 
         # 7. Workflow Engine: Task Spawning & Routing
-        if assigned_user_id:
+        if assigned_user_id and not needs_broker_assignment:
             inq = (payload.inquiry_type or "").upper()
             if inq == "RENT":
                 contact_tmpl = "TASK_RENT_LEAD_CONTACT_QUALIFY"
@@ -585,27 +603,28 @@ async def create_lead(payload: LeadCreate, conn: asyncpg.Connection = Depends(ge
                 notes=activity_notes
             )
         else:
-            # Unassigned lead: Route to Branch Manager with TASK_LEAD_ASSIGN (15m SLA)
+            # Unassigned or routed to Branch/General Manager: spawn TASK_LEAD_ASSIGN (15m SLA)
+            routing_manager_id = assigned_user_id or branch_manager_id
             assign_due_at = now_dt + timedelta(minutes=15)
             assign_task, _ = await WorkflowEngine.spawn_task_from_template(
                 conn=conn,
                 template_id="TASK_LEAD_ASSIGN",
                 lead_id=lead_id,
                 customer_id=customer_id,
-                assigned_user_id=branch_manager_id,
+                assigned_user_id=routing_manager_id,
                 priority="HIGH",
                 custom_due_at=assign_due_at
             )
 
             # 8. Workflow Engine: Record Lead Routing Activity
-            activity_notes = "طلب جديد وارد بدون وسيط. تم توجيهه تلقائياً إلى مدير الفرع المعني لتعيين وسيط مبيعات خلال 15 دقيقة."
+            activity_notes = "طلب جديد وارد بانتظار التعيين. تم توجيهه تلقائياً إلى مدير الفرع المعني لتعيين وسيط خلال 15 دقيقة."
             if duplicate_note:
                 activity_notes += f"\n{duplicate_note}"
 
             await WorkflowEngine.record_activity_from_template(
                 conn=conn,
                 template_id="ACT_LEAD_ROUTED",
-                user_id=branch_manager_id,
+                user_id=routing_manager_id,
                 customer_id=customer_id,
                 lead_id=lead_id,
                 task_id=assign_task["task_id"] if assign_task else None,

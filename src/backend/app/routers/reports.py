@@ -212,7 +212,7 @@ async def get_funnel_dashboard(
         # Opportunities
         open_opps = await conn.fetchval("""
             SELECT count(*) FROM opportunities 
-            WHERE stage NOT IN ('CLOSED_WON', 'CLOSED_LOST') 
+            WHERE stage NOT IN ('WON', 'CLOSED_WON', 'LOST', 'CLOSED_LOST') 
               AND assigned_user_id = ANY($1)
         """, target_user_ids)
 
@@ -245,38 +245,50 @@ async def get_funnel_dashboard(
               AND o.assigned_user_id = ANY($1)
         """, target_user_ids)
 
-        # Contracts
+        # Contracts (Sales + Direct Rentals where reservation_id may be NULL)
         contracts_cnt = await conn.fetchval("""
             SELECT count(*) FROM contracts c
-            JOIN reservations r ON c.reservation_id = r.reservation_id
-            JOIN opportunities o ON r.opportunity_id = o.opportunity_id
+            LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+            LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
+            LEFT JOIN leads l ON COALESCE(c.lead_id, o.lead_id) = l.lead_id
             WHERE c.status IN ('ACTIVE', 'SIGNED')
-              AND o.assigned_user_id = ANY($1)
+              AND COALESCE(o.assigned_user_id, l.assigned_user_id) = ANY($1)
         """, target_user_ids)
 
         sales_val = await conn.fetchval("""
             SELECT COALESCE(SUM(c.contract_value), 0) FROM contracts c
-            JOIN reservations r ON c.reservation_id = r.reservation_id
-            JOIN opportunities o ON r.opportunity_id = o.opportunity_id
+            LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+            LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
+            LEFT JOIN leads l ON COALESCE(c.lead_id, o.lead_id) = l.lead_id
             WHERE c.status IN ('ACTIVE', 'SIGNED')
-              AND o.assigned_user_id = ANY($1)
+              AND COALESCE(o.assigned_user_id, l.assigned_user_id) = ANY($1)
         """, target_user_ids)
 
-        pending_pay = await conn.fetchval("""
+        pending_sales_pay = await conn.fetchval("""
             SELECT COALESCE(SUM(p.amount_due - p.amount_paid), 0) FROM payments p
             JOIN contracts c ON p.contract_id = c.contract_id
-            JOIN reservations r ON c.reservation_id = r.reservation_id
-            JOIN opportunities o ON r.opportunity_id = o.opportunity_id
+            LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+            LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
+            LEFT JOIN leads l ON COALESCE(c.lead_id, o.lead_id) = l.lead_id
             WHERE p.status != 'PAID'
-              AND o.assigned_user_id = ANY($1)
-        """, target_user_ids)
+              AND COALESCE(o.assigned_user_id, l.assigned_user_id) = ANY($1)
+        """, target_user_ids) or 0
+        pending_rent_pay = await conn.fetchval("""
+            SELECT COALESCE(SUM(rc.amount_due - rc.amount_paid), 0) FROM rent_collections rc
+            JOIN tenancies ten ON rc.tenancy_id = ten.tenancy_id
+            LEFT JOIN opportunities o ON ten.opportunity_id = o.opportunity_id
+            LEFT JOIN leads l ON COALESCE(ten.lead_id, o.lead_id) = l.lead_id
+            WHERE rc.status != 'PAID'
+              AND COALESCE(o.assigned_user_id, l.assigned_user_id) = ANY($1)
+        """, target_user_ids) or 0
+        pending_pay = float(pending_sales_pay) + float(pending_rent_pay)
 
     else:
         # Full Global Scope (no user filter)
         total_leads = await conn.fetchval("SELECT count(*) FROM leads")
         new_leads = await conn.fetchval("SELECT count(*) FROM leads WHERE status = 'NEW'")
         qualified_leads = await conn.fetchval("SELECT count(*) FROM leads WHERE status IN ('QUALIFIED', 'CONVERTED', 'WON')")
-        open_opps = await conn.fetchval("SELECT count(*) FROM opportunities WHERE stage NOT IN ('CLOSED_WON', 'CLOSED_LOST')")
+        open_opps = await conn.fetchval("SELECT count(*) FROM opportunities WHERE stage NOT IN ('WON', 'CLOSED_WON', 'LOST', 'CLOSED_LOST')")
         v_tbl_cnt = await conn.fetchval("SELECT count(*) FROM viewings") or 0
         if v_tbl_cnt > 0:
             viewings_cnt = v_tbl_cnt
@@ -290,7 +302,9 @@ async def get_funnel_dashboard(
         reservations_cnt = await conn.fetchval("SELECT count(*) FROM reservations WHERE status IN ('ACTIVE', 'CONFIRMED', 'CONVERTED')")
         contracts_cnt = await conn.fetchval("SELECT count(*) FROM contracts WHERE status IN ('ACTIVE', 'SIGNED')")
         sales_val = await conn.fetchval("SELECT COALESCE(SUM(contract_value), 0) FROM contracts WHERE status IN ('ACTIVE', 'SIGNED')")
-        pending_pay = await conn.fetchval("SELECT COALESCE(SUM(amount_due - amount_paid), 0) FROM payments WHERE status != 'PAID'")
+        pending_sales_pay = await conn.fetchval("SELECT COALESCE(SUM(amount_due - amount_paid), 0) FROM payments WHERE status != 'PAID'") or 0
+        pending_rent_pay = await conn.fetchval("SELECT COALESCE(SUM(amount_due - amount_paid), 0) FROM rent_collections WHERE status != 'PAID'") or 0
+        pending_pay = float(pending_sales_pay) + float(pending_rent_pay)
 
     kpis = FunnelKPIs(
         total_leads=int(total_leads or 0),
@@ -318,13 +332,31 @@ async def get_funnel_dashboard(
                 b.branch_id, b.branch_code, b.name,
                 (SELECT count(*) FROM users u WHERE u.branch_id = b.branch_id) AS agents_count,
                 (SELECT count(*) FROM leads l WHERE l.branch_id = b.branch_id) AS leads_count,
-                (SELECT count(*) FROM opportunities o JOIN users u ON o.assigned_user_id = u.user_id WHERE u.branch_id = b.branch_id AND o.stage NOT IN ('CLOSED_WON', 'CLOSED_LOST')) AS open_opps,
+                (SELECT count(*) FROM opportunities o JOIN users u ON o.assigned_user_id = u.user_id WHERE u.branch_id = b.branch_id AND o.stage NOT IN ('WON', 'CLOSED_WON', 'LOST', 'CLOSED_LOST')) AS open_opps,
                 COALESCE(
                     NULLIF((SELECT count(*) FROM viewings v JOIN users u ON v.agent_user_id = u.user_id WHERE u.branch_id = b.branch_id), 0),
                     (SELECT count(*) FROM activities a JOIN activity_types at ON a.activity_type_id = at.activity_type_id JOIN users u ON a.user_id = u.user_id WHERE u.branch_id = b.branch_id AND at.code = 'VIEWING')
                 ) AS viewings_count,
-                (SELECT count(*) FROM contracts c JOIN reservations r ON c.reservation_id = r.reservation_id JOIN opportunities o ON r.opportunity_id = o.opportunity_id JOIN users u ON o.assigned_user_id = u.user_id WHERE u.branch_id = b.branch_id AND c.status IN ('ACTIVE', 'SIGNED')) AS contracts_count,
-                (SELECT COALESCE(SUM(c.contract_value), 0) FROM contracts c JOIN reservations r ON c.reservation_id = r.reservation_id JOIN opportunities o ON r.opportunity_id = o.opportunity_id JOIN users u ON o.assigned_user_id = u.user_id WHERE u.branch_id = b.branch_id AND c.status IN ('ACTIVE', 'SIGNED')) AS sales_val
+                (
+                    SELECT count(*)
+                    FROM contracts c
+                    LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+                    LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
+                    LEFT JOIN leads l ON COALESCE(c.lead_id, o.lead_id) = l.lead_id
+                    LEFT JOIN users u ON COALESCE(o.assigned_user_id, l.assigned_user_id) = u.user_id
+                    WHERE (u.branch_id = b.branch_id OR (u.branch_id IS NULL AND l.branch_id = b.branch_id))
+                      AND c.status IN ('ACTIVE', 'SIGNED')
+                ) AS contracts_count,
+                (
+                    SELECT COALESCE(SUM(c.contract_value), 0)
+                    FROM contracts c
+                    LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+                    LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
+                    LEFT JOIN leads l ON COALESCE(c.lead_id, o.lead_id) = l.lead_id
+                    LEFT JOIN users u ON COALESCE(o.assigned_user_id, l.assigned_user_id) = u.user_id
+                    WHERE (u.branch_id = b.branch_id OR (u.branch_id IS NULL AND l.branch_id = b.branch_id))
+                      AND c.status IN ('ACTIVE', 'SIGNED')
+                ) AS sales_val
             FROM branches b
             WHERE {branch_where}
             ORDER BY sales_val DESC
@@ -358,13 +390,29 @@ async def get_funnel_dashboard(
         SELECT 
             u.user_id, u.full_name, u.employee_no, u.branch_id, b.name AS branch_name,
             (SELECT count(*) FROM leads l WHERE l.assigned_user_id = u.user_id) AS leads_count,
-            (SELECT count(*) FROM opportunities o WHERE o.assigned_user_id = u.user_id AND o.stage NOT IN ('CLOSED_WON', 'CLOSED_LOST')) AS open_opps,
+            (SELECT count(*) FROM opportunities o WHERE o.assigned_user_id = u.user_id AND o.stage NOT IN ('WON', 'CLOSED_WON', 'LOST', 'CLOSED_LOST')) AS open_opps,
             COALESCE(
                 NULLIF((SELECT count(*) FROM viewings v WHERE v.agent_user_id = u.user_id), 0),
                 (SELECT count(*) FROM activities a JOIN activity_types at ON a.activity_type_id = at.activity_type_id WHERE at.code = 'VIEWING' AND a.user_id = u.user_id)
             ) AS viewings_count,
-            (SELECT count(*) FROM contracts c JOIN reservations r ON c.reservation_id = r.reservation_id JOIN opportunities o ON r.opportunity_id = o.opportunity_id WHERE o.assigned_user_id = u.user_id AND c.status IN ('ACTIVE', 'SIGNED')) AS contracts_count,
-            (SELECT COALESCE(SUM(c.contract_value), 0) FROM contracts c JOIN reservations r ON c.reservation_id = r.reservation_id JOIN opportunities o ON r.opportunity_id = o.opportunity_id WHERE o.assigned_user_id = u.user_id AND c.status IN ('ACTIVE', 'SIGNED')) AS sales_val
+            (
+                SELECT count(*)
+                FROM contracts c
+                LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+                LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
+                LEFT JOIN leads l ON COALESCE(c.lead_id, o.lead_id) = l.lead_id
+                WHERE COALESCE(o.assigned_user_id, l.assigned_user_id) = u.user_id
+                  AND c.status IN ('ACTIVE', 'SIGNED')
+            ) AS contracts_count,
+            (
+                SELECT COALESCE(SUM(c.contract_value), 0)
+                FROM contracts c
+                LEFT JOIN reservations r ON c.reservation_id = r.reservation_id
+                LEFT JOIN opportunities o ON COALESCE(c.opportunity_id, r.opportunity_id) = o.opportunity_id
+                LEFT JOIN leads l ON COALESCE(c.lead_id, o.lead_id) = l.lead_id
+                WHERE COALESCE(o.assigned_user_id, l.assigned_user_id) = u.user_id
+                  AND c.status IN ('ACTIVE', 'SIGNED')
+            ) AS sales_val
         FROM users u
         LEFT JOIN branches b ON u.branch_id = b.branch_id
         WHERE {agent_where}
@@ -400,21 +448,99 @@ async def get_funnel_dashboard(
 
     opp_rows = await conn.fetch(f"""
         SELECT 
-            o.opportunity_id, o.lead_id, o.customer_id, o.expected_value, o.stage, o.created_at,
+            o.opportunity_id,
+            o.lead_id,
+            o.customer_id,
+            COALESCE(con_lat.contract_value, ten_lat.rent_amount, o.expected_value, 0) AS expected_value,
+            o.stage,
+            o.created_at,
             COALESCE(CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END, 'Customer') AS customer_name,
             c.mobile AS customer_mobile,
             u.full_name AS agent_name,
-            un.unit_id, un.unit_number, b.name AS building_name, p.name_en AS project_name,
+            COALESCE(u_agg.primary_unit_id, l.unit_id) AS unit_id,
+            COALESCE(u_agg.unit_number_display, un_fb.unit_number) AS unit_number,
+            COALESCE(u_agg.unit_numbers_arr, CASE WHEN un_fb.unit_number IS NOT NULL THEN ARRAY[un_fb.unit_number] ELSE ARRAY[]::text[] END) AS unit_numbers,
+            GREATEST(COALESCE(u_agg.units_cnt, CASE WHEN un_fb.unit_id IS NOT NULL THEN 1 ELSE 0 END), 1) AS units_count,
+            u_agg.unit_breakdown_summary,
+            COALESCE(con_lat.contract_number, ten_lat.contract_number) AS contract_number,
+            COALESCE(u_agg.building_name, b_fb.name) AS building_name,
+            COALESCE(u_agg.project_name, COALESCE(p_fb.name_ar, p_fb.name_en)) AS project_name,
             l.inquiry_type,
             'OPPORTUNITY' AS item_type
         FROM opportunities o
         LEFT JOIN leads l ON o.lead_id = l.lead_id
         LEFT JOIN customers c ON o.customer_id = c.customer_id
         LEFT JOIN users u ON o.assigned_user_id = u.user_id
-        LEFT JOIN opportunity_units ou ON o.opportunity_id = ou.opportunity_id
-        LEFT JOIN units un ON ou.unit_id = un.unit_id
-        LEFT JOIN buildings b ON un.building_id = b.building_id
-        LEFT JOIN projects p ON b.project_id = p.project_id
+        LEFT JOIN LATERAL (
+            SELECT cw.contract_id, cw.contract_number, cw.contract_value
+            FROM contracts cw
+            LEFT JOIN reservations rw ON cw.reservation_id = rw.reservation_id
+            WHERE cw.status != 'CANCELLED'
+              AND (
+                  cw.opportunity_id = o.opportunity_id
+                  OR rw.opportunity_id = o.opportunity_id
+                  OR (cw.opportunity_id IS NULL AND o.lead_id IS NOT NULL AND cw.lead_id = o.lead_id)
+              )
+            ORDER BY cw.signed_at DESC NULLS LAST, cw.contract_id DESC
+            LIMIT 1
+        ) con_lat ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT tw.tenancy_id, tw.contract_number, tw.rent_amount
+            FROM tenancies tw
+            WHERE tw.status != 'CANCELLED'
+              AND (
+                  tw.opportunity_id = o.opportunity_id
+                  OR (tw.opportunity_id IS NULL AND o.lead_id IS NOT NULL AND tw.lead_id = o.lead_id)
+              )
+            ORDER BY tw.start_date DESC NULLS LAST, tw.tenancy_id DESC
+            LIMIT 1
+        ) ten_lat ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT
+                (array_agg(src.unit_id ORDER BY src.ord, src.unit_number))[1] AS primary_unit_id,
+                string_agg(src.unit_number, ', ' ORDER BY src.ord, src.unit_number) AS unit_number_display,
+                array_agg(src.unit_number ORDER BY src.ord, src.unit_number) AS unit_numbers_arr,
+                count(*)::int AS units_cnt,
+                CASE
+                    WHEN count(*) > 1 AND count(src.alloc_val) > 0 THEN
+                        string_agg(src.unit_number || ' (' || TRIM(TO_CHAR(src.alloc_val, 'FM999,999,999')) || ')', ' + ' ORDER BY src.ord, src.unit_number)
+                    ELSE NULL
+                END AS unit_breakdown_summary,
+                MAX(src.building_name) AS building_name,
+                MAX(src.project_name) AS project_name
+            FROM (
+                SELECT
+                    un.unit_id,
+                    un.unit_number,
+                    b.name AS building_name,
+                    COALESCE(p.name_ar, p.name_en) AS project_name,
+                    COALESCE(cu.sort_order, tu.sort_order, 1) AS ord,
+                    COALESCE(cu.allocated_value, tu.unit_rent_amount, CASE WHEN l.inquiry_type = 'RENT' THEN un.rent_price ELSE un.asking_price END) AS alloc_val
+                FROM (
+                    SELECT cu_i.unit_id
+                    FROM contract_units cu_i
+                    WHERE con_lat.contract_id IS NOT NULL AND cu_i.contract_id = con_lat.contract_id
+                    UNION
+                    SELECT tu_i.unit_id
+                    FROM tenancy_units tu_i
+                    WHERE con_lat.contract_id IS NULL AND ten_lat.tenancy_id IS NOT NULL AND tu_i.tenancy_id = ten_lat.tenancy_id
+                    UNION
+                    SELECT ou_i.unit_id
+                    FROM opportunity_units ou_i
+                    WHERE ou_i.opportunity_id = o.opportunity_id
+                      AND NOT EXISTS (SELECT 1 FROM contract_units cu_chk WHERE con_lat.contract_id IS NOT NULL AND cu_chk.contract_id = con_lat.contract_id)
+                      AND NOT EXISTS (SELECT 1 FROM tenancy_units tu_chk WHERE ten_lat.tenancy_id IS NOT NULL AND tu_chk.tenancy_id = ten_lat.tenancy_id)
+                ) u_ids
+                JOIN units un ON u_ids.unit_id = un.unit_id
+                LEFT JOIN buildings b ON un.building_id = b.building_id
+                LEFT JOIN projects p ON COALESCE(un.project_id, b.project_id) = p.project_id
+                LEFT JOIN contract_units cu ON (con_lat.contract_id IS NOT NULL AND cu.contract_id = con_lat.contract_id AND cu.unit_id = un.unit_id)
+                LEFT JOIN tenancy_units tu ON (ten_lat.tenancy_id IS NOT NULL AND tu.tenancy_id = ten_lat.tenancy_id AND tu.unit_id = un.unit_id)
+            ) src
+        ) u_agg ON TRUE
+        LEFT JOIN units un_fb ON l.unit_id = un_fb.unit_id
+        LEFT JOIN buildings b_fb ON COALESCE(l.building_id, un_fb.building_id) = b_fb.building_id
+        LEFT JOIN projects p_fb ON COALESCE(l.project_id, un_fb.project_id, b_fb.project_id) = p_fb.project_id
         WHERE {opp_where}
         ORDER BY o.created_at DESC
         LIMIT 50
@@ -447,15 +573,20 @@ async def get_funnel_dashboard(
             u.full_name AS agent_name,
             l.unit_id,
             un.unit_number,
+            CASE WHEN un.unit_number IS NOT NULL THEN ARRAY[un.unit_number] ELSE ARRAY[]::text[] END AS unit_numbers,
+            1 AS units_count,
+            NULL::text AS unit_breakdown_summary,
+            NULL::text AS contract_number,
             b.name AS building_name,
-            COALESCE(pt.name_ar, pt.name_en) AS project_name,
+            COALESCE(p.name_ar, p.name_en, pt.name_ar, pt.name_en) AS project_name,
             l.inquiry_type,
             'LEAD' AS item_type
         FROM leads l
         LEFT JOIN customers c ON l.customer_id = c.customer_id
         LEFT JOIN users u ON l.assigned_user_id = u.user_id
         LEFT JOIN units un ON l.unit_id = un.unit_id
-        LEFT JOIN buildings b ON un.building_id = b.building_id
+        LEFT JOIN buildings b ON COALESCE(l.building_id, un.building_id) = b.building_id
+        LEFT JOIN projects p ON COALESCE(l.project_id, un.project_id, b.project_id) = p.project_id
         LEFT JOIN property_types pt ON l.preferred_property_type_id = pt.property_type_id
         WHERE NOT EXISTS (SELECT 1 FROM opportunities o WHERE o.lead_id = l.lead_id)
           AND {lead_drill_where}
@@ -479,6 +610,10 @@ async def get_funnel_dashboard(
             agent_name=r["agent_name"],
             unit_id=r["unit_id"],
             unit_number=r["unit_number"],
+            unit_numbers=list(r["unit_numbers"] or []),
+            units_count=int(r["units_count"] or 1),
+            unit_breakdown_summary=r["unit_breakdown_summary"],
+            contract_number=r["contract_number"],
             building_name=r["building_name"],
             project_name=r["project_name"],
             inquiry_type=r["inquiry_type"],
@@ -745,19 +880,24 @@ async def get_finance_dashboard(
         WHERE status = 'PAID'
     """) or 0.0)
 
-    # KPI 10: Overdue Collections & Aging
+    # KPI 10: Overdue Collections & Aging (Invoices + Sales Payments + Rent Collections)
     overdue_inv_row = await conn.fetchrow("""
         SELECT count(*) as count, COALESCE(SUM(total_amount - amount_paid), 0) as total 
         FROM invoices 
-        WHERE due_date < CURRENT_DATE AND status != 'PAID'
+        WHERE due_date < CURRENT_DATE AND status NOT IN ('PAID', 'CANCELLED')
     """)
     overdue_pay_row = await conn.fetchrow("""
         SELECT count(*) as count, COALESCE(SUM(amount_due - amount_paid), 0) as total 
         FROM payments 
-        WHERE due_date < CURRENT_DATE AND status != 'PAID'
+        WHERE due_date < CURRENT_DATE AND status NOT IN ('PAID', 'CANCELLED')
     """)
-    overdue_collections_count = int(overdue_inv_row["count"] or 0) + int(overdue_pay_row["count"] or 0)
-    overdue_collections_amount = float(overdue_inv_row["total"] or 0.0) + float(overdue_pay_row["total"] or 0.0)
+    overdue_rc_row = await conn.fetchrow("""
+        SELECT count(*) as count, COALESCE(SUM(amount_due - amount_paid), 0) as total
+        FROM rent_collections
+        WHERE due_date < CURRENT_DATE AND status NOT IN ('PAID', 'CANCELLED')
+    """)
+    overdue_collections_count = int(overdue_inv_row["count"] or 0) + int(overdue_pay_row["count"] or 0) + int(overdue_rc_row["count"] or 0)
+    overdue_collections_amount = float(overdue_inv_row["total"] or 0.0) + float(overdue_pay_row["total"] or 0.0) + float(overdue_rc_row["total"] or 0.0)
 
     kpis = FinanceDashboardKPIs(
         actual_collected_cash=actual_collected_cash,
@@ -787,7 +927,12 @@ async def get_finance_dashboard(
             CAST(inv.amount_paid AS FLOAT) AS amount_paid,
             inv.status,
             inv.due_date::text AS due_date,
-            u.unit_number,
+            COALESCE(
+                (SELECT string_agg(uc.unit_number, ', ' ORDER BY cu.sort_order, uc.unit_number)
+                 FROM contract_units cu JOIN units uc ON cu.unit_id = uc.unit_id
+                 WHERE inv.contract_id IS NOT NULL AND cu.contract_id = inv.contract_id),
+                u.unit_number
+            ) AS unit_number,
             con.contract_number,
             inv.lead_id,
             inv.opportunity_id
@@ -803,7 +948,7 @@ async def get_finance_dashboard(
 
     comm_rows = await conn.fetch("""
         SELECT 
-            c.commission_id, c.contract_id, con.contract_number,
+            c.commission_id, c.contract_id, COALESCE(con.contract_number, c.contract_id) AS contract_number,
             c.user_id, u.full_name AS user_name,
             CAST(c.amount AS FLOAT) AS amount,
             c.status,
@@ -814,7 +959,7 @@ async def get_finance_dashboard(
             c.calculation_notes
         FROM commissions c
         LEFT JOIN users u ON c.user_id = u.user_id
-        LEFT JOIN contracts con ON c.contract_id = con.contract_id
+        LEFT JOIN contracts con ON (c.contract_id = con.contract_id OR c.contract_id = con.contract_number)
         ORDER BY CAST(substring(c.commission_id from '[0-9]+') AS INTEGER) DESC
         LIMIT 25
     """)
@@ -835,7 +980,13 @@ async def get_finance_dashboard(
                 CAST(p.amount_due AS FLOAT) AS amount_due,
                 CAST(p.amount_paid AS FLOAT) AS amount_paid,
                 CAST(p.amount_due - p.amount_paid AS FLOAT) AS remaining_balance,
-                p.method, p.status, u.unit_number,
+                p.method, p.status,
+                COALESCE(
+                    (SELECT string_agg(uc.unit_number, ', ' ORDER BY cu.sort_order, uc.unit_number)
+                     FROM contract_units cu JOIN units uc ON cu.unit_id = uc.unit_id
+                     WHERE p.contract_id IS NOT NULL AND cu.contract_id = p.contract_id),
+                    u.unit_number
+                ) AS unit_number,
                 p.due_date AS sort_date
             FROM payments p
             LEFT JOIN contracts con ON p.contract_id = con.contract_id
@@ -857,7 +1008,12 @@ async def get_finance_dashboard(
                 CAST(rc.amount_due - rc.amount_paid AS FLOAT) AS remaining_balance,
                 'RENT_INSTALLMENT' AS method,
                 rc.status,
-                u.unit_number,
+                COALESCE(
+                    (SELECT string_agg(ut.unit_number, ', ' ORDER BY tu.sort_order, ut.unit_number)
+                     FROM tenancy_units tu JOIN units ut ON tu.unit_id = ut.unit_id
+                     WHERE tu.tenancy_id = ten.tenancy_id),
+                    u.unit_number
+                ) AS unit_number,
                 rc.due_date AS sort_date
             FROM rent_collections rc
             JOIN tenancies ten ON rc.tenancy_id = ten.tenancy_id
@@ -1488,7 +1644,13 @@ async def get_agenda_calendar(
         v_p.append(target_branch_id)
 
     v_sql = f"""
-        SELECT v.viewing_id, v.lead_id, v.opportunity_id, v.unit_id, un.unit_number,
+        SELECT v.viewing_id, v.lead_id, v.opportunity_id, v.unit_id,
+               COALESCE(
+                   (SELECT string_agg(uv.unit_number, ', ' ORDER BY vu.sort_order, uv.unit_number)
+                    FROM viewing_units vu JOIN units uv ON vu.unit_id = uv.unit_id
+                    WHERE vu.viewing_id = v.viewing_id),
+                   un.unit_number
+               ) AS unit_number,
                v.scheduled_start, v.scheduled_end, v.status, v.agent_user_id,
                u.full_name AS assigned_user_name, b.name AS branch_name,
                CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name
@@ -1654,7 +1816,13 @@ async def get_agenda_calendar(
         rc_conds.append("rc.status NOT IN ('PAID', 'CANCELLED')")
 
     rc_sql = f"""
-        SELECT rc.rent_collection_id, rc.tenancy_id, ten.unit_id, un.unit_number,
+        SELECT rc.rent_collection_id, rc.tenancy_id, ten.unit_id,
+               COALESCE(
+                   (SELECT string_agg(ut.unit_number, ', ' ORDER BY tu.sort_order, ut.unit_number)
+                    FROM tenancy_units tu JOIN units ut ON tu.unit_id = ut.unit_id
+                    WHERE tu.tenancy_id = ten.tenancy_id),
+                   un.unit_number
+               ) AS unit_number,
                rc.due_date, rc.amount_due, rc.amount_paid, rc.status,
                CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                ten.lead_id, ten.opportunity_id, ten.contract_number
@@ -1966,7 +2134,14 @@ async def get_financial_schedule(
 
     inv_sql = f"""
         SELECT inv.invoice_id, inv.invoice_number, inv.invoice_type, inv.lead_id, inv.opportunity_id,
-               inv.unit_id, un.unit_number, inv.total_amount, inv.amount_paid, inv.status,
+               inv.unit_id,
+               COALESCE(
+                   (SELECT string_agg(uc.unit_number, ', ' ORDER BY cu.sort_order, uc.unit_number)
+                    FROM contract_units cu JOIN units uc ON cu.unit_id = uc.unit_id
+                    WHERE inv.contract_id IS NOT NULL AND cu.contract_id = inv.contract_id),
+                   un.unit_number
+               ) AS unit_number,
+               inv.total_amount, inv.amount_paid, inv.status,
                inv.due_date, inv.paid_at,
                CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                u.full_name AS assigned_user_name, b.name AS branch_name
@@ -2260,7 +2435,13 @@ async def get_financial_schedule(
         rc_conds.append("1=0")
 
     rc_sql = f"""
-        SELECT rc.rent_collection_id, rc.tenancy_id, ten.unit_id, un.unit_number,
+        SELECT rc.rent_collection_id, rc.tenancy_id, ten.unit_id,
+               COALESCE(
+                   (SELECT string_agg(ut.unit_number, ', ' ORDER BY tu.sort_order, ut.unit_number)
+                    FROM tenancy_units tu JOIN units ut ON tu.unit_id = ut.unit_id
+                    WHERE tu.tenancy_id = ten.tenancy_id),
+                   un.unit_number
+               ) AS unit_number,
                rc.due_date, rc.amount_due, rc.amount_paid, rc.paid_at, rc.status,
                CASE WHEN c.customer_type = 'COMPANY' AND COALESCE(TRIM(c.company_name), '') <> '' THEN c.company_name ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))), ''), c.company_name) END AS customer_name,
                ten.lead_id, ten.opportunity_id, ten.contract_number
@@ -3282,6 +3463,570 @@ async def get_operational_alerts(
         data={"unread_count": len(alerts), "alerts": alerts},
         meta=BaseMeta(),
     )
+
+
+# =====================================================================
+# EXECUTIVE CATEGORIES OVERVIEW (إدارة الأملاك | الحملات الإعلانية | مؤشرات المدراء الإدارية والمالية)
+# =====================================================================
+@router.get("/executive-overview", response_model=ResponseEnvelope[dict])
+async def get_executive_categories_overview(
+    scope: str = Query("GLOBAL", pattern="^(GLOBAL|BRANCH|TEAM|OWN)$"),
+    branch_id: Optional[str] = Query(None),
+    user_id: Optional[str] = Query(None),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    conn: asyncpg.Connection = Depends(get_db),
+):
+    """
+    Unified Executive Intelligence API powering the Dashboard category tabs:
+      1. property_management (إدارة الأملاك والتشغيل والصيانة — PMC)
+      2. marketing_campaigns (الحملات الإعلانية والعروض وربحية التسويق — Marketing & Listings P&L)
+      3. executive_analytics (الإحصاءات الإدارية والمخزون والحوكمة والأرباح والخسائر للمدراء)
+    """
+    from app.routers.marketing import compute_campaigns_pnl_rows
+
+    # Resolve caller scope
+    effective_scope = scope
+    effective_branch_id = branch_id
+    effective_user_id = user_id
+    if x_user_id:
+        roles_rows = await conn.fetch(
+            """
+            SELECT r.role_code FROM user_roles ur
+            JOIN roles r ON ur.role_id = r.role_id
+            WHERE ur.user_id = $1
+            """,
+            x_user_id,
+        )
+        role_codes = [r["role_code"] for r in roles_rows]
+        caller_scope = resolve_user_data_scope(role_codes) if role_codes else "GLOBAL"
+        if caller_scope == "OWN":
+            effective_scope = "OWN"
+            effective_user_id = x_user_id
+            effective_branch_id = None
+        elif caller_scope == "BRANCH":
+            caller_branch = await conn.fetchval("SELECT branch_id FROM users WHERE user_id = $1", x_user_id)
+            effective_branch_id = caller_branch
+            if effective_scope == "GLOBAL":
+                effective_scope = "BRANCH"
+
+    # ------------------------------------------------------------------
+    # 1. PROPERTY MANAGEMENT (إدارة الأملاك — PMC)
+    # ------------------------------------------------------------------
+    pmc_contracts_rows = await conn.fetch(
+        """
+        WITH contract_managed_units AS (
+            SELECT mc.management_contract_id, u.unit_id, u.status AS unit_status, u.building_id, COALESCE(u.project_id, b.project_id) AS project_id, COALESCE(u.rent_price, 0) AS rent_price
+            FROM management_contracts mc
+            JOIN units u ON (
+                EXISTS (SELECT 1 FROM managed_units mu WHERE mu.management_contract_id = mc.management_contract_id AND mu.unit_id = u.unit_id)
+                OR EXISTS (SELECT 1 FROM managed_buildings mb WHERE mb.management_contract_id = mc.management_contract_id AND mb.building_id = u.building_id)
+                OR EXISTS (SELECT 1 FROM managed_projects mp LEFT JOIN buildings b2 ON u.building_id = b2.building_id WHERE mp.management_contract_id = mc.management_contract_id AND mp.project_id = COALESCE(u.project_id, b2.project_id))
+            )
+            LEFT JOIN buildings b ON u.building_id = b.building_id
+        )
+        SELECT
+            mc.management_contract_id,
+            mc.contract_number,
+            mc.customer_id,
+            CASE WHEN own.customer_type = 'COMPANY' AND COALESCE(TRIM(own.company_name), '') <> ''
+                 THEN own.company_name
+                 ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(own.first_name, ''), ' ', COALESCE(own.last_name, ''))), ''), own.company_name, 'Owner')
+            END AS owner_name,
+            mc.management_scope,
+            mc.fee_type,
+            COALESCE(mc.fee_rate, 0)::float AS fee_rate,
+            mc.billing_cycle,
+            mc.status,
+            mc.start_date::text AS start_date,
+            mc.end_date::text AS end_date,
+            (SELECT count(DISTINCT cmu.unit_id) FROM contract_managed_units cmu WHERE cmu.management_contract_id = mc.management_contract_id)::int AS units_count,
+            (SELECT count(DISTINCT cmu.building_id) FROM contract_managed_units cmu WHERE cmu.management_contract_id = mc.management_contract_id AND cmu.building_id IS NOT NULL)::int AS buildings_count,
+            (
+                SELECT count(DISTINCT cmu.unit_id)
+                FROM contract_managed_units cmu
+                WHERE cmu.management_contract_id = mc.management_contract_id
+                  AND (
+                      cmu.unit_status = 'RENTED'
+                      OR EXISTS (
+                          SELECT 1 FROM tenancies t
+                          WHERE t.status = 'ACTIVE'
+                            AND (
+                                t.unit_id = cmu.unit_id
+                                OR EXISTS (SELECT 1 FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id AND tu.unit_id = cmu.unit_id)
+                            )
+                      )
+                  )
+            )::int AS occupied_units_count,
+            COALESCE((
+                SELECT SUM(t_sub.rent_amount)
+                FROM (
+                    SELECT DISTINCT t.tenancy_id, t.rent_amount
+                    FROM tenancies t
+                    WHERE t.status = 'ACTIVE'
+                      AND (
+                          t.unit_id IN (SELECT cmu2.unit_id FROM contract_managed_units cmu2 WHERE cmu2.management_contract_id = mc.management_contract_id)
+                          OR EXISTS (
+                              SELECT 1 FROM tenancy_units tu2
+                              JOIN contract_managed_units cmu3 ON tu2.unit_id = cmu3.unit_id
+                              WHERE tu2.tenancy_id = t.tenancy_id AND cmu3.management_contract_id = mc.management_contract_id
+                          )
+                      )
+                ) t_sub
+            ), 0)::float AS active_annual_rent,
+            COALESCE((
+                SELECT SUM(cmu4.rent_price)
+                FROM contract_managed_units cmu4
+                WHERE cmu4.management_contract_id = mc.management_contract_id
+            ), 0)::float AS potential_annual_rent
+        FROM management_contracts mc
+        LEFT JOIN customers own ON mc.customer_id = own.customer_id
+        ORDER BY CASE WHEN mc.status = 'ACTIVE' THEN 0 ELSE 1 END, mc.start_date DESC NULLS LAST
+        """
+    )
+
+    pmc_contracts_list = []
+    estimated_agency_pmc_fees = 0.0
+    active_pmc_count = 0
+    for r in pmc_contracts_rows:
+        u_cnt = int(r["units_count"] or 0)
+        occ_cnt = int(r["occupied_units_count"] or 0)
+        occ_pct = round((occ_cnt / u_cnt * 100.0), 1) if u_cnt > 0 else 0.0
+        act_rent = float(r["active_annual_rent"] or 0.0)
+        fee_type_u = str(r["fee_type"] or "PERCENTAGE").upper()
+        fee_rate_f = float(r["fee_rate"] or 0.0)
+        if fee_type_u in ("PERCENT", "PERCENTAGE"):
+            est_fee = round(act_rent * (fee_rate_f / 100.0), 2)
+        else:
+            est_fee = round(fee_rate_f, 2)
+        if r["status"] == "ACTIVE":
+            active_pmc_count += 1
+            estimated_agency_pmc_fees += est_fee
+
+        pmc_contracts_list.append({
+            "management_contract_id": r["management_contract_id"],
+            "contract_number": r["contract_number"],
+            "owner_name": r["owner_name"],
+            "management_scope": r["management_scope"] or "UNITS",
+            "fee_type": r["fee_type"] or "PERCENTAGE",
+            "fee_rate": fee_rate_f,
+            "billing_cycle": r["billing_cycle"] or "ANNUAL",
+            "status": r["status"],
+            "start_date": r["start_date"],
+            "end_date": r["end_date"],
+            "units_count": u_cnt,
+            "buildings_count": int(r["buildings_count"] or 0),
+            "occupied_units_count": occ_cnt,
+            "vacant_units_count": max(0, u_cnt - occ_cnt),
+            "occupancy_rate_pct": occ_pct,
+            "active_annual_rent": act_rent,
+            "potential_annual_rent": float(r["potential_annual_rent"] or 0.0),
+            "estimated_agency_fee": est_fee,
+        })
+
+    managed_portfolio_row = await conn.fetchrow(
+        """
+        WITH all_managed_units AS (
+            SELECT DISTINCT u.unit_id, u.status, u.building_id, COALESCE(u.project_id, b.project_id) AS project_id, COALESCE(u.rent_price, 0) AS rent_price
+            FROM management_contracts mc
+            JOIN units u ON (
+                EXISTS (SELECT 1 FROM managed_units mu WHERE mu.management_contract_id = mc.management_contract_id AND mu.unit_id = u.unit_id)
+                OR EXISTS (SELECT 1 FROM managed_buildings mb WHERE mb.management_contract_id = mc.management_contract_id AND mb.building_id = u.building_id)
+                OR EXISTS (SELECT 1 FROM managed_projects mp LEFT JOIN buildings b2 ON u.building_id = b2.building_id WHERE mp.management_contract_id = mc.management_contract_id AND mp.project_id = COALESCE(u.project_id, b2.project_id))
+            )
+            LEFT JOIN buildings b ON u.building_id = b.building_id
+            WHERE mc.status = 'ACTIVE'
+        )
+        SELECT
+            count(*)::int AS total_managed_units,
+            count(*) FILTER (
+                WHERE amu.status = 'RENTED'
+                   OR EXISTS (
+                       SELECT 1 FROM tenancies t
+                       WHERE t.status = 'ACTIVE'
+                         AND (t.unit_id = amu.unit_id OR EXISTS (SELECT 1 FROM tenancy_units tu WHERE tu.tenancy_id = t.tenancy_id AND tu.unit_id = amu.unit_id))
+                   )
+            )::int AS occupied_managed_units,
+            count(*) FILTER (WHERE amu.status = 'RESERVED')::int AS reserved_managed_units,
+            count(DISTINCT amu.building_id) FILTER (WHERE amu.building_id IS NOT NULL)::int AS managed_buildings_count,
+            count(DISTINCT amu.project_id) FILTER (WHERE amu.project_id IS NOT NULL)::int AS managed_projects_count,
+            COALESCE(SUM(amu.rent_price), 0)::float AS total_managed_target_rent
+        FROM all_managed_units amu
+        """
+    )
+
+    tot_mgd_units = int(managed_portfolio_row["total_managed_units"] or 0)
+    occ_mgd_units = int(managed_portfolio_row["occupied_managed_units"] or 0)
+    res_mgd_units = int(managed_portfolio_row["reserved_managed_units"] or 0)
+    vac_mgd_units = max(0, tot_mgd_units - occ_mgd_units - res_mgd_units)
+    mgd_occ_pct = round((occ_mgd_units / tot_mgd_units * 100.0), 1) if tot_mgd_units > 0 else 0.0
+
+    tenancy_rent_row = await conn.fetchrow(
+        """
+        SELECT
+            count(*) FILTER (WHERE status = 'ACTIVE')::int AS active_tenancies_count,
+            COALESCE(SUM(rent_amount) FILTER (WHERE status = 'ACTIVE'), 0)::float AS total_active_annual_rent
+        FROM tenancies
+        """
+    )
+    rc_stats_row = await conn.fetchrow(
+        """
+        SELECT
+            COALESCE(SUM(amount_due), 0)::float AS rent_due_total,
+            COALESCE(SUM(amount_paid), 0)::float AS rent_collected_total,
+            COALESCE(SUM(amount_due - amount_paid) FILTER (WHERE status != 'PAID' AND (due_date IS NULL OR due_date >= CURRENT_DATE)), 0)::float AS rent_pending_total,
+            COALESCE(SUM(amount_due - amount_paid) FILTER (WHERE status != 'PAID' AND due_date < CURRENT_DATE), 0)::float AS rent_overdue_total,
+            count(*) FILTER (WHERE status != 'PAID' AND due_date < CURRENT_DATE)::int AS rent_overdue_count
+        FROM rent_collections
+        WHERE status != 'CANCELLED'
+        """
+    )
+    rent_due_tot = float(rc_stats_row["rent_due_total"] or 0.0)
+    rent_coll_tot = float(rc_stats_row["rent_collected_total"] or 0.0)
+    rent_coll_rate = round((rent_coll_tot / rent_due_tot * 100.0), 1) if rent_due_tot > 0 else 0.0
+
+    maint_row = await conn.fetchrow(
+        """
+        SELECT
+            (SELECT count(*) FROM maintenance_tickets WHERE status NOT IN ('CLOSED', 'RESOLVED'))::int AS open_tickets,
+            (SELECT count(*) FROM maintenance_tickets WHERE status IN ('CLOSED', 'RESOLVED'))::int AS closed_tickets,
+            (SELECT count(*) FROM maintenance_work_orders WHERE status NOT IN ('CANCELLED'))::int AS total_work_orders,
+            (SELECT COALESCE(SUM(COALESCE(total_amount, approved_amount, quoted_amount, 0)), 0) FROM maintenance_work_orders WHERE status != 'CANCELLED')::float AS total_maintenance_cost
+        """
+    )
+    yield_row = await conn.fetchrow(
+        """
+        SELECT
+            COALESCE(SUM(net_yield_amount) FILTER (WHERE status = 'PAID'), 0)::float AS distributed_yield,
+            COALESCE(SUM(net_yield_amount) FILTER (WHERE status IN ('DRAFT', 'APPROVED')), 0)::float AS pending_yield
+        FROM owner_yield_distributions
+        """
+    )
+
+    property_management_data = {
+        "total_contracts_count": len(pmc_contracts_list),
+        "active_contracts_count": active_pmc_count,
+        "managed_projects_count": int(managed_portfolio_row["managed_projects_count"] or 0),
+        "managed_buildings_count": int(managed_portfolio_row["managed_buildings_count"] or 0),
+        "total_managed_units": tot_mgd_units,
+        "occupied_managed_units": occ_mgd_units,
+        "reserved_managed_units": res_mgd_units,
+        "vacant_managed_units": vac_mgd_units,
+        "occupancy_rate_pct": mgd_occ_pct,
+        "active_tenancies_count": int(tenancy_rent_row["active_tenancies_count"] or 0),
+        "total_annual_rent_value": float(tenancy_rent_row["total_active_annual_rent"] or 0.0),
+        "total_managed_target_rent": float(managed_portfolio_row["total_managed_target_rent"] or 0.0),
+        "rent_due_total": rent_due_tot,
+        "rent_collected_total": rent_coll_tot,
+        "rent_pending_total": float(rc_stats_row["rent_pending_total"] or 0.0),
+        "rent_overdue_total": float(rc_stats_row["rent_overdue_total"] or 0.0),
+        "rent_overdue_count": int(rc_stats_row["rent_overdue_count"] or 0),
+        "rent_collection_rate_pct": rent_coll_rate,
+        "estimated_agency_pmc_fees": round(estimated_agency_pmc_fees, 2),
+        "distributed_owner_yield": float(yield_row["distributed_yield"] or 0.0),
+        "pending_owner_payouts": float(yield_row["pending_yield"] or 0.0),
+        "open_maintenance_tickets": int(maint_row["open_tickets"] or 0),
+        "closed_maintenance_tickets": int(maint_row["closed_tickets"] or 0),
+        "total_work_orders": int(maint_row["total_work_orders"] or 0),
+        "total_maintenance_cost": float(maint_row["total_maintenance_cost"] or 0.0),
+        "contracts_list": pmc_contracts_list[:10],
+    }
+
+    # ------------------------------------------------------------------
+    # 2. MARKETING CAMPAIGNS & LISTINGS (الحملات الإعلانية والعروض)
+    # ------------------------------------------------------------------
+    campaign_pnl_items = await compute_campaigns_pnl_rows(conn, limit=50)
+    tot_camp_budget = sum(float(c.budget or 0.0) for c in campaign_pnl_items)
+    tot_camp_spend = sum(float(c.actual_spend or 0.0) for c in campaign_pnl_items)
+    tot_impr = sum(int(c.impressions_count or 0) for c in campaign_pnl_items)
+    tot_clicks = sum(int(c.clicks_count or 0) for c in campaign_pnl_items)
+    tot_attr_leads = sum(int(c.leads_count or 0) for c in campaign_pnl_items)
+    tot_qual_leads = sum(int(c.qualified_leads_count or 0) for c in campaign_pnl_items)
+    tot_won_deals = sum(int(c.won_deals_count or 0) for c in campaign_pnl_items)
+    tot_won_val = sum(float(c.won_deals_value or 0.0) for c in campaign_pnl_items)
+    tot_brok_rev = round(sum(float(c.agency_brokerage_revenue or 0.0) for c in campaign_pnl_items), 2)
+    tot_pmc_rev = round(sum(float(c.agency_pmc_revenue or 0.0) for c in campaign_pnl_items), 2)
+    tot_owner_ad_rev = round(sum(float(c.owner_ad_revenue or 0.0) for c in campaign_pnl_items), 2)
+    tot_brok_comm_cost = round(sum(float(c.broker_commissions_cost or 0.0) for c in campaign_pnl_items), 2)
+    tot_mkt_net_pnl = round(sum(float(c.net_agency_profit or 0.0) for c in campaign_pnl_items), 2)
+
+    eff_cost_base = tot_camp_spend if tot_camp_spend > 0 else tot_camp_budget
+    overall_roas_pct = round((tot_won_val / eff_cost_base * 100.0), 1) if eff_cost_base > 0 else 0.0
+    lead_win_rate_pct = round((tot_won_deals / tot_attr_leads * 100.0), 1) if tot_attr_leads > 0 else 0.0
+    ctr_pct = round((tot_clicks / tot_impr * 100.0), 2) if tot_impr > 0 else 0.0
+    budget_util_pct = round((tot_camp_spend / tot_camp_budget * 100.0), 1) if tot_camp_budget > 0 else 0.0
+
+    listings_stats_row = await conn.fetchrow(
+        """
+        SELECT
+            count(*)::int AS total_listings,
+            count(*) FILTER (WHERE status = 'PUBLISHED')::int AS published_listings,
+            count(*) FILTER (WHERE status != 'PUBLISHED')::int AS inactive_listings,
+            (
+                SELECT count(DISTINCT u_av.unit_id)
+                FROM listings lst
+                LEFT JOIN listing_units lu ON lst.listing_id = lu.listing_id
+                JOIN units u_av ON u_av.unit_id = COALESCE(lu.unit_id, lst.unit_id)
+                WHERE lst.status = 'PUBLISHED' AND u_av.status = 'AVAILABLE'
+            )::int AS available_listed_units
+        FROM listings
+        """
+    )
+
+    mkt_inv_row = await conn.fetchrow(
+        """
+        SELECT
+            COALESCE(SUM(total_amount) FILTER (WHERE COALESCE(direction, 'AR') = 'AP'), 0)::float AS ap_invoiced,
+            COALESCE(SUM(amount_paid) FILTER (WHERE COALESCE(direction, 'AR') = 'AP'), 0)::float AS ap_paid,
+            COALESCE(SUM(total_amount - amount_paid) FILTER (WHERE COALESCE(direction, 'AR') = 'AP' AND status != 'PAID'), 0)::float AS ap_pending,
+            COALESCE(SUM(total_amount) FILTER (WHERE COALESCE(direction, 'AR') = 'AR'), 0)::float AS ar_invoiced,
+            COALESCE(SUM(amount_paid) FILTER (WHERE COALESCE(direction, 'AR') = 'AR'), 0)::float AS ar_collected
+        FROM invoices
+        WHERE campaign_id IS NOT NULL AND status != 'CANCELLED'
+        """
+    )
+
+    channel_map: Dict[str, Dict[str, Any]] = {}
+    campaigns_table = []
+    for c in campaign_pnl_items:
+        ch = (c.channel or "OTHER").upper()
+        if ch not in channel_map:
+            channel_map[ch] = {
+                "channel": ch,
+                "campaigns_count": 0,
+                "budget": 0.0,
+                "spend": 0.0,
+                "leads": 0,
+                "qualified_leads": 0,
+                "won_deals": 0,
+                "won_value": 0.0,
+                "net_pnl": 0.0,
+            }
+        cm = channel_map[ch]
+        cm["campaigns_count"] += 1
+        cm["budget"] += float(c.budget or 0.0)
+        cm["spend"] += float(c.actual_spend or 0.0)
+        cm["leads"] += int(c.leads_count or 0)
+        cm["qualified_leads"] += int(c.qualified_leads_count or 0)
+        cm["won_deals"] += int(c.won_deals_count or 0)
+        cm["won_value"] += float(c.won_deals_value or 0.0)
+        cm["net_pnl"] = round(cm["net_pnl"] + float(c.net_agency_profit or 0.0), 2)
+
+        campaigns_table.append({
+            "campaign_id": c.campaign_id,
+            "name": c.name,
+            "channel": c.channel,
+            "status": c.status,
+            "rega_ad_license_number": c.rega_ad_license_number,
+            "target_asset": c.building_name or c.project_name or c.management_contract_number or "--",
+            "funding_source": c.funding_source,
+            "budget": float(c.budget or 0.0),
+            "actual_spend": float(c.actual_spend or 0.0),
+            "listings_count": int(c.listings_count or 0),
+            "leads_count": int(c.leads_count or 0),
+            "qualified_leads_count": int(c.qualified_leads_count or 0),
+            "won_deals_count": int(c.won_deals_count or 0),
+            "won_deals_value": float(c.won_deals_value or 0.0),
+            "roas_percent": float(c.roas or 0.0),
+            "agency_brokerage_revenue": float(c.agency_brokerage_revenue or 0.0),
+            "agency_pmc_revenue": float(c.agency_pmc_revenue or 0.0),
+            "agency_net_profit_loss": float(c.net_agency_profit or 0.0),
+            "open_tasks_count": int(c.open_tasks_count or 0),
+            "current_task_title": c.current_task_title,
+        })
+
+    marketing_campaigns_data = {
+        "total_campaigns": len(campaign_pnl_items),
+        "active_campaigns": sum(1 for c in campaign_pnl_items if (c.status or "").upper() == "ACTIVE"),
+        "completed_campaigns": sum(1 for c in campaign_pnl_items if (c.status or "").upper() == "COMPLETED"),
+        "total_listings": int(listings_stats_row["total_listings"] or 0),
+        "published_listings": int(listings_stats_row["published_listings"] or 0),
+        "inactive_listings": int(listings_stats_row["inactive_listings"] or 0),
+        "available_listed_units": int(listings_stats_row["available_listed_units"] or 0),
+        "total_allocated_budget": round(tot_camp_budget, 2),
+        "total_actual_spend": round(tot_camp_spend, 2),
+        "budget_utilization_pct": budget_util_pct,
+        "vendor_ap_invoiced": float(mkt_inv_row["ap_invoiced"] or 0.0),
+        "vendor_ap_paid": float(mkt_inv_row["ap_paid"] or 0.0),
+        "vendor_ap_pending": float(mkt_inv_row["ap_pending"] or 0.0),
+        "owner_ar_invoiced": float(mkt_inv_row["ar_invoiced"] or 0.0),
+        "owner_ar_collected": float(mkt_inv_row["ar_collected"] or 0.0),
+        "impressions_total": tot_impr,
+        "clicks_total": tot_clicks,
+        "ctr_pct": ctr_pct,
+        "attributed_leads_total": tot_attr_leads,
+        "qualified_leads_total": tot_qual_leads,
+        "won_deals_total": tot_won_deals,
+        "lead_to_win_rate_pct": lead_win_rate_pct,
+        "won_deals_value": round(tot_won_val, 2),
+        "overall_roas_pct": overall_roas_pct,
+        "agency_brokerage_revenue": tot_brok_rev,
+        "agency_pmc_revenue": tot_pmc_rev,
+        "owner_ad_revenue": tot_owner_ad_rev,
+        "broker_commissions_cost": tot_brok_comm_cost,
+        "agency_net_profit_loss": tot_mkt_net_pnl,
+        "channels_breakdown": sorted(channel_map.values(), key=lambda x: x["won_value"], reverse=True),
+        "campaigns_list": campaigns_table[:10],
+    }
+
+    # ------------------------------------------------------------------
+    # 3. EXECUTIVE MANAGERIAL & FINANCIAL ANALYTICS (مؤشرات المدراء الشاملة)
+    # ------------------------------------------------------------------
+    inv_breakdown_row = await conn.fetchrow(
+        """
+        SELECT
+            (SELECT count(*) FROM projects)::int AS total_projects,
+            (SELECT count(*) FROM buildings)::int AS total_buildings,
+            count(*)::int AS total_units,
+            count(*) FILTER (WHERE status = 'AVAILABLE')::int AS available_units,
+            count(*) FILTER (WHERE status = 'RESERVED')::int AS reserved_units,
+            count(*) FILTER (WHERE status = 'RENTED')::int AS rented_units,
+            count(*) FILTER (WHERE status = 'SOLD')::int AS sold_units,
+            count(*) FILTER (WHERE status NOT IN ('AVAILABLE', 'RESERVED', 'RENTED', 'SOLD'))::int AS other_units,
+            COALESCE(SUM(asking_price) FILTER (WHERE status = 'AVAILABLE'), 0)::float AS available_sales_portfolio_val,
+            COALESCE(SUM(rent_price) FILTER (WHERE status = 'AVAILABLE'), 0)::float AS available_rent_portfolio_val
+        FROM units
+        """
+    )
+    tot_u = max(1, int(inv_breakdown_row["total_units"] or 0))
+
+    gov_row = await conn.fetchrow(
+        """
+        SELECT
+            (SELECT count(*) FROM branches WHERE status = 'ACTIVE')::int AS active_branches,
+            (SELECT count(*) FROM users WHERE status = 'ACTIVE')::int AS active_staff,
+            count(*)::int AS total_tasks,
+            count(*) FILTER (WHERE status = 'COMPLETED')::int AS completed_tasks,
+            count(*) FILTER (WHERE status IN ('OPEN', 'PENDING', 'IN_PROGRESS'))::int AS pending_tasks,
+            count(*) FILTER (WHERE status IN ('OPEN', 'PENDING', 'IN_PROGRESS') AND due_at IS NOT NULL AND due_at < NOW())::int AS overdue_tasks,
+            count(*) FILTER (WHERE status = 'COMPLETED' AND due_at IS NOT NULL AND completed_at IS NOT NULL AND completed_at <= due_at)::int AS completed_on_time,
+            count(*) FILTER (WHERE due_at IS NOT NULL AND (due_at <= NOW() OR (status = 'COMPLETED' AND completed_at <= due_at)))::int AS due_eligible_tasks
+        FROM tasks
+        """
+    )
+    due_elig = int(gov_row["due_eligible_tasks"] or 0)
+    on_time_pct = round((int(gov_row["completed_on_time"] or 0) / due_elig * 100.0), 1) if due_elig > 0 else 100.0
+
+    fin_pnl_row = await conn.fetchrow(
+        """
+        SELECT
+            COALESCE((SELECT SUM(contract_value) FROM contracts WHERE contract_type = 'SALE' AND status IN ('ACTIVE', 'SIGNED')), 0)::float AS gross_sales_volume,
+            COALESCE((SELECT count(*) FROM contracts WHERE contract_type = 'SALE' AND status IN ('ACTIVE', 'SIGNED')), 0)::int AS sales_contracts_count,
+            COALESCE((SELECT SUM(contract_value) FROM contracts WHERE contract_type = 'RENT' AND status IN ('ACTIVE', 'SIGNED')), 0)::float AS gross_rental_contracts_volume,
+            COALESCE((SELECT count(*) FROM contracts WHERE contract_type = 'RENT' AND status IN ('ACTIVE', 'SIGNED')), 0)::int AS rental_contracts_count,
+            COALESCE((
+                SELECT SUM(
+                    CASE
+                        WHEN inv.vat_amount > 0 THEN ROUND(inv.vat_amount / 0.15, 2)
+                        ELSE inv.subtotal
+                    END
+                )
+                FROM invoices inv
+                WHERE inv.status != 'CANCELLED'
+                  AND COALESCE(inv.direction, 'AR') = 'AR'
+                  AND COALESCE(inv.transaction_type, 'SALE') != 'MARKETING'
+                  AND inv.payer_type = 'CUSTOMER'
+            ), 0)::float AS agency_brokerage_earned,
+            COALESCE((SELECT SUM(vat_amount) FROM invoices WHERE status != 'CANCELLED' AND COALESCE(direction, 'AR') = 'AR'), 0)::float AS vat_output_total,
+            COALESCE((SELECT SUM(contract_value * 0.05) FROM contracts WHERE contract_type = 'SALE' AND status NOT IN ('CANCELLED', 'DRAFT')), 0)::float AS rett_5_total,
+            COALESCE((SELECT SUM(amount) FROM commissions WHERE status = 'PAID'), 0)::float AS commissions_paid,
+            COALESCE((SELECT SUM(amount) FROM commissions WHERE status IN ('PENDING', 'APPROVED')), 0)::float AS commissions_payable
+        """
+    )
+
+    brok_earned = float(fin_pnl_row["agency_brokerage_earned"] or 0.0)
+    pmc_earned = round(estimated_agency_pmc_fees, 2)
+    mkt_ar_earned = round(tot_owner_ad_rev, 2)
+    gross_agency_rev = round(brok_earned + pmc_earned + mkt_ar_earned, 2)
+
+    comm_paid = float(fin_pnl_row["commissions_paid"] or 0.0)
+    comm_payable = float(fin_pnl_row["commissions_payable"] or 0.0)
+    comm_total_cost = round(comm_paid + comm_payable, 2)
+    mkt_spend_cost = round(tot_camp_spend, 2)
+    total_direct_costs = round(comm_total_cost + mkt_spend_cost, 2)
+    net_operating_income = round(gross_agency_rev - total_direct_costs, 2)
+
+    pipeline_stages_rows = await conn.fetch(
+        """
+        SELECT
+            CASE
+                WHEN stage IN ('WON', 'CLOSED_WON') THEN 'WON'
+                WHEN stage IN ('LOST', 'CLOSED_LOST') THEN 'LOST'
+                WHEN stage IN ('RESERVATION', 'CONTRACT', 'CLOSING') THEN 'RESERVATION_CONTRACT'
+                WHEN stage IN ('OFFER', 'PROPOSAL', 'NEGOTIATION') THEN 'OFFER_NEGOTIATION'
+                WHEN stage IN ('VIEWING') THEN 'VIEWING'
+                ELSE 'QUALIFIED_DISCOVERY'
+            END AS stage_bucket,
+            count(*)::int AS opps_count,
+            COALESCE(SUM(expected_value), 0)::float AS total_value
+        FROM opportunities
+        GROUP BY 1
+        """
+    )
+    stage_buckets = {r["stage_bucket"]: {"count": int(r["opps_count"]), "value": float(r["total_value"])} for r in pipeline_stages_rows}
+
+    executive_analytics_data = {
+        "inventory": {
+            "total_projects": int(inv_breakdown_row["total_projects"] or 0),
+            "total_buildings": int(inv_breakdown_row["total_buildings"] or 0),
+            "total_units": int(inv_breakdown_row["total_units"] or 0),
+            "available_units": int(inv_breakdown_row["available_units"] or 0),
+            "reserved_units": int(inv_breakdown_row["reserved_units"] or 0),
+            "rented_units": int(inv_breakdown_row["rented_units"] or 0),
+            "sold_units": int(inv_breakdown_row["sold_units"] or 0),
+            "other_units": int(inv_breakdown_row["other_units"] or 0),
+            "available_pct": round(int(inv_breakdown_row["available_units"] or 0) / tot_u * 100.0, 1),
+            "reserved_pct": round(int(inv_breakdown_row["reserved_units"] or 0) / tot_u * 100.0, 1),
+            "rented_pct": round(int(inv_breakdown_row["rented_units"] or 0) / tot_u * 100.0, 1),
+            "sold_pct": round(int(inv_breakdown_row["sold_units"] or 0) / tot_u * 100.0, 1),
+            "available_sales_portfolio_val": float(inv_breakdown_row["available_sales_portfolio_val"] or 0.0),
+            "available_rent_portfolio_val": float(inv_breakdown_row["available_rent_portfolio_val"] or 0.0),
+        },
+        "governance_sla": {
+            "active_branches": int(gov_row["active_branches"] or 0),
+            "active_staff": int(gov_row["active_staff"] or 0),
+            "total_tasks": int(gov_row["total_tasks"] or 0),
+            "completed_tasks": int(gov_row["completed_tasks"] or 0),
+            "pending_tasks": int(gov_row["pending_tasks"] or 0),
+            "overdue_tasks": int(gov_row["overdue_tasks"] or 0),
+            "on_time_rate_pct": on_time_pct,
+        },
+        "pipeline_stages": stage_buckets,
+        "financial_pnl": {
+            "gross_sales_volume": float(fin_pnl_row["gross_sales_volume"] or 0.0),
+            "sales_contracts_count": int(fin_pnl_row["sales_contracts_count"] or 0),
+            "gross_rental_volume": float(fin_pnl_row["gross_rental_contracts_volume"] or 0.0),
+            "rental_contracts_count": int(fin_pnl_row["rental_contracts_count"] or 0),
+            "total_closed_volume": round(float(fin_pnl_row["gross_sales_volume"] or 0.0) + float(fin_pnl_row["gross_rental_contracts_volume"] or 0.0), 2),
+            "agency_brokerage_earned": round(brok_earned, 2),
+            "agency_pmc_fees_earned": pmc_earned,
+            "marketing_owner_ar_earned": mkt_ar_earned,
+            "gross_agency_revenue": gross_agency_rev,
+            "broker_commissions_paid": round(comm_paid, 2),
+            "broker_commissions_payable": round(comm_payable, 2),
+            "broker_commissions_total": comm_total_cost,
+            "marketing_spend_cost": mkt_spend_cost,
+            "total_direct_costs": total_direct_costs,
+            "net_operating_income": net_operating_income,
+            "operating_margin_pct": round((net_operating_income / gross_agency_rev * 100.0), 1) if gross_agency_rev > 0 else 0.0,
+            "vat_output_15_total": float(fin_pnl_row["vat_output_total"] or 0.0),
+            "rett_5_monitored_total": float(fin_pnl_row["rett_5_total"] or 0.0),
+        },
+    }
+
+    return ResponseEnvelope(
+        data={
+            "scope_info": {
+                "scope": effective_scope,
+                "branch_id": effective_branch_id,
+                "user_id": effective_user_id,
+            },
+            "property_management": property_management_data,
+            "marketing_campaigns": marketing_campaigns_data,
+            "executive_analytics": executive_analytics_data,
+        },
+        meta=BaseMeta(),
+    )
+
 
 
 

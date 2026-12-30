@@ -18,6 +18,9 @@ class ManagementSummaryOut(BaseModel):
 class TenancyOut(BaseModel):
     tenancy_id: str
     unit_id: str
+    unit_ids: Optional[List[str]] = None
+    units_count: Optional[int] = 1
+    units: Optional[List[dict]] = None
     unit_number: Optional[str] = None
     tenant_customer_id: str
     tenant_name: Optional[str] = None
@@ -40,7 +43,8 @@ class TenancyOut(BaseModel):
     notes: Optional[str] = None
 
 class TenancyCreateIn(BaseModel):
-    unit_id: str
+    unit_id: Optional[str] = None
+    unit_ids: Optional[List[str]] = None
     tenant_customer_id: str
     contract_number: Optional[str] = None
     ejar_contract_number: Optional[str] = None

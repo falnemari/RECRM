@@ -75,6 +75,32 @@ def test_item1_default_lead_assignee_branch_manager_or_general_manager():
         if bm_ids:
             assert lead_with_city["assigned_user_id"] in bm_ids
 
+        # Case C: Both unassigned RENT lead and RENT lead explicitly assigned to Branch Manager
+        # must spawn TASK_LEAD_ASSIGN (not TASK_RENT_LEAD_CONTACT_QUALIFY) so the manager assigns a broker.
+        for label, explicit_mgr in [("unassigned_rent", None), ("explicit_bm_rent", next(iter(bm_ids), None))]:
+            if label == "explicit_bm_rent" and not explicit_mgr:
+                continue
+            r_rent = client.post(
+                "/api/v1/leads",
+                json={
+                    "customer_id": cust_id,
+                    "lead_source": "WEBSITE",
+                    "inquiry_type": "RENT",
+                    "preferred_city_id": city_id,
+                    "assigned_user_id": explicit_mgr,
+                    "notes": f"Verify TASK_LEAD_ASSIGN routing ({label})",
+                },
+                headers=headers,
+            )
+            assert r_rent.status_code in (200, 201), r_rent.text
+            lid = r_rent.json()["data"]["lead_id"]
+            t_res = client.get(f"/api/v1/tasks?lead_id={lid}", headers=headers)
+            assert t_res.status_code == 200
+            tasks_for_lead = t_res.json()["data"]
+            assert any(t["template_id"] == "TASK_LEAD_ASSIGN" for t in tasks_for_lead), (
+                f"{label} spawned {[t['template_id'] for t in tasks_for_lead]} instead of TASK_LEAD_ASSIGN"
+            )
+
 
 def test_item2_unit_status_displayed_in_task_qualification_tab():
     """

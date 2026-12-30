@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/Python-3.14%20%7C%203.12-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.161.1-009688.svg)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18%20%7C%2016-336791.svg)](https://www.postgresql.org/)
-[![Tests](https://img.shields.io/badge/Tests-198%20Passed%20(100%25)-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-62%20Suites%20(100%25%20on%20redb)-brightgreen.svg)]()
 [![Compliance](https://img.shields.io/badge/Compliance-REGA%20%7C%20Ejar%20%7C%20ZATCA%20%7C%20Taqeem-green.svg)]()
 
 A comprehensive, production-ready Real Estate Customer Relationship Management (CRM), Enterprise Brokerage Pipeline, and Property Management system tailored specifically to the statutory regulations and market practices of the Kingdom of Saudi Arabia.
@@ -40,10 +40,10 @@ Rather than forcing every customer down an identical path, RECRM recognizes the 
 
 ## 📊 Current Implementation Status
 
-- **Status**: **Stage 1 & Stage 2 Transition Completed** (Production-Grade Operational System).
-- **Backend Quality**: 198 automated unit and integration tests passing (**100% pass rate**).
-- **Database**: 53 PostgreSQL tables, 45 sequences, zero orphaned records, full referential integrity.
-- **Frontend**: 12 operational portals built in responsive Vanilla HTML5/CSS3/JavaScript with RTL-first layout, Cairo/Tajawal typography, and dual-language (Arabic/English) support.
+- **Status**: **Full Enterprise Brokerage, Hierarchical Property Management (PMC) & Marketing P&L System Completed**.
+- **Backend Quality**: **319 API operations across 242 REST paths**; **62 automated Pytest suites** passing (**100% pass rate on isolated `redb`**).
+- **Database**: **63 PostgreSQL tables & 47 sequences**, dual-database isolation (`re_db` live UI vs. `redb` automated testing), row-level & advisory concurrency locks.
+- **Frontend**: 12 operational portals built in responsive Vanilla HTML5/CSS3/JavaScript with RTL-first layout, SVG brand identity (`favicon.svg`), zero-horizontal-scroll executive dashboard, 8 modular Task scripts (`src/ui/js/tasks/01..08.js`), and dual-language (Arabic/English) support.
 
 ---
 
@@ -81,15 +81,15 @@ Rather than forcing every customer down an identical path, RECRM recognizes the 
    - Value Added Tax (VAT): 15% on brokerage fees.
    - Real Estate Transaction Tax (RETT / ضريبة التصرفات العقارية): 5% on property purchases.
    - Agent compensation schemes: Salaried, Pure Commission, or Hybrid.
-6. **Property Management & Maintenance**:
-   - Tenancy contracts with scheduled rent installment generation.
-   - Maintenance work orders, priority triage, vendor assignments, and expense tracking.
-   - Periodic owner yield distributions and balance reconciliation.
-7. **Official Document Generation (`DocumentTemplates`)**:
-   - Authentic HTML documents for due diligence reports, Taqeem valuations, RETT tax notices, commercial offers, reservations, and ZATCA-compliant invoices.
-8. **Role-Based Access Control (RBAC) & Scoping**:
-   - Granular roles: `SYS_ADMIN`, `GENERAL_MANAGER`, `SALES_MANAGER`, `SALES_AGENT`, `LEASING_AGENT`, `ACCOUNTANT`, `PROPERTY_MANAGER`, `DOCUMENT_CONTROL`, `MARKETING`, `AUDITOR`.
-   - Data scoping: `GLOBAL` (all records), `BRANCH` (branch records), and `OWN` (frontline agent records).
+6. **Hierarchical Property Management (PMC) & Multi-Unit Commercial Leasing**:
+   - PMC contracts covering entire Projects (`managed_projects`), Buildings (`managed_buildings`), or individual Units (`managed_units`) with `auto_include_future_units`, multi-deeds (`asset_deeds`), co-ownership/POA (`asset_ownerships`), and downward inheritance of ownership, photos/floor plans, and active legal documents.
+   - Single- and multi-unit tenancy agreements with post-viewing unit subset selection (`TASK_VIEWING_REPORT`), scheduled rent installments, automated broker unit handover (`TASK_CONTRACT_HANDOVER`), maintenance work orders, and periodic owner yield distributions.
+7. **Marketing Campaigns, Multi-Unit Listings & 7-Stage Ad Billing Workflow**:
+   - 7-stage guided workflow (`TASK_MKT_DEFINE_SCOPE` 1/7 through `TASK_MKT_CLOSE_SETTLE` 7/7) with REGA FAL ad permit tracking, idempotent ad contracts, vendor `AP` & owner `AR` billing, pre-launch payment gating, multi-unit bundle listings (`listing_units`) with dynamic remaining-unit pricing, and True Agency Net Marketing P&L.
+8. **Official Document Generation & Vault (`DocumentTemplates`)**:
+   - 51 official Saudi document categories (electronic deeds, RER deeds, Sharia POA, PMC agreements, Ejar/sale contracts, handover protocols, advertising media contracts, REGA FAL authorizations, campaign execution orders, and ZATCA tax invoices).
+9. **Role-Based Access Control (RBAC) & Executive Dashboard Intelligence**:
+   - Granular roles & data scopes (`GLOBAL`, `BRANCH`, `TEAM`, `OWN`) across a modern, zero-horizontal-scroll Executive Dashboard with 5 category views (`All`, `Sales & Leasing`, `PMC`, `Marketing`, `Executive P&L & Inventory`) and SVG radial gauges.
 
 ---
 
@@ -116,7 +116,9 @@ RECRM/
 │   ├── 14_SECURITY_REVIEW.md
 │   ├── 15_CODE_REVIEW_REPORT.md
 │   ├── 16_KNOWN_ISSUES_AND_RECOMMENDATIONS.md
-│   └── 17_GLOSSARY.md
+│   ├── 17_GLOSSARY.md
+│   ├── 18_DASHBOARD_COMPREHENSIVE_GUIDE.md
+│   └── 19_PROPERTY_MANAGEMENT_AND_MARKETING_COMPREHENSIVE_GUIDE.md
 ├── scripts/                            # Database migrations, seeders, and reset tools
 │   ├── reset_database.py              # Operational data reset script
 │   ├── migrate_cancellation_workflow.py

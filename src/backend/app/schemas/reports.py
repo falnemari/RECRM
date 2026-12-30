@@ -83,6 +83,10 @@ class OpportunityFunnelItem(BaseModel):
     agent_name: Optional[str] = None
     unit_id: Optional[str] = None
     unit_number: Optional[str] = None
+    unit_numbers: List[str] = []
+    units_count: int = 1
+    unit_breakdown_summary: Optional[str] = None
+    contract_number: Optional[str] = None
     building_name: Optional[str] = None
     project_name: Optional[str] = None
     inquiry_type: Optional[str] = None

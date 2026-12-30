@@ -2044,7 +2044,54 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
         </div>
         """
 
-    installments_table = ""
+    units_breakdown = meta.get("units_breakdown") or []
+    multi_units_table = ""
+    if isinstance(units_breakdown, list) and len(units_breakdown) > 1:
+        tot_area_val = sum(float(u.get("area_sqm") or 0.0) for u in units_breakdown)
+        tot_rent_val = sum(float(u.get("allocated_rent_amount") or u.get("base_rent_price") or 0.0) for u in units_breakdown)
+        u_rows_html = "".join([
+            f"""
+            <tr>
+                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700;">{idx + 1}</td>
+                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-family:monospace; font-weight:800; color:#1e3a8a;">#{u.get('unit_number', '--')}</td>
+                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0;">{u.get('property_type_name_ar') or 'وحدة عقارية'}</td>
+                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0;">{u.get('floor_label', '--')}</td>
+                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0;">{float(u.get('area_sqm') or 0.0):,.2f} م²</td>
+                <td style="padding:6px 10px; border-bottom:1px solid #e2e8f0; font-weight:700; color:#15803d;">{float(u.get('allocated_rent_amount') or u.get('base_rent_price') or 0.0):,.2f} ر.س</td>
+            </tr>
+            """
+            for idx, u in enumerate(units_breakdown)
+        ])
+        multi_units_table = f"""
+        <div style="margin-top:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <div style="font-weight:700; color:#0f172a; font-size:0.92em;">🏢 بيان الوحدات العقارية المشمولة في العقد الموحد ({len(units_breakdown)} وحدات):</div>
+                <div style="font-size:0.82em; color:#1e3a8a; font-weight:700;">إجمالي المساحة: {tot_area_val:,.2f} م² | الإجمالي السنوي: {tot_rent_val:,.2f} ر.س</div>
+            </div>
+            <table style="width:100%; border-collapse:collapse; font-size:0.84em; background:#fff; border:1px solid #cbd5e1; border-radius:6px; overflow:hidden;">
+                <thead>
+                    <tr style="background:#f1f5f9; color:#334155; font-weight:700; text-align:right;">
+                        <th style="padding:8px 10px; border-bottom:1px solid #cbd5e1;">م</th>
+                        <th style="padding:8px 10px; border-bottom:1px solid #cbd5e1;">رقم الوحدة</th>
+                        <th style="padding:8px 10px; border-bottom:1px solid #cbd5e1;">التصنيف</th>
+                        <th style="padding:8px 10px; border-bottom:1px solid #cbd5e1;">الطابق</th>
+                        <th style="padding:8px 10px; border-bottom:1px solid #cbd5e1;">المساحة</th>
+                        <th style="padding:8px 10px; border-bottom:1px solid #cbd5e1;">القيمة الإيجارية السنوية المخصصة</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {u_rows_html}
+                    <tr style="background:#f0fdf4; font-weight:800; color:#14532d;">
+                        <td colspan="4" style="padding:8px 10px;">الإجمالي المجمّع للعقد الموحد ({len(units_breakdown)} وحدات)</td>
+                        <td style="padding:8px 10px;">{tot_area_val:,.2f} م²</td>
+                        <td style="padding:8px 10px;">{tot_rent_val:,.2f} ر.س</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        """
+
+    installments_table = multi_units_table
     if meta.get("installments") and len(meta["installments"]) > 0:
         inst_rows = "".join([
             f"""
@@ -2059,7 +2106,7 @@ def render_contract_document(doc: Dict[str, Any], meta: Dict[str, Any]) -> str:
             """
             for idx, inst in enumerate(meta["installments"])
         ])
-        installments_table = f"""
+        installments_table = multi_units_table + f"""
         <div style="margin-top:16px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                 <div style="font-weight:700; color:#0f172a; font-size:0.92em;">📅 جدول دفعات وأقساط العقد المعتمد في شبكة إيجار:</div>
@@ -2272,8 +2319,9 @@ def render_commission_settlement(doc: Dict[str, Any], meta: Dict[str, Any]) -> s
         <div class="info-item"><span class="info-label">الوحدة العقارية:</span><span class="info-val">{unit_ref}</span></div>
         <div class="info-item"><span class="info-label">إجمالي قيمة الصفقة:</span><span class="info-val">{deal_value:,.2f} ريال سعودي</span></div>
         <div class="info-item"><span class="info-label">حالة الصرف البنكي:</span><span class="info-val" style="color:#15803d; font-weight:700;">{status_ar}</span></div>
-        <div class="info-item"><span class="info-label">الحساب البنكي (IBAN):</span><span class="info-val" style="font-family:monospace; font-size:0.9em;">{iban}</span></div>
-        <div class="info-item"><span class="info-label">تاريخ الاعتماد والصرف:</span><span class="info-val">📅 {paid_date}</span></div>
+        <div class="info-item"><span class="info-label">الحساب البنكي (IBAN):</span><span class="info-val" style="font-family:monospace; font-size:0.9em;">{meta.get("bank_name") + " — " if meta.get("bank_name") else ""}{iban}</span></div>
+        <div class="info-item"><span class="info-label">تاريخ الاعتماد والصرف:</span><span class="info-val">📅 {meta.get("payout_date") or paid_date}</span></div>
+        {f'<div class="info-item"><span class="info-label">مرجع القيد / الحوالة:</span><span class="info-val" style="font-family:monospace; font-weight:700;">{meta.get("journal_reference")}</span></div>' if meta.get("journal_reference") else ''}
     </div>
 
     <!-- تفاصيل الاحتساب المحاسبي المعتمد -->
@@ -3839,6 +3887,13 @@ def render_handover_protocol_document(doc: Dict[str, Any], meta: Dict[str, Any])
         </div>
         """
 
+    keys_cnt = meta.get("keys_handed_count")
+    keys_desc = f"تم تسليم ({keys_cnt}) نسخ مفاتيح / بطاقات دخول أصلية للمستلم" if keys_cnt else "تسليم كافة النسخ الأصلية للمستلم"
+    elec_desc = f"قراءة / رقم العداد عند التسليم: {meta.get('electricity_meter_reading')}" if meta.get("electricity_meter_reading") else "خلو العداد من أي مبالغ سابقة لتاريخ التسليم"
+    water_desc = f"قراءة / رقم العداد عند التسليم: {meta.get('water_meter_reading')}" if meta.get("water_meter_reading") else "التمديدات والعدادات تعمل بحالة سليمة"
+    cond_desc = meta.get("inspection_condition") or "تم الفحص الميداني ومطابقة المواصفات المعتمدة"
+    h_date = str(meta.get("handover_date") or doc.get("issued_at") or date.today())[:16].replace("T", " ")
+
     return f"""
     <div class="doc-title-block">
         <h3>محضر الفحص والاستلام والتسليم النهائي للعقار ونقل الخدمات</h3>
@@ -3849,17 +3904,17 @@ def render_handover_protocol_document(doc: Dict[str, Any], meta: Dict[str, Any])
         <div class="info-item"><span class="info-label">الطرف المسلِّم:</span><span class="info-val" style="font-weight:700;">{party_a}</span></div>
         <div class="info-item"><span class="info-label">الطرف المستلِم:</span><span class="info-val" style="font-weight:700;">{party_b}</span></div>
         <div class="info-item"><span class="info-label">العين العقارية المسلمة:</span><span class="info-val">{prop_name}</span></div>
-        <div class="info-item"><span class="info-label">رقم العقد المرتبط:</span><span class="info-val" style="font-family:monospace;">{con_no}</span></div>
+        <div class="info-item"><span class="info-label">رقم العقد وتاريخ التسليم:</span><span class="info-val" style="font-family:monospace;">{con_no} • 📅 {h_date}</span></div>
     </div>
 
     <div class="section-title">قائمة الفحص الميداني وتصفية عدادات الخدمات واستلام المفاتيح</div>
     <table class="data-table">
         <thead><tr><th>بند التسليم والفحص</th><th>الحالة عند التسليم</th><th>البيان والتوثيق</th></tr></thead>
         <tbody>
-            <tr><td>المفاتيح وأجهزة التحكم وكروت الدخول</td><td style="color:#15803d; font-weight:700;">✓ تم التسليم كاملاً</td><td>تسليم كافة النسخ الأصلية للمستلم</td></tr>
-            <tr><td>عداد الكهرباء المستقل وتصفية المديونية</td><td style="color:#15803d; font-weight:700;">✓ مصفى وجاهز للنقل</td><td>خلو العداد من أي مبالغ سابقة لتاريخ التسليم</td></tr>
-            <tr><td>عداد المياه والمرافق المشتركة</td><td style="color:#15803d; font-weight:700;">✓ مصفى وسليم</td><td>التمديدات والعدادات تعمل بحالة سليمة</td></tr>
-            <tr><td>الحالة الفنية والتشطيبات والضمانات</td><td style="color:#15803d; font-weight:700;">✓ مطابق للمعاينة والعقد</td><td>تم تسليم شهادات الضمان والمخططات المعتمدة</td></tr>
+            <tr><td>المفاتيح وأجهزة التحكم وكروت الدخول</td><td style="color:#15803d; font-weight:700;">✓ تم التسليم كاملاً</td><td>{keys_desc}</td></tr>
+            <tr><td>عداد الكهرباء المستقل وتصفية المديونية</td><td style="color:#15803d; font-weight:700;">✓ مصفى وجاهز للنقل</td><td>{elec_desc}</td></tr>
+            <tr><td>عداد المياه والمرافق المشتركة</td><td style="color:#15803d; font-weight:700;">✓ مصفى وسليم</td><td>{water_desc}</td></tr>
+            <tr><td>الحالة الفنية والتشطيبات والضمانات</td><td style="color:#15803d; font-weight:700;">✓ مطابق للمعاينة والعقد</td><td>{cond_desc}</td></tr>
         </tbody>
     </table>
 

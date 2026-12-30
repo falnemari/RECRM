@@ -53,16 +53,18 @@ ALTER TABLE activities ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT N
 ALTER TABLE communications ADD COLUMN IF NOT EXISTS template_id VARCHAR(64);
 ALTER TABLE communications ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
 
--- 5. Anti-duplication unique partial index for open tasks
+-- 5. Anti-duplication unique partial index for open tasks (scoped by lead/opportunity/customer/campaign)
 DROP INDEX IF EXISTS idx_prevent_duplicate_open_task;
 CREATE UNIQUE INDEX idx_prevent_duplicate_open_task 
 ON tasks (
     COALESCE(lead_id, ''), 
     COALESCE(opportunity_id, ''), 
     COALESCE(customer_id, ''), 
+    COALESCE(campaign_id, ''),
     template_id
 )
-WHERE status IN ('PENDING', 'OPEN', 'IN_PROGRESS');
+WHERE status IN ('PENDING', 'OPEN', 'IN_PROGRESS')
+  AND (lead_id IS NOT NULL OR opportunity_id IS NOT NULL OR customer_id IS NOT NULL OR campaign_id IS NOT NULL);
 
 -- 6. Enhance viewings table for direct lead tracking and audit timestamps
 ALTER TABLE viewings ADD COLUMN IF NOT EXISTS lead_id VARCHAR(64) REFERENCES leads(lead_id) ON DELETE SET NULL;

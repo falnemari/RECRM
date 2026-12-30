@@ -47,6 +47,8 @@ class ViewingOut(BaseModel):
     opportunity_id: str
     lead_id: Optional[str] = None
     unit_id: str
+    unit_ids: Optional[List[str]] = None
+    units_count: Optional[int] = 1
     unit_number: Optional[str] = None
     project_name: Optional[str] = None
     building_name: Optional[str] = None
@@ -66,7 +68,8 @@ class ViewingOut(BaseModel):
     updated_at: Optional[datetime] = None
 
 class ViewingCreateIn(BaseModel):
-    unit_id: str
+    unit_id: Optional[str] = None
+    unit_ids: Optional[List[str]] = None
     scheduled_start: datetime
     scheduled_end: Optional[datetime] = None
     opportunity_id: Optional[str] = None
@@ -82,6 +85,8 @@ class ReservationOut(BaseModel):
     opportunity_id: str
     lead_id: Optional[str] = None
     unit_id: str
+    unit_ids: Optional[List[str]] = None
+    units_count: Optional[int] = 1
     unit_number: Optional[str] = None
     owner_customer_id: Optional[str] = None
     unit_owner_name: Optional[str] = None
@@ -174,6 +179,8 @@ class ReservationDepositVerifyIn(BaseModel):
 class OpportunityUnitOut(BaseModel):
     opportunity_id: str
     unit_id: str
+    unit_ids: Optional[List[str]] = None
+    units_count: Optional[int] = 1
     unit_number: Optional[str] = None
     owner_customer_id: Optional[str] = None
     unit_owner_name: Optional[str] = None
@@ -185,6 +192,9 @@ class OpportunityUnitOut(BaseModel):
     bedrooms: Optional[int] = None
     bathrooms: Optional[int] = None
     area_sqm: Optional[float] = None
+    floor_no: Optional[int] = None
+    floor_label: Optional[str] = None
+    status: Optional[str] = None
     property_type_name_ar: Optional[str] = None
     property_type_name_en: Optional[str] = None
     city_id: Optional[str] = None

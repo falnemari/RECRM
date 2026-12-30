@@ -1865,7 +1865,8 @@
                     <div style="font-weight: 700; font-size: 0.9em; color: #0369a1; margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
                         <span>👁️</span> <span data-i18n="lbl_comp_viewing_header">Site Visit Scheduling:</span>
                     </div>
-                    <div class="form-group" style="margin-bottom: 10px;">
+                    <div id="comp-viewing-multi-units-box" style="display: none; margin-bottom: 10px;"></div>
+                    <div class="form-group" id="comp-viewing-single-unit-wrap" style="margin-bottom: 10px;">
                         <label data-i18n="lbl_comp_viewing_unit" style="font-weight: 600; font-size: 0.85em; display: block; margin-bottom: 4px;">Selected Unit *</label>
                         <select id="comp-viewing-unit" class="select-filter" style="width: 100%; background: #fff; font-size: 0.88em;">
                             <option value="">Loading units...</option>
@@ -1892,14 +1893,16 @@
                     </div>
                 </div>
 
-                <!-- Stage 3/4: Viewing Report Offer Fields (Shown for TASK_VIEWING_REPORT when INTERESTED) -->
-                <div id="comp-viewing-report-fields" style="display: none; background: #fefce8; border: 1.5px solid #fef08a; border-radius: 8px; padding: 12px; margin-bottom: 16px;">
-                    <div data-i18n="lbl_comp_offer_header" style="font-weight: 600; font-size: 0.88em; color: #854d0e; margin-bottom: 8px;">💰 Proposed Offer Amount (Optional):</div>
-                    <div class="form-group">
-                        <label data-i18n="lbl_comp_offer_amount" style="font-size: 0.82em; font-weight: 600;">Proposed Offer Amount (SAR)</label>
-                        <input type="number" id="comp-offer-price" placeholder="e.g. 780000" class="search-input" style="width: 100%; background: #fff;" oninput="onOfferPriceInput(this)">
-                        <div id="comp-offer-unit-hint" style="font-size: 0.82em; color: #854d0e; margin-top: 5px; font-weight: 500; display: none;"></div>
+                <!-- Stage 3/4: Viewing Report Unit Selection & Offer Fields (Shown for TASK_VIEWING_REPORT when INTERESTED) -->
+                <div id="comp-viewing-report-fields" style="display: none; background: #fefce8; border: 1.5px solid #fde047; border-radius: 10px; padding: 14px; margin-bottom: 16px;">
+                    <div id="comp-viewing-report-units-box" style="display: none; margin-bottom: 12px;"></div>
+                    <div id="comp-offer-header-title" data-i18n="lbl_comp_offer_header" style="font-weight: 700; font-size: 0.9em; color: #854d0e; margin-bottom: 8px;">💰 القيمة السنوية / مبلغ العرض المالي المقترح للوحدات المختارة:</div>
+                    <div class="form-group" style="margin-bottom: 8px;">
+                        <label id="comp-offer-amount-label" data-i18n="lbl_comp_offer_amount" style="font-size: 0.83em; font-weight: 700; color: #713f12;">المبلغ الإجمالي المعتمد للوحدات المختارة (ر.س)</label>
+                        <input type="number" id="comp-offer-price" step="any" placeholder="e.g. 111000" class="search-input" style="width: 100%; background: #fff; font-weight: 700;" oninput="onOfferPriceInput(this, true)">
+                        <div id="comp-offer-unit-hint" style="font-size: 0.82em; color: #854d0e; margin-top: 5px; font-weight: 600; display: none;"></div>
                     </div>
+                    <div id="comp-viewing-report-financial-preview" style="display: none; margin-top: 10px;"></div>
                 </div>
 
                 <!-- Stage 4: Offer Concessions Fields (Shown for TASK_OFFER_SUBMIT when REQUIRES_APPROVAL or reqFields === 'offer_concessions') -->
@@ -2513,6 +2516,9 @@
                         توثيق بيانات عقد الإيجار الرسمي المعتمد، ومشاركة مسودة البنود المبدئية مع الطرفين وتوثيق موافقتهما، وإرفاق رقم شبكة إيجار الموحد وتفصيل جدول الأقساط والدفعات.
                     </div>
 
+                    <!-- Multi-Unit Unified Contract Roster (Shown automatically when deal includes multiple units) -->
+                    <div id="comp-tenancy-multi-units-box" style="display: none; margin-bottom: 12px;"></div>
+
                     <!-- 1. Pre-Ejar Communication & Dual Verification Box -->
                     <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; padding:12px; margin-bottom:12px;">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
@@ -2839,6 +2845,84 @@
 
                     <!-- Financial Clearance Alert & Instant Settlement Panel (TASK_MKT_FINANCE_SETTLEMENT & TASK_MKT_LAUNCH_LISTINGS) -->
                     <div id="comp-mkt-finance-alert" style="display:none; margin-top:12px;"></div>
+                </div>
+
+                <!-- Broker Commission Audit, Calculation Breakdown & Bank Payout Panel (Shown for TASK_COMMISSION_SETTLEMENT) -->
+                <div id="comp-commission-settlement-fields" style="display:none; background:#fffbeb; border:1.5px solid #fcd34d; border-radius:10px; padding:14px; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                        <div style="font-weight:800; color:#92400e; font-size:0.93em;">💰 بيان تدقيق واعتماد وصرف عمولة الوسيط العقاري</div>
+                        <span style="background:#fef3c7; color:#b45309; border:1px solid #fde68a; font-size:0.76em; font-weight:700; padding:2px 8px; border-radius:12px;">Financial Audit & Disbursement</span>
+                    </div>
+                    <!-- Live Mathematical Breakdown & Brokerage Invoice Verification -->
+                    <div id="comp-comm-audit-breakdown" style="background:#ffffff; border:1px solid #fde68a; border-radius:8px; padding:12px; margin-bottom:12px; font-size:0.86em;">
+                        جاري تحميل تفاصيل معادلة العمولة وحالة تحصيل السعي...
+                    </div>
+                    <!-- Accountant Confirmation & Bank Transfer Inputs -->
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#78350f;">💵 صافي مبلغ العمولة المعتمد للصرف (ر.س) *</label>
+                            <input type="number" id="comp-comm-net-amount" step="0.01" min="0" class="search-input" style="width:100%; background:#fff; font-weight:800; color:#15803d;">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#78350f;">📅 تاريخ الاستحقاق / التحويل البنكي *</label>
+                            <input type="date" id="comp-comm-payout-date" class="search-input" style="width:100%; background:#fff; font-weight:600;">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#78350f;">🏦 طريقة الصرف المحاسبية</label>
+                            <select id="comp-comm-payout-method" class="search-input" style="width:100%; background:#fff;">
+                                <option value="BANK_TRANSFER" selected>حوالة بنكية مباشرة (BANK_TRANSFER)</option>
+                                <option value="PAYROLL">إدراج في مسير الرواتب والعمولات (PAYROLL)</option>
+                                <option value="CHEQUE">شيك مصرفي معتمد (CHEQUE)</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#78350f;">🏛️ اسم البنك المستفيد للوسيط</label>
+                            <input type="text" id="comp-comm-bank-name" class="search-input" style="width:100%; background:#fff;" placeholder="مثال: مصرف الراجحي / البنك الأهلي">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#78350f;">💳 رقم الآيبان البنكي للوسيط (IBAN) *</label>
+                            <input type="text" id="comp-comm-iban" class="search-input" style="width:100%; background:#fff; font-family:monospace;" placeholder="SA0000000000000000000000">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#78350f;">🪪 رقم رخصة الوساطة العقارية (فال)</label>
+                            <input type="text" id="comp-comm-fal-no" class="search-input" style="width:100%; background:#fff; font-family:monospace;" placeholder="1200018890">
+                        </div>
+                        <div class="form-group" style="margin:0; grid-column: 1 / -1;">
+                            <label style="font-size:0.82em; font-weight:700; color:#78350f;">🧾 رقم سند القيد المحاسبي / مرجع الحوالة البنكية *</label>
+                            <input type="text" id="comp-comm-journal-ref" class="search-input" style="width:100%; background:#fff; font-family:monospace; font-weight:700;" placeholder="مثال: JV-2026-21302">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Property / Multi-Unit Physical Handover & Inspection Protocol Panel (Shown for TASK_CONTRACT_HANDOVER) -->
+                <div id="comp-handover-protocol-fields" style="display:none; background:#f0fdfa; border:1.5px solid #5eead4; border-radius:10px; padding:14px; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                        <div style="font-weight:800; color:#115e59; font-size:0.93em;">🔑 محضر الفحص الفني وتسليم الوحدات العقارية والمفاتيح للعميل</div>
+                        <span style="background:#ccfbf1; color:#0f766e; border:1px solid #99f6e4; font-size:0.76em; font-weight:700; padding:2px 8px; border-radius:12px;">Handover & Utilities Protocol</span>
+                    </div>
+                    <div id="comp-handover-context-summary" style="background:#ffffff; border:1px solid #99f6e4; border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:0.85em;"></div>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#134e4a;">📅 تاريخ التسليم الفعلي واستلام المفاتيح *</label>
+                            <input type="date" id="comp-handover-date" class="search-input" style="width:100%; background:#fff; font-weight:600;">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#134e4a;">🗝️ إجمالي عدد نسخ المفاتيح / الكروت المسلمة *</label>
+                            <input type="number" id="comp-handover-keys-count" min="1" step="1" value="2" class="search-input" style="width:100%; background:#fff; font-weight:700;">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#134e4a;">⚡ رقم / قراءة عداد الكهرباء عند التسليم</label>
+                            <input type="text" id="comp-handover-elec-meter" class="search-input" style="width:100%; background:#fff;" placeholder="مصفى وجاهز — أدخل القراءة أو الرقم">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:0.82em; font-weight:700; color:#134e4a;">💧 رقم / قراءة عداد المياه عند التسليم</label>
+                            <input type="text" id="comp-handover-water-meter" class="search-input" style="width:100%; background:#fff;" placeholder="مصفى وسليم — أدخل القراءة أو الرقم">
+                        </div>
+                        <div class="form-group" style="margin:0; grid-column: 1 / -1;">
+                            <label style="font-size:0.82em; font-weight:700; color:#134e4a;">🛠️ نتيجة الفحص الفني وحالة الوحدات عند الاستلام</label>
+                            <input type="text" id="comp-handover-condition" class="search-input" style="width:100%; background:#fff;" value="سليمة وجاهزة للتشغيل ومطابقة للمعاينة وبنود العقد الموحد">
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Notes -->
@@ -3207,31 +3291,31 @@
     <!-- ================================================================== -->
 
     <!-- 0. المكتبة المشتركة للاتصال بالخادم والإشعارات (window.apiRequest, window.showToast) -->
-    <script src="common.js?v=20261225_m1"></script>
+    <script src="common.js?v=20261225_m3"></script>
 
     <!-- 1. النواة الأساسية: الحالة المشتركة، جدول المهام، الفلاتر، ومشغّل الإقلاع المحمي -->
-    <script src="js/tasks/01-state-and-table.js?v=20261225_m1"></script>
+    <script src="js/tasks/01-state-and-table.js?v=20261225_m4"></script>
 
     <!-- 2. الفهارس المرجعية، أدلة التشغيل القياسية (SOP)، وبطاقات النتائج الديناميكية -->
-    <script src="js/tasks/02-catalogs-sop-and-outcomes.js?v=20261225_m1"></script>
+    <script src="js/tasks/02-catalogs-sop-and-outcomes.js?v=20261225_m4"></script>
 
     <!-- 3. نافذة مطابقة وترشيح الوحدات العقارية للفرص وجدولة وحدات المعاينة -->
-    <script src="js/tasks/03-unit-matching.js?v=20261225_m1"></script>
+    <script src="js/tasks/03-unit-matching.js?v=20261225_m4"></script>
 
     <!-- 4. صندوق سجلات دعم اتخاذ القرار، الوثائق المرجعية، ومنشئ مسودة العقد -->
-    <script src="js/tasks/04-decision-support-and-docs.js?v=20261225_m1"></script>
+    <script src="js/tasks/04-decision-support-and-docs.js?v=20261225_m5"></script>
 
     <!-- 5. مسار مهام الحملات التسويقية (7 خطوات) وبوابة الحوكمة المالية -->
-    <script src="js/tasks/05-marketing-workflow.js?v=20261225_m1"></script>
+    <script src="js/tasks/05-marketing-workflow.js?v=20261225_m4"></script>
 
     <!-- 6. حاسبات التقييم المالي والعوائد ومصفوفة مقارنة الفرص الاستثمارية -->
-    <script src="js/tasks/06-investment-underwriting.js?v=20261225_m1"></script>
+    <script src="js/tasks/06-investment-underwriting.js?v=20261225_m4"></script>
 
     <!-- 7. المحرك المركزي لتنفيذ وإنجاز المهام وحاسبات العروض والإيجار -->
-    <script src="js/tasks/07-completion-engine.js?v=20261225_m1"></script>
+    <script src="js/tasks/07-completion-engine.js?v=20261225_m4"></script>
 
     <!-- 8. شريط التراجع، تبويبا الأنشطة والمراسلات، ونوافذ الإنشاء والتفاصيل -->
-    <script src="js/tasks/08-activities-comms-and-modals.js?v=20261225_m1"></script>
+    <script src="js/tasks/08-activities-comms-and-modals.js?v=20261225_m4"></script>
 
     <!-- 9. إدارة جلسة المستخدم النشط وصلاحيات الأدوار (RBAC) -->
     <script src="user_session.js?v=20261019_rbac_v2"></script>

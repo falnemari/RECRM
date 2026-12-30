@@ -30,8 +30,8 @@ flowchart TD
 - **Permission Checks**: User must possess `LEAD_WRITE` permission.
 - **Backend Processing** ([`src/backend/app/routers/leads.py: create_lead`](file:///home/nemro/RECRM/src/backend/app/routers/leads.py)):
   1. Calls [`WorkflowEngine.find_or_create_customer`](file:///home/nemro/RECRM/src/backend/app/services/workflow_engine.py#L141) to prevent duplicate profiles.
-  2. Generates sequential IDs (`customer-X`, `lead-Y`) using PostgreSQL sequences.
-  3. Triggers `WorkflowEngine.on_lead_assigned()`, generating a high-priority `TASK_FIRST_CONTACT` task with an exact 30-minute SLA deadline (`NOW() + 30 minutes`).
+  2. Generates sequential IDs (`customer-X`, `lead-Y`) using PostgreSQL sequences, links candidate units in `lead_units`, and if `Marketing Campaign` was selected, records attribution in `campaign_leads` and logs an intake event in `lead_events`.
+  3. Routes by default to the **Branch Manager of the preferred city** (or General Manager if unspecified), spawning `TASK_LEAD_ASSIGN` (15-minute SLA) so the manager assigns a dedicated broker; once assigned (or if directly assigned to an agent), spawns the 30-minute qualification SLA task (`TASK_SALES_LEAD_CONTACT_QUALIFY` / `TASK_RENT_LEAD_CONTACT_QUALIFY` / `TASK_INVEST_LEAD_CONTACT_QUALIFY`).
 - **Database Changes**:
   - `INSERT INTO customers` (if new).
   - `INSERT INTO leads (lead_id, customer_id, inquiry_type, status='NEW', ...)`.
@@ -257,4 +257,48 @@ flowchart TD
   4. Reverts the opportunity or lead stage back to the preceding stage.
   5. Records `ACT_TASK_REOPENED` in the audit timeline.
 - **Final Result**: The system state is restored to its exact condition prior to the accidental click, maintaining audit integrity.
+
+---
+
+## Workflow 8: Hierarchical Property Management (PMC) & Multi-Unit Commercial Leasing Lifecycle
+
+```mermaid
+flowchart TD
+    PMC["1. Create PMC Contract (management.html)<br/>Scope: PROJECT / BUILDING / UNITS + Fee % or Fixed"] --> Sync["pmc_scope_service syncs managed_units<br/>+ Inherits Building Deeds & Media to Units"]
+    Sync --> ViewSched["2. Multi-Unit Site Viewing (TASK_VIEWING_SCHEDULE)<br/>Records all inspected units in viewing_units"]
+    ViewSched --> ViewRep["3. Post-Viewing Report & Subset Selection (TASK_VIEWING_REPORT)<br/>Client selects 1, 2, or all inspected units"]
+    ViewRep --> Recalc["System narrows opportunity_units & recalculates<br/>expected rent while preserving viewing_units history"]
+    Recalc --> LeaseExec["4. Execute Unified Tenancy (TASK_RENT_PREPARE_TENANCY)<br/>Creates tenancies + contracts + tenancy_units + contract_units"]
+    LeaseExec --> LockUnits["All selected units -> RENTED + rent_collections<br/>+ Brokerage Tax Invoice + Multi-unit listing price updated"]
+    LockUnits --> Handover["5a. Auto-spawn TASK_CONTRACT_HANDOVER (Broker)<br/>Meter readings, keys & HANDOVER_PROTOCOL doc"]
+    LockUnits --> FeesComm["5b. TASK_COLLECT_SAUDI_FEES -> TASK_COMMISSION_SETTLEMENT (Finance)<br/>Audits deal math, marks commissions PAID & issues voucher"]
+```
+
+- **Key Capabilities**:
+  - Supports managing an entire project, an entire commercial/medical building (e.g., `PMC-202701-9837` covering 9 units), or standalone units with `auto_include_future_units = true`.
+  - Allows a prospective tenant to inspect multiple units together, then choose any subset during `TASK_VIEWING_REPORT` (`#comp-viewing-report-units-box`), ensuring contract value, rent installments, ZATCA brokerage invoice, and broker commission reflect strictly the leased subset.
+  - Automatically spawns both the broker's physical handover task (`TASK_CONTRACT_HANDOVER`) and the accountant's commission verification/payout task (`TASK_COMMISSION_SETTLEMENT`).
+
+---
+
+## Workflow 9: 7-Stage Guided Marketing Campaign, AP/AR Billing & REGA Publishing Workflow
+
+```mermaid
+flowchart TD
+    S1["1/7 TASK_MKT_DEFINE_SCOPE (MARKETING - 4h)<br/>Link Project/Building/PMC & verify inherited media"] --> S2["2/7 TASK_MKT_OWNER_AD_AUTH (MARKETING - 8h)<br/>Record REGA FAL Ad License & issue REGA_AD_AUTHORIZATION"]
+    S2 --> S3["3/7 TASK_MKT_BUDGET_APPROVAL (SALES_MANAGER - 8h)<br/>Approve budget, funding (AGENCY/OWNER/SHARED), payment terms & vendor<br/>Issues ADVERTISING_MEDIA_CONTRACT + CAMPAIGN_EXECUTION_ORDER + AP/AR Invoices"]
+    S3 -->|REVISE_SCOPE| S1
+    S3 -->|BUDGET_APPROVED| S4["4/7 TASK_MKT_FINANCE_SETTLEMENT (ACCOUNTANT - 8h)<br/>Pay Vendor AP Invoice (syncs actual_spend) or approve Postpaid/Wallet"]
+    S4 --> S5["5/7 TASK_MKT_LAUNCH_LISTINGS (MARKETING - 6h)<br/>Hard Financial Gate -> Activate Campaign, Publish Listings & UTM URL"]
+    S5 -->|RETURN_TO_FINANCE if AP unpaid| S4
+    S5 -->|LAUNCHED| S6["6/7 TASK_MKT_MID_REVIEW (MARKETING - 72h)<br/>Log Impressions & Clicks -> Compute CTR / CPC / CPQL"]
+    S6 -->|EXTEND_REVIEW| S6
+    S6 -->|PERFORMANCE_LOGGED| S7["7/7 TASK_MKT_CLOSE_SETTLE (MARKETING - 24h)<br/>Mark Campaign COMPLETED, Auto-Pause Listings & Lock Final Net P&L"]
+```
+
+- **Starting Trigger**: `POST /api/v1/campaigns/{campaign_id}/start-workflow` from `campaigns.html`.
+- **Financial & Regulatory Safeguards**:
+  1. **Idempotent Legal Contracts**: Repeatedly clicking `📄 عقد دعاية` returns the existing active `ADVERTISING_MEDIA_CONTRACT` for the campaign instead of creating duplicate documents.
+  2. **Hard Pre-Launch Payment Gate**: `TASK_MKT_LAUNCH_LISTINGS` (`5/7`) checks whether the campaign's Vendor `AP` invoice (`VCH-MKT-AP-...`) is `PAID` (unless Finance explicitly granted `APPROVED_POSTPAID` / `WALLET` terms), offering a 1-click `RETURN_TO_FINANCE` transition if unpaid.
+  3. **True Agency Net Marketing P&L**: Reconciles pre-VAT Brokerage Fees + Attributed PMC Fees + Owner Ad AR Revenue minus Actual Ad Spend and Internal Broker Commissions.
 

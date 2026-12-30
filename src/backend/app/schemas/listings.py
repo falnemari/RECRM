@@ -67,6 +67,9 @@ class ListingOut(BaseModel):
     rent_price: Optional[float] = None
     total_asking_price: Optional[float] = None
     total_rent_price: Optional[float] = None
+    available_asking_price: Optional[float] = None
+    available_rent_price: Optional[float] = None
+    available_area_sqm: Optional[float] = None
     min_asking_price: Optional[float] = None
     min_rent_price: Optional[float] = None
     unit_status: Optional[str] = None

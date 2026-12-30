@@ -68,6 +68,7 @@ class TaskCompleteIn(BaseModel):
     callback_at: Optional[datetime] = None
     # Stage C Property Matching fields
     unit_ids: Optional[list[str]] = None
+    selected_unit_ids: Optional[list[str]] = None
     # Stage 3 Property Viewing fields
     unit_id: Optional[str] = None
     scheduled_start: Optional[datetime] = None
@@ -172,6 +173,18 @@ class TaskCompleteIn(BaseModel):
     rega_ad_license_number: Optional[str] = None
     impressions_count: Optional[int] = None
     clicks_count: Optional[int] = None
+    # Broker Commission Settlement Audit & Payout fields (TASK_COMMISSION_SETTLEMENT)
+    commission_amount: Optional[float] = None
+    fal_license_number: Optional[str] = None
+    iban: Optional[str] = None
+    journal_reference: Optional[str] = None
+    payout_date: Optional[str] = None
+    # Property / Units Handover Protocol fields (TASK_CONTRACT_HANDOVER)
+    handover_date: Optional[str] = None
+    keys_handed_count: Optional[int] = None
+    electricity_meter_reading: Optional[str] = None
+    water_meter_reading: Optional[str] = None
+    inspection_condition: Optional[str] = None
 
 class TaskReopenIn(BaseModel):
     reason: Optional[str] = None

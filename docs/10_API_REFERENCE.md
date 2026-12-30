@@ -1,7 +1,7 @@
 # API Reference Guide
 
 > **Audience**: Full-stack engineers, frontend developers, and backend API integrators.  
-> **Scope**: Complete REST API specifications across all 16 routers and 145 endpoints, request/response envelopes, authentication headers, error codes, and practical `curl` examples.
+> **Scope**: Complete REST API specifications across all domain & integration routers (**319 API operations across 242 REST paths**), request/response envelopes, authentication headers, error codes, and practical examples.
 
 ---
 
@@ -724,6 +724,46 @@ Retrieves an itemized schedule of financial dues and receivables, categorized in
 * **Method**: `GET`
 * **Path**: `/api/v1/internal-pings/row-thread?context_type=TASK&context_id=TSK-102`
 * **Response `200 OK`**: Returns chronological array of all reminder pings exchanged for this specific operational record.
+
+---
+
+## 12. Hierarchical Property Management, Multi-Deeds/Co-Owners & Multi-Unit Tenancies API
+
+### 12.1. Multi-Deed & Co-Ownership / POA Endpoints (`/api/v1/assets/*` & Media Inheritance)
+- `GET /api/v1/assets/deeds` (`?project_id=...&building_id=...&unit_id=...`): Lists electronic title deeds and RER registry deeds with statutory REGA disclosures (mortgages, liens, disputes, easements) including inherited parent asset deeds.
+- `POST /api/v1/assets/deeds` & `DELETE /api/v1/assets/deeds/{deed_id}`: Creates/deletes an asset deed record and synchronizes it automatically with the `documents` vault.
+- `GET /api/v1/assets/ownerships`, `POST /api/v1/assets/ownerships`, `DELETE /api/v1/assets/ownerships/{ownership_id}`: Manages fractional co-ownership shares (`ownership_share_percent`) and Sharia Power of Attorney (`POA`) legal representatives across Projects, Buildings, and Units.
+- `GET/POST/DELETE /api/v1/projects/{project_id}/media`, `/api/v1/buildings/{building_id}/media`, `/api/v1/units/{unit_id}/media`: Multipart media & floor-plan upload with `SHA-256` deduplication and automatic Project -> Building -> Unit gallery inheritance.
+
+### 12.2. Hierarchical PMC Contracts & Multi-Unit Tenancies (`/api/v1/management-contracts` & `/api/v1/tenancies`)
+- `GET /api/v1/management/summary`: Executive PMC summary (active contracts, managed units, occupancy rate %, active rent, overdue collections, owner yield payouts).
+- `GET /api/v1/management/owner-assets/{customer_id}`: Returns all Projects, Buildings, and Units owned by `customer_id` (direct, inherited, or fractional co-ownership) for instant PMC contract linking.
+- `GET/POST /api/v1/management-contracts` & `GET/PATCH /api/v1/management-contracts/{mc_id}`: Manages PMC agreements supporting `management_scope` (`PROJECT`, `BUILDING`, `UNITS`), `fee_type` (`PERCENTAGE` / `FIXED`), and `auto_include_future_units`.
+- `POST/DELETE /api/v1/management-contracts/{mc_id}/projects/{project_id}`, `.../buildings/{building_id}`, `.../units/{unit_id}`: Links/unlinks entire projects, buildings, or individual units via `pmc_scope_service.py`.
+- `GET/POST /api/v1/tenancies` & `GET/PATCH /api/v1/tenancies/{tenancy_id}`: Creates and manages single-unit or **multi-unit unified tenancy agreements** (`unit_ids: [...]` persisted in `tenancy_units` + `contract_units`) with scheduled `rent_collections`.
+- `GET/POST /api/v1/owner-distributions`, `POST /api/v1/owner-distributions/calculate`, `.../approve`, `.../record-payout`, `GET .../statement-html`: Full owner yield reconciliation and printable HTML statement.
+
+---
+
+## 13. Marketing Campaigns, 7-Stage Workflow, AP/AR Billing & True Agency Net P&L API
+
+- `GET /api/v1/marketing/summary` & `GET /api/v1/marketing/pnl`: Canonical Marketing & True Agency Net P&L summary (`agency_brokerage_revenue`, `agency_pmc_revenue`, `owner_ad_revenue`, `actual_spend`, `broker_commissions_cost`, `net_agency_profit`, `overall_roas`, `pending_vendor_payables`, `pending_owner_receivables`).
+- `GET/POST /api/v1/campaigns` & `GET/PATCH /api/v1/campaigns/{campaign_id}`: Full campaign CRUD supporting `owner_customer_id`, `management_contract_id`, `project_id`, `building_id`, `vendor_id`, `funding_source` (`AGENCY` / `OWNER` / `SHARED`), `owner_share_percent`, `payment_terms` (`PREPAID` / `POSTPAID` / `WALLET`), and `rega_ad_license_number`.
+- `POST /api/v1/campaigns/{campaign_id}/start-workflow`: Initiates (or resumes) the **7-Stage Guided Marketing Campaign Workflow** (`TASK_MKT_DEFINE_SCOPE` 1/7 through `TASK_MKT_CLOSE_SETTLE` 7/7).
+- `POST /api/v1/campaigns/{campaign_id}/generate-invoices` & `GET /api/v1/campaigns/{campaign_id}/financials`: Generates idempotent Vendor `AP` (`VCH-MKT-AP-...`) and Owner `AR` invoices and returns full campaign billing & P&L breakdown.
+- `POST /api/v1/campaigns/{campaign_id}/generate-tracking-url`: Generates UTM-tagged attribution links.
+- `GET /api/v1/campaign-leads` (`?campaign_id=...`) & `GET/POST /api/v1/lead-events` (`?campaign_id=...`): Cross-campaign or single-campaign attributed leads (with `listing_id`, `deal_value`, `contract_number`) and customer interaction stream.
+
+---
+
+## 14. Multi-Unit Property Listings & Executive Dashboard Categories API
+
+### 14.1. Multi-Unit Syndication Listings (`/api/v1/listings`)
+- `GET /api/v1/listings` & `GET /api/v1/listings/summary`: Lists syndication ads across `UNIT`, `MULTI_UNIT` (`listing_units`), `BUILDING`, and `PROJECT` scopes, returning inherited media galleries and dynamic `available_rent_price`, `available_asking_price`, and `available_area_sqm` when part of a multi-unit bundle is already leased/sold.
+- `POST /api/v1/listings`, `PATCH /api/v1/listings/{listing_id}`, `POST /api/v1/listings/{listing_id}/publish`, `.../pause`, `.../expire`: Full listing lifecycle management with REGA compliance auto-pausing.
+
+### 14.2. Executive Dashboard Categories Overview (`/api/v1/reports/executive-overview`)
+- `GET /api/v1/reports/executive-overview?scope=GLOBAL|BRANCH|TEAM|OWN`: Unified scope-aware executive intelligence endpoint powering the Dashboard's Property Management (`property_management`), Marketing Campaigns & Listings (`marketing_campaigns`), and Executive Managerial/Inventory/Consolidated Financial P&L (`executive_analytics`) panels.
 
 
 
